@@ -579,7 +579,7 @@ func _eat(a: Actor, what: String) -> void:
 	a.body.eat(v[0], v[1], v[2], v[3])
 	if v[4] < 0.0:
 		tell(a.id, "note", "Raw meat hurts your stomach. Cook it at a campfire.")
-		harm(a, -v[4])
+		harm(a, -v[4], true, {"kind": "food"})
 	else: a.hp = minf(100.0, a.hp + v[4])
 	for m: Module in mod.values(): m.ate(a, what)
 	tell_stats(a)
@@ -684,7 +684,7 @@ func _host_step(dt: float) -> void:
 			continue
 		var b := a.body
 		b.step(dt, a.moving, a.running)
-		if b.starving() or b.water <= 0.0: harm(a, dt * 1.0, false)
+		if b.starving() or b.water <= 0.0: harm(a, dt * 1.0, false, {"kind": "hunger"})
 		elif b.energy > Body.HUNGRY and b.water > 30.0: a.hp = minf(100.0, a.hp + dt * (0.7 if b.protein > 0.0 else 0.25))
 		if tick: tell_stats(a)
 	for m: Module in mod.values():
@@ -793,7 +793,6 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_SPACE: if not me.dead: swing_at(me.ahead() * 30.0)
 			KEY_Q: next_tool()
 			KEY_C, KEY_TAB: hud.toggle_craft()
-			KEY_B: hud.toggle_body()
 			KEY_1: ask("eat", "berries")
 			KEY_2: ask("eat", "cooked_meat")
 			KEY_3: ask("eat", "raw_meat")
