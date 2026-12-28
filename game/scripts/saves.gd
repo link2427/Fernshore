@@ -14,15 +14,20 @@ static func write(n: int, data: Dictionary) -> bool:
 	if f == null: return false
 	data["format"] = FORMAT
 	f.store_var(data)
+	f.flush()
 	var ok := f.get_error() == OK
 	f.close()
 	# The old save is only replaced once the new one is safely written and can be read back
 	if not ok or _read(to + ".new").is_empty(): return false
 	if not _read(to).is_empty():
-		if FileAccess.file_exists(to + ".old"): DirAccess.remove_absolute(to + ".old")
-		DirAccess.rename_absolute(to, to + ".old")
-	elif FileAccess.file_exists(to): DirAccess.remove_absolute(to)
-	return DirAccess.rename_absolute(to + ".new", to) == OK
+		# Never remove the current good save if rotation fails.
+		if FileAccess.file_exists(to + ".old") and DirAccess.remove_absolute(to + ".old") != OK: return false
+		if DirAccess.rename_absolute(to, to + ".old") != OK: return false
+	elif FileAccess.file_exists(to) and DirAccess.remove_absolute(to) != OK: return false
+	if DirAccess.rename_absolute(to + ".new", to) == OK: return true
+	if not FileAccess.file_exists(to) and FileAccess.file_exists(to + ".old"):
+		DirAccess.copy_absolute(to + ".old", to)
+	return false
 
 static func read(n: int) -> Dictionary:
 	var d := _read(path(n))
@@ -48,7 +53,7 @@ static func all() -> Array[Dictionary]:
 		var n := file.trim_prefix("island_").get_slice(".", 0).to_int()
 		if n <= 0 or found.any(func(o: Dictionary) -> bool: return o.n == n): continue
 		var d := read(n)
-		if not d.is_empty(): found.append({"n": n, "name": d.get("name", "Island %d" % n), "mode": d.get("mode", "standard"), "days": d.days, "at": d.at, "friends": d.friends.keys()})
+		if not d.is_empty(): found.append({"n": n, "name": d.get("name", "Island %d" % n), "mode": d.get("mode", "standard"), "days": d.days, "at": d.at, "friends": d.friends.keys().map(func(id: String) -> String: return d.friends[id].get("title",id))})
 	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.at > b.at if a.at != b.at else a.n > b.n)
 	return found
 

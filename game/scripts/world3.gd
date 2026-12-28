@@ -191,6 +191,9 @@ func lava(p: Vector2) -> float:      # above 0 it burns
 
 ## Where the sea carries you, in units a second
 func current(p: Vector2) -> Vector2:
+	if waterways and not waterways.cells.is_empty():
+		var water: Dictionary = waterways.cells.get(RiverFlow.cell(p), {})
+		if not water.is_empty(): return water.flow * Art.M
 	if height(p) > -0.03 or in_cave(p): return Vector2.ZERO
 	var e := 400.0      # along the lines of equal height of a slow noise: it goes round and never piles up
 	var n := damps.get_noise_2dv(p * 1.7)
@@ -246,7 +249,7 @@ func biome(p: Vector2) -> String:
 
 func frozen(p: Vector2) -> bool: return climate(p) + chill > (0.40 if inland(p) > 7000.0 or height(p) > 0.0 else 1.0)
 
-func ground(p: Vector2) -> int:
+func natural_ground(p: Vector2) -> int:
 	if in_cave(p):
 		if Island.cave.has_method("ground"): return Island.cave.ground(p)
 		return GRASS if Island.cave.wet(p) <= 0.0 else RIVER if Island.cave.walkable(p) else POND
@@ -269,7 +272,7 @@ func blocked(p: Vector2) -> bool:
 		if absf(p.x - b.x) < b.z and absf(p.y - b.y) < b.z and p.distance_squared_to(Vector2(b.x, b.y)) < b.z * b.z: return true
 	return false
 
-func can_drink(p: Vector2) -> bool:
+func natural_drink(p: Vector2) -> bool:
 	if in_cave(p): return Island.cave.wet(p) > -0.2
 	if biome(p) == "tar": return false
 	return super(p) or bog(p) > -0.1
@@ -462,6 +465,7 @@ func work(c: Vector2i) -> Dictionary:
 	var pools := ponds_of(c)
 	var cave := in_cave(corner + Vector2(CHUNK, CHUNK) * 0.5)
 	# height, wood, water and climate
+	var shoreline := false
 	var data := PackedFloat32Array()
 	data.resize(SAMPLES * SAMPLES * 4)
 	var i := 0
@@ -471,6 +475,8 @@ func work(c: Vector2i) -> Dictionary:
 			data[i] = height(p)
 			data[i + 1] = wood(p)
 			data[i + 2] = wet(p, pools)
+			# Conservative high tide and river margins, including the shader's edge noise.
+			if not shoreline and (data[i] < 0.055 or data[i + 2] > -0.24): shoreline = true
 			data[i + 3] = climate(p)
 			i += 4
 	var img := Image.create_from_data(SAMPLES, SAMPLES, false, Image.FORMAT_RGBAF, data.to_byte_array())
@@ -498,7 +504,7 @@ func work(c: Vector2i) -> Dictionary:
 	img2.convert(Image.FORMAT_RGBAH)
 	var green := decor_of(c, kinds, pools)
 	if cave and Island.cave.has_method("decor"): green.append_array(Island.cave.decor(c))
-	return {"image": img, "more": img2, "decor": green, "things": things_of(c), "marks": marks_in(c)}
+	return {"image": img, "more": img2, "decor": green, "things": things_of(c), "marks": marks_in(c), "shoreline": shoreline}
 
 ## [[picture, twelve numbers for each: where, how big, how light], ...]
 func decor_of(c: Vector2i, kinds: PackedByteArray, pools: Array[Vector3]) -> Array:

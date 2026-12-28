@@ -1,86 +1,190 @@
 class_name CookScreen extends RefCounted
-## Cooking: pick what goes in, see what comes of it, and keep what you found out.
-
+## Select fuel and heat source, mix up to six ingredients, then record dishes.
+const Bench := preload("res://scripts/making/workshop.gd")
+const METHODS := {"fire": "Fire", "pot": "Pot", "oven": "Oven"}
+const BASICS := ["cooked_meat", "cooked_fish", "roast_mushroom", "waterskin_clean", "meat_stew", "bread"]
 var food: Food
 var way := ""
 var things := {}
 var was := ""
 var fire: VBoxContainer
-var ways: HBoxContainer
-var bag: GridContainer
-var pot: HBoxContainer
-var button: Button
+var bag: VBoxContainer
+var pot: VBoxContainer
 var book: VBoxContainer
+var station_id := 0
+var fuel_only := false
 
 func build() -> Control:
 	was = ""
+	way = ""
 	things = {}
-	fire = UI.column([], 6)
-	ways = UI.row([], 6)
-	bag = UI.grid([], 6)
-	pot = UI.row([], 6)
-	book = UI.column([], 8)
-	button = UI.button("Cook", func() -> void:
-		food.main.ask("food_cook", [way, things.duplicate()])
-		things = {}
-		refresh(null), "main")
-	var left := UI.column([fire, ways, MakingPanel.wide(UI.scroll(bag, 230.0), 332.0, 230.0), UI.card(pot), button], 12)
-	return UI.row([left, MakingPanel.wide(book, 330)], 20)
+	station_id = food.main.mod.craft.opened
+	var size := MakingPanel.size_for(food.main)
+	var side := floorf(size.x * 0.31)
+	fire = UI.column([], 8)
+	var place: Dictionary = food.main.mod.objects.all.get(station_id, {})
+	var kind: Dictionary = Buildings.KINDS.get(place.get("kind", ""), {})
+	fuel_only = kind.has("burn") and not kind.has("at")
+	if fuel_only: return MakingPanel.pane(fire, 320, minf(size.y, 260))
+	bag = UI.column([], 6)
+	pot = UI.column([], 9)
+	book = UI.column([], 6)
+	return UI.row([MakingPanel.pane(UI.column([fire, UI.line(), bag], 10), side, size.y),
+		MakingPanel.pane(pot, size.x - 2 * side - 28, size.y), MakingPanel.pane(book, side, size.y)], 14)
+
+func _count() -> int:
+	var n := 0
+	for k: String in things: n += things[k]
+	return n
+
+func _amount(item: String, n: int) -> void:
+	if n > 0 and (_count() >= Food.MOST or things.get(item, 0) >= food.main.me.bag.get(item, 0)): return
+	things[item] = things.get(item, 0) + n
+	if things[item] <= 0: things.erase(item)
+	refresh(null)
+
+func _clear() -> void:
+	things = {}
+	refresh(null)
+
+func _cook() -> void:
+	food.main.ask("food_cook", [way, things.duplicate()])
+	_clear()
+
+func _load(method: String, parts: Dictionary) -> void:
+	way = method
+	things = parts.duplicate()
+	refresh(null)
+
+func _home(me: Actor) -> Control:
+	var destination := "Starting beach"
+	if me.camp.is_finite():
+		var distance := me.position.distance_to(me.camp) / Art.M
+		if distance < 3.0: destination = "Here"
+		else:
+			var angle := (me.camp - me.position).angle()
+			var side: String = ["E", "SE", "S", "SW", "W", "NW", "N", "NE"][posmod(roundi(angle * 4.0 / PI), 8)]
+			destination = "%d m %s" % [roundi(distance), side]
+	var explain := "Use a bed to set home. Press %s to rest." % food.main.hud.key_name(KEY_Z)
+	return UI.column([MakingPanel.fact("Respawn", destination), UI.prose(explain, UI.QUIET)], 4)
 
 func refresh(_c: Control) -> void:
 	var main := food.main
 	var me: Actor = main.me
-	var place: Dictionary = main.mod.objects.all.get(main.mod.craft.opened, {})
-	MakingPanel.fill(fire, MakingPanel.place(main, place) if not place.is_empty() and place.data.get("done", false) else [])
 	var can := food.ways(me)
-	if not way in can: way = can[0] if not can.is_empty() else ""
+	var near := food.fire_for(me)
+	var place: Dictionary = main.mod.objects.all.get(station_id, {})
+	if place.is_empty() or not place.data.get("done", false) or place.pos.distance_to(me.position) >= Craft.FAR or place.data.get("level", 0) != me.traits.get("storey", 0): place = {}
+	if fuel_only:
+		MakingPanel.fill(fire, MakingPanel.station(main, place) if not place.is_empty() else [UI.text("Out of reach", "body", UI.QUIET)])
+		return
+	if not place.is_empty() and not Buildings.KINDS.get(place.kind, {}).get("at", []).any(func(k: String) -> bool: return k in ["oven", "campfire"]): place = {}
+	if place.is_empty():
+		for o: Dictionary in main.mod.objects.near(me.position, 90.0):
+			if o.data.get("level", 0) != me.traits.get("storey", 0) or not o.data.get("done", false): continue
+			if not Buildings.KINDS.get(o.kind, {}).get("at", []).any(func(k: String) -> bool: return k in ["oven", "campfire"]): continue
+			place = o
+			break
+	var source := MakingPanel.station(main, place)
+	if not near.is_empty():
+		source.append(UI.row([UI.picture("campfire", 30), MakingPanel.caption("Campfire", UI.FIRE)]))
+		source.append_array(MakingPanel.fuel_menu(main, near.id, near.fuel, Items.FIRE_MAX, true))
+	elif place.is_empty():
+		source.append(UI.prose("Build a campfire or approach a hearth to cook.", UI.WARN))
+		source.append(UI.button("Campfire recipe", main.mod.craft.craft_screen.focus_recipe.bind("campfire")))
+	source.append(_home(me))
+	MakingPanel.fill(fire, source)
+	if way == "": way = can[0] if not can.is_empty() else "fire"
 	for k: String in things.keys():
 		if me.bag.get(k, 0) < things[k]: things.erase(k)
-	var known: Dictionary = main.mod.craft.of(me).book
-	var now := str([me.bag, way, can, things, known.size()])
+	var data: Dictionary = main.mod.craft.of(me)
+	var now := str([me.bag, way, can, things, data.book, near.get("id")])
 	if now == was: return
 	was = now
-	var list := []
-	for w: Array in [["fire", "Fire"], ["pot", "Pot"], ["oven", "Oven"]]:
-		if w[0] in can: list.append(UI.button(w[1], func() -> void:
-			way = w[0]
-			refresh(null), "main" if way == w[0] else "quiet"))
-	if list.is_empty(): list.append(UI.text("No fire here", "body", UI.QUIET))
-	MakingPanel.fill(ways, list)
-	var all := 0
-	for k: String in things: all += things[k]
-	list = []
+	var items := [MakingPanel.caption("Ingredients")]
 	for k: String in Items.ORDER:
 		var left: int = me.bag.get(k, 0) - things.get(k, 0)
-		if left > 0 and food.can_cook(k): list.append(MakingPanel.slot(k, left, func() -> void:
-			if all < Food.MOST: things[k] = things.get(k, 0) + 1
-			refresh(null)))
-	if list.is_empty(): list.append(UI.text("Nothing to cook", "body", UI.QUIET))
-	MakingPanel.fill(bag, list)
-	list = []
-	for k: String in things: list.append(MakingPanel.slot(k, things[k], func() -> void:
-		things[k] -= 1
-		if things[k] <= 0: things.erase(k)
-		refresh(null)))
-	if list.is_empty(): list.append(MakingPanel.faint(UI.slot("clay_pot" if way == "pot" else "campfire" if way == "fire" else "oven", 1), true))
+		if left <= 0 or not food.can_cook(k): continue
+		var note := "%d available" % left
+		if Items.DATA.get(k, {}).has("spoil"): note += "   ·   %d%% fresh" % roundi(100.0 * (1.0 - data.age.get(k, 0.0)))
+		var b := UI.row_button(k, UI.item_name(k), note, _amount.bind(k, 1), UI.picture("plus", 15))
+		b.disabled = _count() >= Food.MOST
+		items.append(b)
+	if items.size() == 1: items.append(UI.prose("No more ingredients in your bag.", UI.QUIET))
+	MakingPanel.fill(bag, items)
+	MakingPanel.fill(pot, _dish(can, data.book))
+	MakingPanel.fill(book, _recipes(me, can, data.book))
+
+func _dish(can: Array, known: Dictionary) -> Array:
+	var options := []
+	for method: String in METHODS:
+		options.append(UI.button(METHODS[method], func() -> void:
+			way = method
+			refresh(null), "main" if method == way else "quiet"))
+	var out := [MakingPanel.caption("Cooking method", UI.FIRE), UI.flow(options)]
+	if not way in can: out.append(UI.prose({"fire": "Needs a lit fire.", "pot": "Needs a lit fire and a clay or copper pot.", "oven": "Needs a lit oven."}[way], UI.WARN))
+	var contents := []
+	for k: String in things:
+		contents.append(MakingPanel.slot(k, things[k], _amount.bind(k, -1)))
+	if contents.is_empty(): contents.append(MakingPanel.faint(UI.slot("clay_pot" if way == "pot" else "campfire" if way == "fire" else "oven"), true))
+	out.append(UI.field("Mixture", UI.text("%d / %d" % [_count(), Food.MOST])))
+	out.append(UI.card(UI.flow(contents), "Well"))
+	if things.is_empty(): out.append(UI.prose("Choose ingredients or select a recipe. Combine ingredients to discover new dishes.", UI.QUIET))
 	else:
+		out.append(UI.button("Clear mixture", _clear, "quiet"))
 		var makes := food.dish(way, things)
-		list.append(UI.text("=", "heading"))
-		var out := UI.slot(makes if known.has(makes) else "unknown", 1)
-		if not known.has(makes): out.tooltip_text = "Unknown"
-		list.append(out)
-	MakingPanel.fill(pot, list)
-	button.disabled = things.is_empty() or way == ""
-	var dishes := {}
-	for d: Array in Food.DISHES: dishes[d[2]] = true
-	list = []
-	for k: String in dishes:
-		if not known.has(k): continue
-		list.append(MakingPanel.slot(k, 1, func() -> void:
-			var r: Array = known[k]
-			if r[0] in can and r[1].keys().all(func(i: String) -> bool: return me.bag.get(i, 0) >= r[1][i]):
-				way = r[0]
-				things = r[1].duplicate()
-				refresh(null)))
-	var shown: Control = UI.grid(list, 6) if not list.is_empty() else UI.text("No dishes yet", "body", UI.QUIET)
-	MakingPanel.fill(book, [UI.field("Cookbook", UI.text("%d / %d" % [list.size(), dishes.size()])), UI.scroll(shown, 380.0)])
+		var safe := not makes in ["odd_stew", "burnt_food"]
+		var reveal: bool = known.has(makes) or makes in BASICS
+		if not safe: out.append(UI.prose("This mixture will spoil. Try a different method or remove an ingredient.", UI.WARN))
+		elif reveal:
+			out.append(UI.row([MakingPanel.slot(makes, 1), MakingPanel.heading(UI.item_name(makes))]))
+			var v: Array = Items.FOOD.get(makes, [0, 0, 0])
+			out.append(UI.prose("%d kcal  ·  %d g protein  ·  %+d water" % [v[0], v[1], v[2]], UI.GOOD))
+		else: out.append(UI.prose("New combination. Cook it to record the recipe.", UI.GOOD))
+	var button := UI.button("Cook", _cook, "main")
+	button.disabled = things.is_empty() or not way in can
+	out.append(button)
+	return out
+
+func _recipes(me: Actor, can: Array, known: Dictionary) -> Array:
+	var list := []
+	var all := {}
+	for d: Array in Food.DISHES: all[d[2]] = true
+	var found := 0
+	for k: String in all:
+		if known.has(k): found += 1
+		if not known.has(k) and not k in BASICS: continue
+		var method := ""
+		var needs := {}
+		var parts := {}
+		if not things.is_empty() and food.dish(way, things) == k:
+			method = way
+			parts = things.duplicate()
+		elif known.has(k):
+			method = known[k][0]
+			needs = known[k][1]
+			parts = needs
+		if parts.is_empty() or Items.pick(parts, me.bag).has("") or not method in can:
+			# Keep a learned recipe when possible, otherwise show an equivalent
+			# version using ingredients and a heat source the player has.
+			for dish: Array in Food.DISHES:
+				if dish[2] != k: continue
+				if method == "":
+					method = dish[0]
+					needs = dish[1]
+				var chosen := Items.pick(dish[1], me.bag)
+				if chosen.has(""): continue
+				method = dish[0]
+				needs = dish[1]
+				parts = {}
+				for role: String in chosen: parts[chosen[role]] = parts.get(chosen[role], 0) + needs[role]
+				if method in can: break
+		var ready := not parts.is_empty() and not Items.pick(parts, me.bag).has("")
+		var line: String = METHODS[method] + "  ·  " + Bench.describe(parts if not parts.is_empty() else needs)
+		var b := UI.row_button(k, UI.item_name(k), line, _load.bind(method, parts), null, ready and method == way and parts == things)
+		b.tooltip_text = line
+		b.disabled = not ready
+		if not method in can: b.under.add_theme_color_override("font_color", UI.WARN)
+		list.append(b)
+	list.push_front(UI.field("Cookbook", UI.text("%d / %d" % [found, all.size()], "body", UI.FIRE)))
+	return list

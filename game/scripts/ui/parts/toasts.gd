@@ -30,6 +30,9 @@ func add(words: String, icon_of := "", n := 0, color := UI.INK) -> void:
 		bump.tween_property(t.card, "scale", Vector2.ONE, 0.14)
 		return
 	var label := UI.text(words, "body", color)
+	if words.length() > 32:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.custom_minimum_size.x = 216
 	var line := UI.row([label])
 	var count := UI.text("%+d" % n, "body", UI.GOOD if n >= 0 else UI.QUIET)
 	if n != 0:
@@ -49,7 +52,7 @@ func add(words: String, icon_of := "", n := 0, color := UI.INK) -> void:
 	known[words] = t
 	c.modulate.a = 0.0
 	_life(t)
-	if get_child_count() > 6: _drop(get_child(0))
+	while get_child_count() > 4: _drop(get_child(0))
 
 func _life(t: Dictionary) -> void:
 	if t.tween: t.tween.kill()
@@ -62,8 +65,9 @@ func _life(t: Dictionary) -> void:
 
 func _drop(c: Control) -> void:
 	for k: String in known.keys(): if known[k].card == c: known.erase(k)
+	if c.get_parent() == self: remove_child(c)
 	c.queue_free()
 
 func clear() -> void:
 	known.clear()
-	for n in get_children(): n.queue_free()
+	for n in get_children(): _drop(n)

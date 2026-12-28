@@ -2,6 +2,17 @@
 
 The part under a version's number is shown in the launcher and on its release page.
 
+## 0.7
+
+- Explore 3D islands and caves with shifting light, transparent water and seasonal vegetation. Customize your survivor and compare 1,242 Cretaceous species in the field guide with K.
+- Sprint, vault, dive and haul logs together. Tap E to interact or hold to keep working on one target. Chop a tree and saw the fallen trunk.
+- Time a swing, parry, fracture a leg or break through armour. Recover thrown spears. Listen for directional impacts and regional animal calls. Press N to learn calls and signals.
+- Choose materials, refit worn tools and save designs. U opens cooking and fuel selection. V offers 88 building choices and five finishes, including two-storey lodges.
+- Use Y for riverworks. Control sluices, catch migrating fish and power workshops with waterwheels.
+- Track injuries and recovery in Health, record discoveries in the Journal and plan a route home. F1 shows the controls. Settings lets you change keys and interface size.
+- Guests can rename their survivor and keep progress. On older islands, claim your original survivor once. Keep a backup of the islands folder, including survivor.cfg. All players need 0.7.
+- Failed saves now offer retry and cancel. Solo pause stops the clock. Co-op stays live while menus are open.
+
 ## 0.6
 
 - New look: people and animals are live 3D figures that show clothes, hair, packs and tools.

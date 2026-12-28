@@ -5,12 +5,18 @@ class_name Build extends Module
 
 ## What E does with other kinds: kind -> {"say": func(a, o) -> String, "use": func(a, o)}. Food and Farm add theirs
 static var ACTS := {}
-const FUELS := ["wood", "stick", "bamboo", "dung", "charcoal", "coal", "tallow"]
+const FUELS := ["wood", "driftwood", "stick", "bamboo", "dung", "charcoal", "coal", "tallow"]
+const STOREY := 2.35
+const Frame := preload("res://scripts/making/settle_frame.gd")
 const ARM := 170.0             # how far away something can be placed
+const DRIVES := {"workbench": "Millstones", "forge": "Bellows", "loom": "Shuttle", "smithy": "Bellows", "grain_mill": "Millstones"}
+const MILL_BATCH := 12
 
+var frame := Frame.new()
 var edges := {}                # Vector3i(square, 0 its top side or 1 its left side) -> object
 var roofs := {}                # Vector2i -> object
 var bridges := {}
+var floors := {}
 var indexed := -1000
 var known := {}                # shelter worked out a moment ago
 var held := {}                 # host: animals in a trap: number -> [where, until]
@@ -25,6 +31,19 @@ var choice := {}
 var ghost: Node2D
 var zoom := 1.0
 var screen := BuildScreen.new()
+var exposed := {}              # overhead pieces hidden by the local cutaway
+var remove_id := 0
+var warning_count := 0
+var warning_time := 0
+var planned := []
+var failure := ""
+var last_ghost := []
+var ghost_tick := 0
+var hint: PanelContainer
+var hint_text: Label
+var cycle := 0
+var finish := 0
+var climbs := {}             # actor id -> active stair traversal
 
 func _ready() -> void:
 	screen.build = self
@@ -38,7 +57,8 @@ func begin() -> void: main.hud.add_screen("build", {"title": "Build", "key": KEY
 
 func clear() -> void:
 	stop_placing()
-	for d: Dictionary in [edges, roofs, bridges, known, held, last]: d.clear()
+	frame.clear()
+	for d: Dictionary in [edges, roofs, bridges, floors, known, held, last, exposed, climbs]: d.clear()
 	indexed = -1000
 
 func now() -> float: return (main.days + main.clock) * main.DAY      # seconds of island time; sleeping makes it pass faster
@@ -55,7 +75,7 @@ func snap(kind: String, p: Vector2, t: int) -> Vector2:
 	var q := p / c
 	match Buildings.KINDS[kind].get("snap", "free"):
 		"cell": return (q.floor() + Vector2(0.5, 0.5)) * c
-		"roof": return (q.floor() + Vector2(0.5, 1.0)) * c
+		"roof": return Vector2(floorf(q.x) + 0.5, ceilf(q.y)) * c
 		"edge": return Vector2(floorf(q.x) + 0.5, roundf(q.y)) * c if t == 0 else Vector2(roundf(q.x), floorf(q.y) + 0.5) * c
 	if Buildings.KINDS[kind].has("parts"): return q.round() * c
 	return p.round()
@@ -67,32 +87,47 @@ func edge_of(p: Vector2, t: int) -> Vector3i:
 func _index(force := false) -> void:
 	if not force and Time.get_ticks_msec() - indexed < 300: return
 	indexed = Time.get_ticks_msec()
-	edges.clear()
-	roofs.clear()
+	frame.rebuild(main.mod.objects.all.values())
+	edges = frame.walls[0]
+	roofs = frame.covers[0]
 	bridges.clear()
+	floors.clear()
 	known.clear()
-	for o: Dictionary in main.mod.objects.all.values():
-		var b := kind_of(o)
-		if b.is_empty() or not built(o): continue
-		match b.get("snap", ""):
-			"edge": edges[edge_of(o.pos, o.data.t)] = o
-			"roof": roofs[square(o.pos - Vector2(0, 4))] = o
-			"cell": if b.has("over"): bridges[square(o.pos)] = o
-	for q: Vector2i in roofs:      # the edge of a roof looks different from its middle
-		var n: Node2D = main.mod.objects.nodes.get(roofs[q].id)
-		if n: _change(n, roofs[q])
+	for q: Vector2i in frame.surfaces:
+		if kind_of(frame.surfaces[q]).has("over"): bridges[q] = frame.surfaces[q]
+		if frame.surfaces[q].kind in ["bridge", "floor", "dock", "boardwalk", "jetty"]: floors[q] = true
+	for layer: Dictionary in frame.covers:
+		for q: Vector2i in layer:
+			if layer[q].kind != "roof": continue
+			var n: Node2D = main.mod.objects.nodes.get(layer[q].id)
+			if n: _change(n, layer[q])
+
+func storey(a: Actor) -> int: return a.traits.get("storey", 0)
+func feet(a: Actor) -> float:
+	if stepping(a): return 0.10 + STOREY * climbs[a.id].rise
+	if a.traits.has("up"): return 2.8
+	if storey(a): return STOREY + 0.10
+	_index()
+	var floor_piece: Dictionary = frame.surfaces.get(square(a.position), {})
+	if floor_piece.is_empty(): return 0.0
+	match floor_piece.kind:
+		"bridge", "dock", "jetty": return 0.20
+		"boardwalk", "foundation", "floor": return 0.10
+		"path": return 0.04
+	return 0.0
 
 ## Is there a wall, a closed door or a fence here? For animals too
 func blocks(p: Vector2, near := 8.0) -> bool: return not _wall_at(p, near).is_empty()
 
-func _wall_at(p: Vector2, near: float) -> Dictionary:
+func _wall_at(p: Vector2, near: float, level := 0) -> Dictionary:
 	_index()
-	if edges.is_empty(): return {}
+	var walls: Dictionary = frame.walls[level]
+	if walls.is_empty(): return {}
 	var c := square(p)
 	for dx in range(-1, 2):
 		for dy in range(-1, 2):
 			for t in 2:
-				var o: Dictionary = edges.get(Vector3i(c.x + dx, c.y + dy, t), {})
+				var o: Dictionary = walls.get(Vector3i(c.x + dx, c.y + dy, t), {})
 				if o.is_empty(): continue
 				var half: Vector2 = Vector2(26, 0) if t == 0 else Vector2(0, 20)
 				var at := Geometry2D.get_closest_point_to_segment(p, o.pos - half, o.pos + half)
@@ -103,42 +138,59 @@ func _wall_at(p: Vector2, near: float) -> Dictionary:
 
 func passable(a: Actor, p: Vector2) -> int:
 	_index()
-	if bridges.has(square(p)): return 1
-	if blocks(p) and not blocks(a.position, 7.5): return -1
+	var level := storey(a)
+	if level and not frame.decks.has(square(p)): return -1
+	if not _wall_at(p, 8.0, level).is_empty() and _wall_at(a.position, 7.5, level).is_empty(): return -1
+	if level or bridges.has(square(p)): return 1
 	return 0
 
 func speed(a: Actor) -> float:
-	if a.traits.has("pull"): return 0.8
-	return 1.6 if bridges.has(square(a.position)) and main.island.ground(a.position) in [Island.SHALLOW, Island.RIVER] else 1.0
+	_index()
+	var pace := 0.8 if a.traits.has("pull") else 1.0
+	var q := square(a.position)
+	if storey(a) or not frame.surfaces.has(q): return pace
+	pace *= float(kind_of(frame.surfaces[q]).get("pace", 1.0))
+	if bridges.has(q) and main.island.ground(a.position) in [Island.SHALLOW, Island.RIVER]: pace *= 1.6
+	return pace
+
+func stamina(a: Actor) -> float:
+	return 1.15 if a.traits.get("rested", 0.0) > now() else 1.0
 
 # ------------------------------------------------------------ shelter
 ## How sheltered a place is: {"roof": 0..1, "walls": 0..1, "warm": degrees added, "smoke": 0..1}
-func shelter(p: Vector2) -> Dictionary:
+func shelter(p: Vector2, level := 0) -> Dictionary:
 	_index()
 	var c := square(p)
-	if known.has(c): return known[c]
+	var cache := Vector3i(c.x, c.y, level)
+	if known.has(cache): return known[cache]
+	var tops: Dictionary = frame.covers[level]
+	var walls: Dictionary = frame.walls[level]
+	var vented := false
+	var insulated := false
 	var s := {"roof": 0.0, "walls": 0.0, "warm": 0.0, "smoke": 0.0}
 	var room := []
-	if roofs.has(c):
-		room = room_of(c)
+	if tops.has(c):
+		room = room_of(c, level)
 		var shut := 0.0
 		var open := 0.0
 		var leak := 0.0
 		for q: Vector2i in room:
-			leak += clampf(1.0 - roofs[q].data.hp * 1.6, 0.0, 1.0)
+			leak += clampf(1.0 - tops[q].data.hp * 1.6, 0.0, 1.0)
+			if frame.flues[level].has(q): vented = true
+			if frame.rugs[level].has(q): insulated = true
 			for e: Array in _sides(q):
-				var w: Dictionary = edges.get(e[0], {})
-				if not w.is_empty():
+				var w: Dictionary = walls.get(e[0], {})
+				if not w.is_empty() and (kind_of(w).has("span") or w.kind in ["palisade", "gate"]):
 					var gap := 0.65 if w.data.get("open", false) else 0.0
 					shut += 1.0 - gap
 					open += gap
-				elif not roofs.has(e[1]): open += 1.0
+				elif not tops.has(e[1]): open += 1.0
 		s.roof = 1.0 - leak / room.size()
 		s.walls = shut / maxf(1.0, shut + open)
-		s.warm = 7.0 * s.walls * s.walls * s.roof
+		s.warm = (7.0 * s.walls * s.walls + (1.5 if insulated else 0.0)) * s.roof
 	for o: Dictionary in main.mod.objects.near(p, 90.0):
 		var b := kind_of(o)
-		if b.is_empty() or not built(o): continue
+		if b.is_empty() or not built(o) or o.data.get("level", 0) != level: continue
 		if b.has("cover"):
 			var d: Vector2 = (o.pos - p).abs()
 			if d.x < b.cover.size.x and d.y < b.cover.size.y:
@@ -150,21 +202,22 @@ func shelter(p: Vector2) -> Dictionary:
 			s.warm += b.heat * (maxf(1.0 - o.pos.distance_to(p) / 90.0, s.walls * 0.7) if same or room.is_empty() else 0.0)
 			if same: s.smoke = maxf(s.smoke, b.get("smoke", 0.0) * smoothstep(0.55, 0.95, s.walls))
 	for f: Thing in main.fires.values():
-		if f.fuel > 0.0 and square(f.position) in room:
+		if level == 0 and f.fuel > 0.0 and square(f.position) in room:
 			s.warm += 9.0 * s.walls
 			s.smoke = maxf(s.smoke, smoothstep(0.55, 0.95, s.walls))
-	known[c] = s
+	if vented: s.smoke *= 0.12
+	known[cache] = s
 	return s
 
 func _sides(q: Vector2i) -> Array: return [[Vector3i(q.x, q.y, 0), q + Vector2i(0, -1)], [Vector3i(q.x, q.y + 1, 0), q + Vector2i(0, 1)], [Vector3i(q.x, q.y, 1), q + Vector2i(-1, 0)], [Vector3i(q.x + 1, q.y, 1), q + Vector2i(1, 0)]]
 
 ## All squares under one roof that are not walled off from this one
-func room_of(c: Vector2i) -> Array:
+func room_of(c: Vector2i, level := 0) -> Array:
 	var room := [c]
 	var i := 0
 	while i < room.size() and room.size() < 90:
 		for e: Array in _sides(room[i]):
-			if not edges.has(e[0]) and roofs.has(e[1]) and not e[1] in room: room.append(e[1])
+			if not frame.walls[level].has(e[0]) and frame.covers[level].has(e[1]) and not e[1] in room: room.append(e[1])
 		i += 1
 	return room
 
@@ -174,20 +227,20 @@ func fire_near(p: Vector2, far: float) -> Vector2:      # somewhere built that b
 	return Vector2.INF
 
 ## Kinds of workstation within reach, such as ["campfire", "kiln"]
-func stations(p: Vector2) -> Array:
+func stations(p: Vector2, level := 0) -> Array:
 	var s := []
 	for f: Thing in main.fires.values():
-		if f.fuel > 0.0 and f.position.distance_to(p) < 90.0 and not "campfire" in s: s.append("campfire")
+		if level == 0 and f.fuel > 0.0 and f.position.distance_to(p) < 90.0 and not "campfire" in s: s.append("campfire")
 	for o: Dictionary in main.mod.objects.near(p, 90.0):
 		var b := kind_of(o)
-		if not b.has("at") or not built(o) or b.has("burn") and not burning(o): continue
+		if o.data.get("level", 0) != level or not b.has("at") or not built(o) or b.has("burn") and not burning(o): continue
 		for k: String in b.at:
 			if not k in s: s.append(k)
 	return s
 
-func station(p: Vector2, what: String) -> Dictionary:      # the nearest one that does this, or {}
+func station(p: Vector2, what: String, level := 0) -> Dictionary:      # the nearest one that does this, or {}
 	for o: Dictionary in main.mod.objects.near(p, 95.0):
-		if what in kind_of(o).get("at", []) and built(o): return o
+		if o.data.get("level", 0) == level and what in kind_of(o).get("at", []) and built(o) and (not kind_of(o).has("burn") or burning(o)): return o
 	return {}
 
 # ------------------------------------------------------------ work that takes time (host)
@@ -196,26 +249,53 @@ func put_in_line(o: Dictionary, what: String, make: Dictionary, seconds: float, 
 	_work(o)
 	main.mod.objects.changed(o.id)
 
+## Work in the queue is measured at normal speed. Small ripples shouldn't reschedule every job.
+func wheel(o: Dictionary) -> float:
+	return snappedf(main.mod.rivers.power(o.pos), 0.05) if o.kind in DRIVES and o.data.get("level", 0) == 0 else 0.0
+
+static func mill_time(n: int) -> float: return 2.0 + 0.6 * n
+
+func _mill(a: Actor, o: Dictionary, unload: bool) -> void:
+	var q: Array = o.data.get("q", [])
+	if unload:
+		if wheel(o) > 0.0: return
+		for w: Dictionary in q.duplicate():
+			if w.what != "flour": continue
+			main.give(a, "grain", w.make.flour)
+			q.erase(w)
+		main.mod.objects.changed(o.id)
+		return
+	var n := mini(MILL_BATCH, a.bag.get("grain", 0))
+	if n <= 0 or wheel(o) <= 0.0 or q.size() >= Buildings.LINE: return
+	main.give(a, "grain", -n)
+	put_in_line(o, "flour", {"flour": n}, mill_time(n))
+	main.mod.sound.everywhere("stone", o.pos, 0.75, 0.45)
+
+static func remaining(w: Dictionary, t: float) -> float:
+	return w.left if w.end == 0.0 else maxf(0.0, (w.end - t) * w.get("rate", 1.0))
+
 ## Starts, stops and finishes what lies in a workplace. True when something changed
 func _work(o: Dictionary) -> bool:
 	var q: Array = o.data.get("q", [])
 	if q.is_empty(): return false
 	var b := kind_of(o)
 	var go := not b.has("burn") or burning(o)
-	if o.kind == "drying_rack" and main.mod.sky.rain > 0.3 and shelter(o.pos).roof < 0.5: go = false
+	if o.kind == "drying_rack" and main.mod.sky.rain > 0.3 and shelter(o.pos, o.data.get("level", 0)).roof < 0.5: go = false
 	var news := false
+	var power := wheel(o)
+	var t := now()
 	for i in q.size():
 		var w: Dictionary = q[i]
-		if go and i < b.get("wide", 1):
-			if w.end == 0.0:
-				w.end = now() + w.left
-				news = true
-		elif w.end > 0.0:
-			w.left = maxf(0.0, w.end - now())
-			w.end = 0.0
-			news = true
+		var rate := power if o.kind == "workbench" and w.what == "flour" else 1.0 + power
+		if not go or i >= b.get("wide", 1): rate = 0.0
+		if w.end > 0.0 and w.end <= t: continue
+		if rate == (w.get("rate", 1.0) if w.end > 0.0 else 0.0): continue
+		w.left = remaining(w, t)
+		w.rate = rate
+		w.end = t + w.left / rate if rate > 0.0 else 0.0
+		news = true
 	for w: Dictionary in q.duplicate():
-		if w.end == 0.0 or w.end > now(): continue
+		if w.end == 0.0 or w.end > t: continue
 		var out: Dictionary = o.data.get_or_add("out", {})
 		for k: String in w.make: out[k] = out.get(k, 0) + w.make[k]
 		if not w.about.is_empty(): o.data.get_or_add("about", {})[w.what] = [w.about]
@@ -231,37 +311,57 @@ func _take_out(a: Actor, o: Dictionary) -> void:
 
 func fuel_for(a: Actor) -> String:
 	for f: String in FUELS:
+		if Items.FUEL.has(f) and a.bag.get(f, 0) > 0: return f
+	for f: String in Items.FUEL:
 		if a.bag.get(f, 0) > 0: return f
 	return ""
 
-func add_fuel(a: Actor, o: Dictionary) -> void:
-	var f := fuel_for(a)
+func add_fuel(a: Actor, o: Dictionary, f := "") -> void:
+	if f == "": f = fuel_for(a)
 	var most: float = kind_of(o).get("burn", 0.0)
-	if f == "" or most <= 0.0 or o.data.get("burn", 0.0) - now() > most * 0.95: return
+	if not Items.FUEL.has(f) or a.bag.get(f, 0) < 1 or most <= 0.0 or o.data.get("burn", 0.0) - now() >= most - 1.0: return
 	main.give(a, f, -1)
-	o.data.burn = minf(now() + most, maxf(now(), o.data.get("burn", 0.0)) + Items.FUEL.get(f, 30.0) * 1.6)
+	o.data.burn = minf(now() + most, maxf(now(), o.data.get("burn", 0.0)) + Items.FUEL[f])
 	_work(o)
 	main.mod.objects.changed(o.id)
-	main.mod.sound.everywhere("fire", o.pos)
+	main.mod.sound.everywhere("ignite", o.pos)
+	known.clear()
 
 # ------------------------------------------------------------ E
 func _say(a: Actor, o: Dictionary) -> String:
 	var b := kind_of(o)
 	var d: Dictionary = o.data
-	if not built(o): return "Build " + b.name.to_lower()
-	if a.hold == "hammer" and d.hp < 0.97: return "Repair"
+	if d.get("level", 0) != storey(a) and not (o.kind == "stairs" and built(o)): return ""
+	if not built(o):
+		var left: Dictionary = d.get("left", {})
+		if not left.is_empty() and not _has_supplies(o, a.bag):
+			var k: String = left.keys()[0]
+			var item: String = d.get("like", {}).get(k, k)
+			return "%s needs %d %s" % [b.name, left[k], Items.NAMES.get(item, item).to_lower()]
+		return "Build %s  %d/%d" % [b.name.to_lower(), d.all - _sum(left), d.all]
+	if a.hold == "hammer" and d.hp < 0.97 and not b.need.is_empty(): return "Repair %s  %d%%" % [b.name.to_lower(), roundi(d.hp * 100.0)]
 	if not d.get("out", {}).is_empty(): return "Take " + Items.NAMES.get(d.out.keys()[0], "").to_lower()
 	if ACTS.has(o.kind):
 		var t: String = ACTS[o.kind].say.call(a, o)
 		if t != "": return t
+	if b.has("seat"): return "Rest"
+	if b.has("process"):
+		if d.get("q", []).size() >= Buildings.LINE: return "Queue full"
+		return "Mill grain" if o.kind == "grain_mill" else "Dress game"
+	match o.kind:
+		"stairs":
+			if stepping(a): return ""
+			for i in range(1, 5):
+				if not _wall_at(a.position.lerp(o.pos, i * 0.2), 5.0, storey(a)).is_empty(): return ""
+			return "Go downstairs" if storey(a) else "Go upstairs"
+		"totem": return "Set home" if a.camp != o.pos else ""
+		"banner": return "View projects"
 	if b.get("opens", false): return "Close" if d.get("open", false) else "Open"
-	if b.has("burn"):
-		var left: float = d.get("burn", 0.0) - now()
-		if left < b.burn * (0.35 if b.has("at") else 0.9) and fuel_for(a) != "": return "Add fuel"
+	if b.has("burn") and not b.has("at"): return "Manage fuel"
 	if b.has("at"): return "Cook" if "campfire" in b.at or "oven" in b.at else "Use"
 	if b.has("holds"): return "Open"
 	match o.kind:
-		"bed": return "" if a.camp == o.pos else "Sleep here"
+		"bed": return "" if a.camp == o.pos and a.traits.get("home_bed", o.id) == o.id else "Set home"
 		"watchtower": return "Climb down" if a.traits.get("up", 0) == o.id else "Climb up"
 	if b.has("trap") and d.get("sprung", false): return "Take catch" if d.has("catch") else "Set again"
 	return ""
@@ -270,22 +370,40 @@ func _use(a: Actor, o: Dictionary) -> void:
 	var b := kind_of(o)
 	var d: Dictionary = o.data
 	var say := _say(a, o)
-	main.tell_all("swing", a.id)
+	if say == "": return
 	if not built(o): _build_on(a, o)
-	elif say == "Repair": _repair(a, o)
+	elif say.begins_with("Repair "): _repair(a, o)
 	elif not d.get("out", {}).is_empty(): _take_out(a, o)
 	elif ACTS.has(o.kind) and ACTS[o.kind].say.call(a, o) != "": ACTS[o.kind].use.call(a, o)
+	elif b.has("seat"):
+		var table: bool = main.mod.objects.near(o.pos, 60.0, "table").any(func(m: Dictionary) -> bool: return built(m) and m.data.get("level", 0) == storey(a))
+		a.traits.rested = now() + (180.0 if table else 90.0)
+		main.tell(a.id, "build_rest", a.traits.rested)
+	elif o.kind == "stairs": _stairs(a, o)
+	elif o.kind == "banner": main.tell(a.id, "build_projects")
+	elif b.has("process"):
+		var recipe: Array = b.process
+		if d.get("q", []).size() >= Buildings.LINE: return
+		if a.bag.get(recipe[0], 0) < recipe[1]:
+			main.tell(a.id, "note", "Needs %d %s" % [recipe[1], Items.NAMES[recipe[0]].to_lower()])
+			return
+		main.give(a, recipe[0], -recipe[1])
+		put_in_line(o, recipe[2].keys()[0], recipe[2].duplicate(), recipe[3])
+		main.mod.sound.everywhere("craft", o.pos)
 	elif b.get("opens", false):
 		d.open = not d.get("open", false)
 		main.mod.objects.changed(o.id)
 		_index(true)
 		main.mod.sound.everywhere("door", o.pos)
-	elif say == "Add fuel": add_fuel(a, o)
+	elif say == "Manage fuel": main.tell(a.id, "craft_open", ["cook", o.id])
 	elif b.has("at"): main.tell(a.id, "craft_open", ["cook" if say == "Cook" else "craft", o.id])
 	elif b.has("holds"): main.tell(a.id, "craft_open", ["bag", o.id])
-	elif o.kind == "bed":
+	elif o.kind in ["bed", "totem"]:
 		a.camp = o.pos
-		main.tell(a.id, "note", "Home set")
+		a.traits.camp = o.pos
+		if o.kind == "bed": a.traits.home_bed = o.id
+		else: a.traits.erase("home_bed")
+		main.tell(a.id, "build_home", [o.pos, o.kind == "bed"])
 	elif o.kind == "watchtower": _climb(a, o)
 	elif b.has("trap"):
 		if d.has("catch"):
@@ -296,33 +414,113 @@ func _use(a: Actor, o: Dictionary) -> void:
 		_arm(o)
 		main.mod.objects.changed(o.id)
 
-## One go of work: brings some of what is still needed, or finishes it
+## A project ID belongs to one blueprint drop, even after its first piece
+## is finished or removed. Any player near the site can help fund the build.
+func projects(a: Actor) -> Dictionary:
+	var sites := {}
+	for o: Dictionary in main.mod.objects.near(a.position, ARM):
+		if kind_of(o).is_empty() or built(o) or not o.data.has("left"): continue
+		var id: int = o.data.get("project", o.id)
+		if sites.has(id): continue
+		sites[id] = {"id": id, "kind": o.data.get("plan", o.kind), "by": o.data.get("by", ""), "pos": o.pos, "style": o.data.get("style", 0),
+			"left": {}, "all": 0, "pieces": [], "complete": 0, "contributors": {}, "ready": false}
+	if sites.is_empty(): return sites
+	for o: Dictionary in main.mod.objects.all.values():
+		var id: int = o.data.get("project", o.id)
+		if not sites.has(id): continue
+		var site: Dictionary = sites[id]
+		site.all += o.data.get("all", 0)
+		for name_: String in o.data.get("crew", {}): site.contributors[name_] = site.contributors.get(name_, 0) + o.data.crew[name_]
+		if built(o):
+			site.complete += 1
+			continue
+		for k: String in o.data.get("left", {}):
+			var item: String = o.data.get("like", {}).get(k, k)
+			site.left[item] = site.left.get(item, 0) + o.data.left[k]
+		if _has_supplies(o, a.bag): site.ready = true
+		site.pieces.append(o)
+	return sites
+
+func _has_supplies(o: Dictionary, bag: Dictionary) -> bool:
+	for k: String in o.data.get("left", {}):
+		if not Items.pick({k: 1}, bag, o.data.get("like", {})).has(""): return true
+	return false
+
+func cancel_plan(a: Actor, id: int) -> void:
+	var site: Dictionary = projects(a).get(id, {})
+	if site.is_empty() or site.by != a.title: return
+	for o: Dictionary in site.pieces: _dismantle(o, 1.0)
+	main.tell(a.id, "note", "Unfinished plans removed")
+
+func deliver(a: Actor, id: int) -> void:
+	var site: Dictionary = projects(a).get(id, {})
+	if site.is_empty(): return
+	var moved := 0
+	var reason := "No matching supplies"
+	for o: Dictionary in site.pieces:
+		var why := _needs_support(o)
+		if why != "":
+			reason = why
+			continue
+		var n := _supply(a, o, 24 - moved)
+		if n > 0:
+			moved += n
+			# Resolve load-bearing pieces before accepting upper floor work.
+			if built(o): _index(true)
+		if moved >= 24: break
+	if moved == 0:
+		main.tell(a.id, "note", reason)
+		return
+	_effort(a, site.pos, ceilf(moved / 4.0))
+	main.tell(a.id, "note", "Delivered %d materials" % moved)
+	main.tell_all("swing", a.id)
+
+func _needs_support(o: Dictionary, support: Frame = frame) -> String:
+	if not o.data.get("structural", false): return ""
+	return support.bearing(o.kind, o.pos, o.data.get("t", 0), o.data.get("level", 0), o.data.get("pier", false))
+
 func _build_on(a: Actor, o: Dictionary) -> void:
-	var left: Dictionary = o.data.left
+	if built(o): return
+	_index()
+	var why := _needs_support(o)
+	if why != "":
+		main.tell(a.id, "note", why)
+		return
 	var hands := 2 + int(3.0 * main.mod.craft.skill(a, "building")) + (1 if a.hold == "hammer" else 0)
-	var gave := false
+	if not _supply(a, o, hands):
+		main.tell(a.id, "note", _say(a, o))
+		return
+	_effort(a, o.pos, 1.0)
+	if built(o): _index(true)
+
+func _effort(a: Actor, pos: Vector2, work: float) -> void:
+	a.body.effort(work)
+	main.mod.craft.learn(a, "building", work)
+	if a.hold == "hammer": main.mod.craft.worn_by_use(a, "", work * 0.5)
+	main.mod.sound.everywhere("hammer", pos)
+	main.mod.fx.everywhere("burst", "dust", pos)
+
+func _supply(a: Actor, o: Dictionary, hands: int) -> int:
+	var left: Dictionary = o.data.left
+	var gave := 0
 	for k: String in left.keys():
-		while left[k] > 0 and hands > 0:
+		while left[k] > 0 and gave < hands:
 			var used := Items.pick({k: 1}, a.bag, o.data.get("like", {}))
 			if used.has(""): break
-			main.give(a, used[k], -1)
-			o.data.get_or_add("of", {})[used[k]] = o.data.get("of", {}).get(used[k], 0) + 1
-			left[k] -= 1
-			hands -= 1
-			gave = true
+			var item: String = used[k]
+			var count := mini(mini(left[k], a.bag[item]), hands - gave)
+			main.give(a, item, -count)
+			var used_up: Dictionary = o.data.get_or_add("of", {})
+			used_up[item] = used_up.get(item, 0) + count
+			left[k] -= count
+			gave += count
 		if left[k] <= 0: left.erase(k)
-	if not left.is_empty() and not gave:
-		var k: String = left.keys()[0]
-		main.tell(a.id, "note", "Needs %d %s" % [left[k], Items.NAMES.get(k, k).to_lower()])
-		return
-	a.body.effort(1.0)
-	main.mod.craft.learn(a, "building")
-	if a.hold == "hammer": main.mod.craft.worn_by_use(a, "", 0.5)
-	main.mod.sound.everywhere("hammer", o.pos)
-	main.mod.fx.everywhere("burst", "dust", o.pos)
-	if left.is_empty(): _finish(o)
-	main.mod.objects.changed(o.id)
-	_index(true)
+	if gave > 0:
+		var crew: Dictionary = o.data.get_or_add("crew", {})
+		crew[a.title] = crew.get(a.title, 0) + gave
+		if left.is_empty(): _finish(o)
+		main.mod.objects.changed(o.id)
+	return gave
 
 func _finish(o: Dictionary) -> void:
 	o.data.done = true
@@ -331,6 +529,8 @@ func _finish(o: Dictionary) -> void:
 	o.data.since = now()
 	var b := kind_of(o)
 	if b.has("holds"): o.data.bag = {}
+	if b.has("capacity"): o.data.reserve = 0.0
+	if b.has("fodder"): o.data.servings = 0
 	if b.has("trap") or b.has("water"): _arm(o)
 
 func _repair(a: Actor, o: Dictionary) -> void:
@@ -348,31 +548,138 @@ func _repair(a: Actor, o: Dictionary) -> void:
 
 ## Somebody or something hits it. by may be null (storms)
 func hit(o: Dictionary, n: float, by: Actor) -> void:
+	if by and by.kind == "player" and storey(by) != o.data.get("level", 0): return
 	if by and by.kind == "player" and built(o) and not by.hold in ["axe", "hammer", "pickaxe", "club"]: return
 	damage(o, n)
-	if main.mod.objects.all.has(o.id): main.mod.fx.everywhere("burst", "dust", o.pos)
+	if main.mod.objects.all.has(o.id):
+		main.mod.fx.everywhere("burst", "dust", o.pos)
+		main.mod.sound.everywhere("hit", o.pos, 0.8)
 
 func damage(o: Dictionary, n: float) -> void:
+	if not main.mod.objects.all.has(o.id): return
+	if kind_of(o).has("span") and frame.reinforced(o): n *= 0.65
 	var was: float = o.data.get("hp", 0.1)
 	o.data.hp = was - n / kind_of(o).get("hp", 100.0)
 	if o.data.hp <= 0.0: take_down(o, 0.4)
 	elif int(was * 8.0) != int(o.data.hp * 8.0): main.mod.objects.changed(o.id)
 
-## Gives back part of what it was made of, and all of what is in it, as a pile
+## Preview every dependent piece before dismantling. Losing a deck can drop
+## an upper wall and then a roof, so resolve stable sets from the ground up.
+func collapse_after(o: Dictionary) -> Array:
+	var b := kind_of(o)
+	if not built(o) or not (b.has("span") or b.has("over") or b.get("snap", "") == "roof" or b.get("slot", "") == "deck"): return []
+	var remaining := []
+	for other: Dictionary in main.mod.objects.all.values():
+		if other.id != o.id and built(other) and not kind_of(other).is_empty(): remaining.append(other)
+	var trial := Frame.new()
+	var lost := []
+	while true:
+		trial.rebuild(remaining)
+		var standing := []
+		for other: Dictionary in remaining:
+			if _needs_support(other, trial) == "": standing.append(other)
+			else: lost.append(other)
+		if standing.size() == remaining.size(): break
+		remaining = standing
+	return lost
+
 func take_down(o: Dictionary, part: float) -> void:
+	if not main.mod.objects.all.has(o.id): return
+	var fallen := collapse_after(o)
+	_dismantle(o, part)
+	for other: Dictionary in fallen:
+		_dismantle(other, 0.35)
+		main.mod.fx.everywhere("burst", "dust", other.pos)
+	main.mod.sound.everywhere("crack", o.pos, 0.75 if fallen.is_empty() else 0.9)
+	_index(true)
+	if not built(o): return
+	for a: Actor in main.players():
+		if storey(a) and not frame.decks.has(square(a.position)):
+			a.traits.erase("storey")
+			main.harm(a, 9.0, true, {"kind": "fall"})
+			main.tell(a.id, "note", "The floor gave way")
+
+func _dismantle(o: Dictionary, part: float) -> void:
 	var back := {}
 	for k: String in o.data.get("of", {}):
 		var n := int(o.data.of[k] * (part if built(o) else 1.0))
 		if n > 0: back[k] = n
 	for from: String in ["bag", "out"]:
 		for k: String in o.data.get(from, {}): back[k] = back.get(k, 0) + o.data[from][k]
+	if o.kind == "workbench":
+		for w: Dictionary in o.data.get("q", []):
+			if w.what == "flour": back.grain = back.get("grain", 0) + w.make.flour
 	for a: Actor in main.players():
 		if a.traits.get("up", 0) == o.id: _climb(a, o)
 		if a.traits.get("pull", 0) == o.id: a.traits.erase("pull")
 	main.mod.objects.remove(o.id)
 	if not back.is_empty(): main.mod.objects.add("pile", o.pos, {"bag": back, "about": o.data.get("about", {}), "age": o.data.get("age", {})})
-	main.mod.sound.everywhere("hit", o.pos, 0.6)
-	_index(true)
+
+func _stairs(a: Actor, o: Dictionary) -> void:
+	if a.traits.has("ride") or a.traits.has("pull") or a.traits.has("up"):
+		main.tell(a.id, "note", "Dismount and release the sledge")
+		return
+	if stepping(a): return
+	main.tell_all("build_stairs", [a.id, o.id, a.position, storey(a) == 0])
+
+func stepping(a: Actor) -> bool: return climbs.has(a.id)
+
+func _start_climb(a: Actor, o: Dictionary, origin: Vector2, up: bool) -> void:
+	var along := Vector2.UP.rotated(PI * 0.5 * o.data.get("t", 0))
+	var half := along * Buildings.CELL * (0.415 if up else -0.415)
+	var start: Vector2 = o.pos - half
+	var end: Vector2 = o.pos + half
+	climbs[a.id] = {"stairs": o.id, "origin": origin, "start": start, "end": end, "up": up,
+		"time": 0.0, "approach": clampf(origin.distance_to(start) / 145.0, 0.05, 0.38), "rise": 0.0 if up else 1.0}
+	a.speed = Vector2.ZERO
+	a.running = false
+
+func _walk_stairs(dt: float) -> void:
+	for id: int in climbs.keys():
+		var c: Dictionary = climbs[id]
+		var a: Actor = main.actors.get(id)
+		if not a or a.dead or not main.mod.objects.all.has(c.stairs):
+			climbs.erase(id)
+			continue
+		c.time += dt
+		var run := clampf((c.time - c.approach) / 0.72, 0.0, 1.0)
+		var t := smoothstep(0.0, 1.0, run)
+		var entry: Vector2 = c.origin.lerp(c.start, smoothstep(0.0, c.approach, c.time))
+		var at: Vector2 = entry.lerp(c.end, t)
+		c.rise = t if c.up else 1.0 - t
+		if c.rise >= 0.5: a.traits.storey = 1
+		else: a.traits.erase("storey")
+		a.face(c.end - c.start if run > 0.0 else c.start - c.origin)
+		a.position = at
+		a.goal = at
+		a.moving = run < 1.0
+		if run >= 1.0:
+			climbs.erase(id)
+			if main.hosting:
+				main.tell(a.id, "put", at)
+				main.tell(a.id, "note", "Upper floor" if c.up else "Ground floor")
+
+func save_player(a: Actor) -> Variant:
+	if a.traits.has("home_bed"): return [storey(a), a.traits.home_bed]
+	return storey(a)
+
+func load_player(a: Actor, d: Variant) -> void:
+	if d is Array:
+		a.traits.home_bed = d[1]
+		d = d[0]
+	if d == 1: a.traits.storey = 1
+
+func revived(a: Actor) -> void:
+	# A bed can be above another room. Never respawn in midair if the
+	# upper floor has been taken down while the player was away.
+	if not a.traits.has("home_bed"): return
+	var bed: Dictionary = main.mod.objects.all.get(a.traits.home_bed, {})
+	if bed.is_empty() or bed.kind != "bed" or bed.pos != a.camp or not built(bed):
+		a.traits.erase("home_bed")
+		return
+	_index()
+	if bed.data.get("level", 0) == 1 and frame.decks.has(square(bed.pos)):
+		a.traits.storey = 1
 
 # ------------------------------------------------------------ towers and sledges
 func _climb(a: Actor, o: Dictionary) -> void:
@@ -384,9 +691,13 @@ func _climb(a: Actor, o: Dictionary) -> void:
 	a.goal = at
 	main.tell(a.id, "put", at)
 
-func can_move(a: Actor) -> bool: return not a.traits.has("up")
+func can_move(a: Actor) -> bool: return not a.traits.has("up") and not stepping(a)
+func can_act(a: Actor) -> bool: return not stepping(a)
 func hurt_player(a: Actor, n: float, how: Dictionary) -> float: return 0.0 if a.traits.has("up") and how.get("kind", "bite") in ["bite", "claw", "charge", "tail"] else n
 func died(a: Actor) -> void:
+	climbs.erase(a.id)
+	a.traits.erase("storey")
+	a.traits.erase("rested")
 	a.traits.erase("up")
 	a.traits.erase("pull")
 	held.erase(a.id)
@@ -451,7 +762,11 @@ func _keep_out(dt: float) -> void:
 		if w.is_empty():
 			last[a.id] = a.position
 			continue
-		if a.mind.get("prey", 0) is int and a.mind.get("prey", 0) != 0: damage(w, 9.0 * dt)
+		if a.mind.get("prey", 0) is int and a.mind.get("prey", 0) != 0:
+			if w.kind == "barricade" and a.mind.get("barbs", 0.0) < now():
+				main.animals.hurt(a, 7.0, _setter(w))
+				a.mind.barbs = now() + 1.2
+			damage(w, 9.0 * dt)
 		if last.has(a.id):
 			a.position = last[a.id]
 			a.goal = a.position
@@ -478,17 +793,26 @@ func host_tick() -> void:
 		var b := kind_of(o)
 		if b.is_empty() or not built(o) or b.get("hp", 0.0) >= 200.0: continue
 		var n: float = storm * 1.1 + main.mod.sky.rain * 0.12 + main.mod.sky.snow * 0.15
-		if n > 0.0 and (o.kind == "roof" or shelter(o.pos).roof < 0.5): damage(o, n * randf())
+		if frame.protected_by_levee(square(o.pos)): n *= 0.45
+		if n > 0.0 and (b.get("snap", "") == "roof" or shelter(o.pos, o.data.get("level", 0)).roof < 0.5): damage(o, n * randf())
 	for a: Actor in main.players():
-		if shelter(a.position).smoke > 0.6 and not a.dead:
+		if storey(a) and not frame.decks.has(square(a.position)): a.traits.erase("storey")
+		if shelter(a.position, storey(a)).smoke > 0.6 and not a.dead:
 			main.tell(a.id, "note", "Too much smoke")
 			main.harm(a, 2.0, false, {"kind": "smoke"})
 
 # ------------------------------------------------------------ placing
-func pick(kind: String, like := {}) -> void:
+func pick(kind: String, like := {}, style := 0) -> void:
 	stop_placing()
+	turn = 0
 	placing = kind
+	cycle = 0
 	choice = like
+	finish = clampi(style, 0, Buildings.STYLES.size() - 1)
+	hint_text = UI.text("", "small")
+	hint = UI.card(hint_text, "Glass")
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.hud.game.add_child(hint)
 	main.hud.close_screen()
 	_new_ghost()
 
@@ -500,8 +824,14 @@ func _redden(which: int) -> void:      # what would be taken down
 func stop_placing() -> void:
 	if placing == "down": _redden(0)
 	placing = ""
+	remove_id = 0
+	planned = []
+	last_ghost.clear()
+	failure = ""
 	if ghost: ghost.queue_free()
 	ghost = null
+	if is_instance_valid(hint): hint.queue_free()
+	hint = null
 
 func _new_ghost() -> void:
 	if ghost: ghost.queue_free()
@@ -515,79 +845,165 @@ func _new_ghost() -> void:
 		if p[0] != "roof" or not Buildings.KINDS[placing].has("parts"): Buildings.dress(n, picture({"kind": p[0], "pos": Vector2.INF, "data": {"t": p[1], "done": true}}))
 		ghost.add_child(n)
 
-## What is really put down: one thing, or all the pieces of a house: [kind, turn, where]
-func _parts(kind: String, at: Vector2, t: int) -> Array:
-	if not Buildings.KINDS[kind].has("parts"): return [[kind, t, at]]
+## Rotate in integer grid space so rectangular cells still line up. The
+## front of the entrance cell stays anchored under the cursor.
+func _parts(kind: String, at: Vector2, t: int, level := 0) -> Array:
+	if not Buildings.KINDS[kind].has("parts"): return [[kind, t, at, level]]
 	var size: Array = Buildings.KINDS[kind].parts
 	var list := []
 	for p: Array in Buildings.pieces(kind):
-		var c := Vector2(p[2] - Vector2i(size[0] / 2, size[1])) * Buildings.CELL + at
-		var middle: Vector2 = {"cell": Vector2(0.5, 0.5), "roof": Vector2(0.5, 1.0), "edge": Vector2(0.5, 0) if p[1] == 0 else Vector2(0, 0.5)}[Buildings.KINDS[p[0]].snap]
-		list.append([p[0], p[1], c + middle * Buildings.CELL])
+		var b: Dictionary = Buildings.KINDS[p[0]]
+		var c := Vector2(p[2] - Vector2i(size[0] / 2, size[1]))
+		var edge: bool = b.get("snap", "") == "edge"
+		c += (Vector2(0.5, 0) if p[1] == 0 else Vector2(0, 0.5)) if edge else Vector2(0.5, 0.5)
+		for i in t: c = Vector2(-c.y, c.x)
+		if b.get("snap", "") == "roof": c.y += 0.5
+		list.append([p[0], (p[1] + t) % b.get("turns", 1), at + c * Buildings.CELL, p[3]])
 	return list
 
-func fits(a: Actor, kind: String, at: Vector2, t: int) -> bool:
-	if a.position.distance_to(at) > ARM: return false
-	return _parts(kind, at, t).all(func(p: Array) -> bool: return _fits_one(p[0], p[2], p[1]))
+func fits(a: Actor, kind: String, at: Vector2, t: int, ignore_id := 0) -> bool:
+	return problem(a, kind, at, t, ignore_id) == ""
 
-func _fits_one(kind: String, at: Vector2, t: int) -> bool:
+func problem(a: Actor, kind: String, at: Vector2, t: int, ignore_id := 0) -> String:
+	if not at.is_finite() or a.position.distance_to(at) > ARM: return "Move closer"
+	if not Buildings.KINDS.has(kind): return "Unknown plan"
+	_index()
+	var kit: bool = Buildings.KINDS[kind].has("parts")
+	if kit and storey(a): return "Place plans at ground level"
+	for p: Array in _parts(kind, at, t, storey(a)):
+		var why := _problem_one(p[0], p[2], p[1], p[3], kit, ignore_id)
+		if why != "": return why
+	return ""
+
+func _wet(pos: Vector2) -> bool:
+	return main.island.ground(pos) in [Island.DEEP, Island.SHALLOW, Island.POND, Island.RIVER]
+
+func _problem_one(kind: String, at: Vector2, t: int, level: int, kit: bool, ignore_id: int) -> String:
 	var b: Dictionary = Buildings.KINDS[kind]
-	var g: int = main.island.ground(at)
-	if b.has("water"):
-		if not g in [Island.SHALLOW, Island.RIVER] and not main.mod.craft.near_water(at): return false
-	elif not b.has("over") and (not main.island.walkable(at) or g in [Island.SHALLOW, Island.RIVER]): return false
 	var snaps: String = b.get("snap", "")
+	var q := Frame.cell(kind, at)
+	var pos := at - Vector2(0, Buildings.CELL.y * 0.5) if snaps == "roof" else at
+	if level and b.has("ground"): return "Build this on the ground"
+	if not kit:
+		var why := frame.bearing(kind, at, t, level)
+		if why != "": return why
+	if not level:
+		# A dry earthwork still occupies its bed. Bridges can span a cut.
+		var chart: Dictionary = main.mod.rivers.flow.works
+		if chart.has(q) and (kind not in ["bridge", "boardwalk", "jetty", "dock"] or chart[q].kind not in Rivers.CUTS): return "Riverworks occupy this site"
+		var water := _wet(pos)
+		if b.has("water"):
+			if not water and not main.mod.craft.near_water(at): return "Find the water's edge"
+		elif b.has("over"):
+			if kind == "foundation" and main.island.ground(at) in [Island.DEEP, Island.POND]: return "Use a dock in deep water"
+			if not water and not main.island.walkable(at): return "The slope is too steep"
+		elif water:
+			if kind in ["plot", "well", "cellar", "pit_trap", "channel", "drain"] or not frame.on_pier(kind, at, t): return "Needs dry land or a dock"
+		elif not main.island.walkable(at): return "Find level ground"
 	var room: float = b.get("room", 0.0)
 	for o: Dictionary in main.mod.objects.near(at, 90.0):
 		var c := kind_of(o)
-		if c.is_empty(): continue
-		if snaps == "": 
-			if c.has("room") and o.pos.distance_to(at) < (room + c.room) * 0.72: return false
-			if o.kind == "plot" and o.pos.distance_to(at) < room + 14.0: return false
-			if c.get("block", false) and o.pos.distance_to(at) < room * 0.6: return false
-		elif c.get("snap", "") == snaps and o.pos.distance_to(at) < 3.0 and (snaps != "edge" or o.data.t == t): return false
-		elif snaps == "cell" and kind == "plot" and c.has("room") and o.pos.distance_to(at) < c.room + 14.0: return false
-	for id: int in main.island.near(at, 34.0 if snaps in ["cell", "roof"] else 20.0 if snaps == "edge" else room + 12.0):
+		if c.is_empty() or o.id == ignore_id or o.data.get("level", 0) != level: continue
+		var other: String = c.get("snap", "")
+		var d := at.distance_to(o.pos)
+		if snaps == other and snaps != "" and d < 3.0:
+			if snaps == "edge" and o.data.t != t: continue
+			if snaps != "cell" or b.get("slot", "") == c.get("slot", ""): return "Already occupied"
+		if (snaps == "roof" and c.get("slot", "") == "deck" or other == "roof" and b.get("slot", "") == "deck") and Frame.cell(o.kind, o.pos) == q: return "Remove the ceiling first"
+		if b.has("room") and c.has("room") and d < (room + c.room) * 0.72: return "Leave more room"
+		if kind == "plot" and c.has("room") and d < c.room + 14.0 or o.kind == "plot" and b.has("room") and d < room + 14.0: return "Keep the field clear"
+		if c.has("block") and b.has("room") and d < room * 0.6 or b.has("block") and c.has("room") and d < c.room * 0.6: return "Too close to an obstacle"
+	if level: return ""
+	for id: int in main.island.near(pos, 32.0 if snaps in ["cell", "roof"] else 20.0 if snaps == "edge" else room + 12.0):
 		var thing: Dictionary = main.island.things[id]
-		if Items.THINGS[thing.kind].get("solid", 0.0) > 0.0 and (thing.left > 0 or thing.kind == "tree"): return false
-	return true
+		if thing.get("solid", Items.THINGS.get(thing.kind, {}).get("solid", 0.0)) > 0.0 and thing.left > 0: return "Clear trees and rocks first"
+	return ""
 
-func can_build(a: Actor, kind: String) -> bool:      # knows how, and has the tool in the bag
+func can_build(a: Actor, kind: String) -> bool: return locked(a, kind) == ""
+
+func locked(a: Actor, kind: String) -> String:
 	var b: Dictionary = Buildings.KINDS[kind]
-	if b.has("parts"): return ["wall", "door", "window", "roof", "floor"].all(func(k: String) -> bool: return can_build(a, k)) and main.mod.craft.knows(a, kind, {}, b)
-	if b.has("tool") and not Buildings.DIGGERS.any(func(i: String) -> bool: return a.bag.get(i, 0) > 0): return false
-	return main.mod.craft.knows(a, kind, b.need, b)
+	if b.has("tool") and not Buildings.DIGGERS.any(func(i: String) -> bool: return a.bag.get(i, 0) > 0): return "Carry a spade or digging stick"
+	if b.has("skill") and main.mod.craft.skill(a, b.skill[0]) < b.skill[1]: return "Requires %d%% %s" % [roundi(b.skill[1] * 100.0), b.skill[0]]
+	if b.has("parts"):
+		var checked := {}
+		for p: Array in Buildings.pieces(kind):
+			if checked.has(p[0]): continue
+			checked[p[0]] = true
+			var reason := locked(a, p[0])
+			if reason != "": return reason
+	var seen: Dictionary = main.mod.craft.of(a).seen
+	for k: String in b.need:
+		if seen.has(k): continue
+		if k.begins_with("#"):
+			var options := Items.with_tag(k.substr(1))
+			if options.any(func(i: String) -> bool: return seen.has(i)): continue
+			# Use the same concrete examples as the material picker.
+			var examples := PackedStringArray()
+			for item: String in options.slice(0, 2): examples.append(Items.NAMES.get(item, item).to_lower())
+			return "Find " + " or ".join(examples)
+		return "Discover " + Items.NAMES.get(k, k).to_lower()
+	return ""
 
 func asked(a: Actor, what: String, d: Variant) -> bool:
 	if not what.begins_with("build_"): return false
 	if not main.can_act(a): return true
 	match what:
 		"build_put":
-			if not d is Array or d.size() != 4 or not d[0] is String or not d[1] is Vector2 or not d[1].is_finite() or not d[2] is int or not d[3] is Dictionary: return true
+			if not d is Array or d.size() not in [4, 5] or not d[0] is String or not d[1] is Vector2 or not d[1].is_finite() or not d[2] is int or not d[3] is Dictionary: return true
+			if d.size() == 5 and (not d[4] is int or d[4] < 0 or d[4] >= Buildings.STYLES.size()): return true
 			if not Buildings.KINDS.has(d[0]) or not can_build(a, d[0]): return true
 			var t: int = posmod(d[2], Buildings.KINDS[d[0]].get("turns", 1))
 			var at := snap(d[0], d[1], t)
-			if not fits(a, d[0], at, t): return true
-			for p: Array in _parts(d[0], at, t):
-				var need: Dictionary = Buildings.KINDS[p[0]].need
-				var data := {"t": p[1], "done": false, "hp": 0.2, "left": need.duplicate(), "all": _sum(need), "by": a.title, "like": _clean(d[3], need)}
+			var reason := problem(a, d[0], at, t)
+			if reason != "":
+				main.tell(a.id, "note", reason)
+				return true
+			var project: int = main.mod.objects.next_id
+			for p: Array in _parts(d[0], at, t, storey(a)):
+				var b: Dictionary = Buildings.KINDS[p[0]]
+				var need: Dictionary = b.need
+				var data := {"t": p[1], "level": p[3], "style": d[4] if d.size() == 5 else 0, "done": false, "hp": 0.2, "left": need.duplicate(), "all": _sum(need), "by": a.title, "like": _clean(d[3], need), "structural": true, "plan": d[0], "project": project}
+				if p[3] == 0 and not b.has("water") and not b.has("over"):
+					data.pier = _wet(p[2] - (Vector2(0, 20) if b.get("snap", "") == "roof" else Vector2.ZERO))
 				var id: int = main.mod.objects.add(p[0], p[2], data)
 				if need.is_empty():
 					_finish(main.mod.objects.all[id])
 					main.mod.objects.changed(id)
-			main.mod.sound.everywhere("hammer", at)
+			main.mod.sound.everywhere("dig" if d[0] == "plot" else "hammer", at)
 			_index(true)
+		"build_descend":
+			if storey(a):
+				a.traits.erase("storey")
+				main.harm(a, 5.0, true, {"kind": "fall"})
+		"build_deliver":
+			if d is int: deliver(a, d)
+			main.tell_stats(a)
+		"build_cancel":
+			if d is int: cancel_plan(a, d)
 		"build_down":
 			var o: Dictionary = main.mod.objects.all.get(d, {}) if d is int else {}
-			if o.is_empty() or kind_of(o).is_empty() or o.pos.distance_to(a.position) > ARM: return true
+			if o.is_empty() or kind_of(o).is_empty() or o.pos.distance_to(a.position) > ARM or o.data.get("level", 0) != storey(a): return true
 			take_down(o, 0.6)
 		"build_fuel":
+			var chosen := ""
+			var id := 0
+			if d is int: id = d
+			elif d is Array and d.size() == 2 and d[0] is int and d[1] is String and Items.FUEL.has(d[1]):
+				id = d[0]
+				chosen = d[1]
+			else: return true
+			var o: Dictionary = main.mod.objects.all.get(id, {})
+			if not o.is_empty() and built(o) and o.data.get("level", 0) == storey(a) and o.pos.distance_to(a.position) < Craft.FAR: add_fuel(a, o, chosen)
+			main.tell_stats(a)
+		"build_mill", "build_unload":
 			var o: Dictionary = main.mod.objects.all.get(d, {}) if d is int else {}
-			if not o.is_empty() and built(o) and o.pos.distance_to(a.position) < Craft.FAR: add_fuel(a, o)
+			if o.get("kind") != "workbench" or not built(o) or o.data.get("level", 0) != storey(a) or o.pos.distance_to(a.position) >= Craft.FAR: return true
+			_mill(a, o, what == "build_unload")
 			main.tell_stats(a)
 		"build_out":
 			var o: Dictionary = main.mod.objects.all.get(d, {}) if d is int else {}
-			if not o.is_empty() and built(o) and o.pos.distance_to(a.position) < Craft.FAR: _take_out(a, o)
+			if not o.is_empty() and built(o) and o.data.get("level", 0) == storey(a) and o.pos.distance_to(a.position) < Craft.FAR: _take_out(a, o)
 			main.tell_stats(a)
 		"build_pull":
 			var o: Dictionary = main.mod.objects.all.get(d, {}) if d is int else {}
@@ -603,14 +1019,18 @@ func _sum(need: Dictionary) -> int:
 func _clean(like: Dictionary, need: Dictionary) -> Dictionary:
 	var c := {}
 	for k: String in need:
-		if like.get(k) is String: c[k] = like[k]
+		if k.begins_with("#") and like.get(k) is String and Items.has_tag(like[k], k.substr(1)): c[k] = like[k]
 	return c
 
 func press(code: Key) -> bool:
 	if placing == "": return false
 	if code == KEY_ESCAPE: stop_placing()
 	elif code == KEY_R:
-		if placing != "down": turn = (turn + 1) % Buildings.KINDS[placing].get("turns", 1)
+		if placing == "down": cycle += 1
+		elif main.down(KEY_SHIFT):
+			finish = (finish + 1) % Buildings.STYLES.size()
+			screen.finish = finish
+		else: turn = (turn + 1) % Buildings.KINDS[placing].get("turns", 1)
 		if placing != "down": _new_ghost()
 	else: return false
 	return true
@@ -621,24 +1041,61 @@ func mouse(e: InputEventMouseButton, aim: Vector2) -> bool:
 		stop_placing()
 		return true
 	if e.button_index != MOUSE_BUTTON_LEFT: return false
+	# Preserve explicit aim for input events without screen coordinates.
 	var p: Vector2 = main.me.position + aim
+	if e.position != Vector2.ZERO:
+		var y := STOREY * storey(main.me)
+		p = main.wild.pick(e.position, y) if main.wild and main.wild.visible else main.pointer(y)
 	if placing == "down":
 		var o := _under(p)
-		if not o.is_empty(): main.ask("build_down", o.id)
+		if o.is_empty(): return true
+		var count := collapse_after(o).size()
+		if count == 0: main.ask("build_down", o.id)
+		else:
+			stop_placing()
+			var detail := "One more piece will collapse." if count == 1 else "%d more pieces will collapse." % count
+			UI.confirm("Remove the %s?" % Buildings.name_of(o.kind).to_lower(), "Take down", func() -> void: main.ask("build_down", o.id), detail + " Stored goods will fall to the ground.")
 		return true
 	var t: int = turn % Buildings.KINDS[placing].get("turns", 1)
 	var at := snap(placing, _in_arm(p), t)
-	if not fits(main.me, placing, at, t): return true
-	main.ask("build_put", [placing, at, t, choice])
+	var why := problem(main.me, placing, at, t)
+	if why != "":
+		main.hud.note(why)
+		return true
+	main.ask("build_put", [placing, at, t, choice, finish])
 	if not Buildings.KINDS[placing].has("snap"): stop_placing()
 	return true
 
 func _in_arm(p: Vector2) -> Vector2: return main.me.position + (p - main.me.position).limit_length(ARM - 34.0)
 
 func _under(p: Vector2) -> Dictionary:
-	for o: Dictionary in main.mod.objects.near(p + Vector2(0, 8), 34.0):
-		if not kind_of(o).is_empty(): return o
-	return {}
+	var choices := []
+	for o: Dictionary in main.mod.objects.near(p, 34.0):
+		if not kind_of(o).is_empty() and o.pos.distance_to(main.me.position) <= ARM and o.data.get("level", 0) == storey(main.me): choices.append(o)
+	return {} if choices.is_empty() else choices[cycle % choices.size()]
+
+func preview() -> Array: return planned
+func removing() -> int: return remove_id
+
+func told(what: String, d: Variant) -> bool:
+	match what:
+		"build_stairs":
+			var player: Actor = main.actors.get(d[0])
+			var stairs: Dictionary = main.mod.objects.all.get(d[1], {})
+			if player and not stairs.is_empty(): _start_climb(player, stairs, d[2], d[3])
+		"build_home":
+			main.me.camp = d[0]
+			main.hud.note("Home set   ·   %s to rest" % main.hud.key_name(KEY_Z) if d[1] else "Home set")
+		"build_rest":
+			main.me.traits.rested = d
+			main.me.wind = main.most_breath(main.me)
+			main.me.winded = false
+			main.hud.note("Rested · 15% more stamina")
+		"build_projects":
+			screen.group = "Projects"
+			main.hud.toggle_screen("build")
+		_: return false
+	return true
 
 # ------------------------------------------------------------ how it looks
 func picture(o: Dictionary) -> String:
@@ -652,7 +1109,8 @@ func picture(o: Dictionary) -> String:
 		return "roof_" + ("mid" if up and low else "low" if up else "top" if low else "one")
 	if o.kind == "plot": return "plot_wet" if d.get("wet", false) else "plot"
 	var n: String = o.kind
-	if b.get("turns", 1) > 1: n += "_%d" % d.get("t", 0)
+	if Buildings.Catalog.EXTRA.has(n): return n
+	if b.get("turns", 1) == 2: n += "_%d" % d.get("t", 0)
 	if d.get("open", false): n += "_open"
 	if b.get("full", false) and not (d.get("q", []).is_empty() and d.get("out", {}).is_empty()): n += "_full"
 	if b.has("trap") and d.get("sprung", false): n += "_sprung"
@@ -694,10 +1152,15 @@ func _change(n: Node2D, o: Dictionary) -> void:
 	if ACTS.get(o.kind, {}).has("look"): ACTS[o.kind].look.call(n, o)
 
 func _process(dt: float) -> void:      # after the animals have moved
-	if main.playing and main.hosting: _keep_out(dt)
+	if not main.playing: return
+	if main.hosting: _keep_out(dt)
+	# Input is locked on stairs, but the climbing player's gait stays active.
+	for id: int in climbs:
+		if main.actors.has(id): main.actors[id].moving = true
 
 func step(dt: float) -> void:
 	if main.me == null: return
+	_walk_stairs(dt)
 	_ghost_step()
 	_see_inside(dt)
 	_smoke(dt)
@@ -716,29 +1179,81 @@ func _ghost_step() -> void:
 	if main.me.dead:
 		stop_placing()
 		return
-	var p: Vector2 = main.get_global_mouse_position()
+	hint.visible = main.hud.open.is_empty() and not main.hud.pause.visible
+	var p: Vector2 = main.pointer(STOREY * storey(main.me))
 	if placing == "down":
-		_redden(_under(p).get("id", 0))
+		var item := _under(p)
+		if item.get("id", 0) != remove_id or Time.get_ticks_msec() > warning_time:
+			warning_time = Time.get_ticks_msec() + 450
+			warning_count = 0 if item.is_empty() else collapse_after(item).size()
+			remove_id = item.get("id", 0)
+			_redden(remove_id)
+		var phrase := "Point at a building" if item.is_empty() else "Remove " + Buildings.name_of(item.kind)
+		if warning_count > 0: phrase += "   ·   %d at risk" % warning_count
+		_hint(phrase + "   ·   %s cycle   ·   RMB cancel" % main.hud.key_name(KEY_R), UI.WARN)
 		return
 	var t: int = turn % Buildings.KINDS[placing].get("turns", 1)
 	ghost.position = snap(placing, _in_arm(p), t)
-	ghost.modulate = Color(0.75, 1.1, 0.75, 0.75) if fits(main.me, placing, ghost.position, t) else Color(1.3, 0.45, 0.40, 0.65)
+	var key_ := [placing, ghost.position, t, storey(main.me), finish]
+	if last_ghost != key_ or Time.get_ticks_msec() > ghost_tick:
+		last_ghost = key_
+		ghost_tick = Time.get_ticks_msec() + 160
+		failure = problem(main.me, placing, ghost.position, t)
+		planned = []
+		for part: Array in _parts(placing, ghost.position, t, storey(main.me)):
+			planned.append({"kind": part[0], "pos": part[2], "data": {"done": true, "hp": 1.0, "t": part[1], "level": part[3], "style": finish}, "valid": failure == ""})
+	var message := "Place " + Buildings.name_of(placing) if failure == "" else failure
+	var keyname: String = main.hud.key_name(KEY_R)
+	if Buildings.KINDS[placing].get("turns", 1) > 1: message += "   ·   %s rotate" % keyname
+	if failure == "": message += "   ·   %s + %s   %s" % [main.hud.key_name(KEY_SHIFT), keyname, Buildings.STYLES[finish]]
+	_hint(message + "   ·   RMB cancel", UI.INK if failure == "" else UI.WARN)
+	ghost.modulate = Color(0.75, 1.1, 0.75, 0.75) if failure == "" else Color(1.3, 0.45, 0.40, 0.65)
 
-## The roof over your head goes away, and so does a wall you stand behind
+func _hint(words: String, tint: Color) -> void:
+	if hint_text.text != words:
+		hint_text.text = words
+		hint_text.add_theme_color_override("font_color", tint)
+		hint.reset_size()
+	var size: Vector2 = main.hud.game.size
+	hint.position = Vector2((size.x - hint.size.x) * 0.5, size.y - hint.size.y - 96.0).round()
+
+## Hide the room ceiling, upstairs furniture and the near wall. Staircases
+## remain visible as an exit even when the loft is cut away.
+func cutaway(o: Dictionary) -> bool:
+	if not main.me or o.get("id", 0) == remove_id and remove_id != 0: return false
+	var b := kind_of(o)
+	if b.is_empty(): return false
+	var level := storey(main.me)
+	var layer: int = o.data.get("level", 0)
+	var c := Frame.cell(o.kind, o.pos)
+	if layer > level:
+		if exposed.has(c): return true
+		if b.get("snap", "") == "edge":
+			for cell: Vector2i in Frame.footprint(o.kind, o.pos, o.data.get("t", 0)):
+				if exposed.has(cell): return true
+	if level != layer: return false
+	if b.get("snap", "") == "roof" or o.kind == "loft": return exposed.has(c)
+	if b.has("block") and o.data.get("t", 0) == 0:
+		var d: Vector2 = o.pos - main.me.position
+		return d.y > 0.0 and d.y < 44.0 and absf(d.x) < 40.0
+	return false
+
 func _see_inside(dt: float) -> void:
 	_index()
 	var c := square(main.me.position)
-	var room := room_of(c) if roofs.has(c) else []
+	var level := storey(main.me)
+	exposed.clear()
+	if frame.covers[level].has(c):
+		for q: Vector2i in room_of(c, level): exposed[q] = true
 	var k := 1.0 - exp(-9.0 * dt)
-	for q: Vector2i in roofs:
-		var n: Node2D = main.mod.objects.nodes.get(roofs[q].id)
-		if n: n.modulate.a = lerpf(n.modulate.a, 0.0 if q in room else 1.0, k)
-	for e: Vector3i in edges:
-		var o: Dictionary = edges[e]
-		var n: Node2D = main.mod.objects.nodes.get(o.id)
-		if n == null: continue
-		var d: Vector2 = o.pos - main.me.position
-		n.modulate.a = lerpf(n.modulate.a, 0.45 if e.z == 0 and d.y > 0.0 and d.y < 44.0 and absf(d.x) < 40.0 else 1.0, k)
+	for layer: Dictionary in frame.covers:
+		for o: Dictionary in layer.values():
+			var n: Node2D = main.mod.objects.nodes.get(o.id)
+			if n: n.modulate.a = lerpf(n.modulate.a, 0.0 if cutaway(o) else 1.0, k)
+	for walls: Dictionary in frame.walls:
+		for o: Dictionary in walls.values():
+			var n: Node2D = main.mod.objects.nodes.get(o.id)
+			if n: n.modulate.a = lerpf(n.modulate.a, 0.45 if cutaway(o) else 1.0, k)
 
 func _smoke(dt: float) -> void:
 	puff -= dt

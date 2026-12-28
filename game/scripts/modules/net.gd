@@ -95,7 +95,7 @@ func join_peer(address: String) -> MultiplayerPeer:
 
 func join_lobby(which: int) -> void:
 	if steam == null or which == 0 or which == lobby: return
-	if main.playing or main.joining: main.stop()
+	if (main.playing or main.joining) and not main.stop(): return
 	going = which
 	invites.erase(which)
 	main.hud.say("Connecting")
@@ -115,7 +115,7 @@ func _in_lobby(which: int, _may: int, _locked: bool, answer: int) -> void:
 		return
 	lobby = which
 	if steam.getLobbyData(which, "game") != GAME: _failed("That is another game")
-	elif steam.getLobbyData(which, "version") != main.VERSION: _failed("Needs version " + steam.getLobbyData(which, "version"))
+	elif steam.getLobbyData(which, "version") != main.VERSION: _failed("Host version %s · Your version %s. Open the launcher to update." % [steam.getLobbyData(which, "version"), main.VERSION])
 	else:
 		going = 0
 		var p: MultiplayerPeer = ClassDB.instantiate("SteamMultiplayerPeer")

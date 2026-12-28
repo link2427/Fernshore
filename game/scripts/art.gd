@@ -2,7 +2,11 @@ class_name Art extends RefCounted
 ## Finds the pictures in art/ and puts them on the ground in the right size. 26 units are a metre.
 
 const M := 26.0
+const CROWNS := ["conifer", "leafy", "redwood", "mangrove", "acacia", "palm", "cypress", "bamboo",
+	"ginkgo", "archaeanthus", "cheiro", "araucar", "wollemi", "nypa", "cycad"]
 static var SIZE := {      # metres wide and high, and how far down the picture the ground point is
+	"ginkgo": [6.2, 6.6, 0.85], "archaeanthus": [6.4, 5.8, 0.82], "cheiro": [5.6, 5.0, 0.78],
+	"araucar": [7.6, 8.0, 0.87], "wollemi": [5.4, 7.0, 0.86], "nypa": [6.6, 6.2, 0.69], "cycad": [5.6, 5.2, 0.82],
 	"conifer": [4.4, 6.6, 0.86], "leafy": [5.2, 5.2, 0.78], "bush": [1.9, 1.7, 0.72], "tuft": [1.7, 1.6, 0.70],
 	"fern": [1.9, 1.7, 0.60], "blades": [1.0, 0.9, 0.66], "rock": [2.2, 2.2, 0.66], "herb": [1.3, 1.3, 0.72], "campfire": [1.6, 1.6, 0.55],
 }
@@ -38,9 +42,16 @@ static func dress(s: Sprite2D, name: String, shadow := false) -> void:
 	var px := s.texture.get_size()
 	s.scale = Vector2(m[0], m[1]) * wide * M / px
 	s.offset = Vector2(0, (0.5 - m[2]) * px.y)
-	if shadow: as_shadow(s)
+	if shadow: as_shadow(s, f in CROWNS or f == "deadtree")
 
-static func as_shadow(s: Sprite2D) -> void:
+static var shade := {}
+static func as_shadow(s: Sprite2D, tall := false) -> void:
+	if not shade.has(tall):
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://art/cast.gdshader")
+		mat.set_shader_parameter("tall", tall)
+		shade[tall] = mat
+	s.material = shade[tall]
 	s.z_index = -5
 	s.light_mask = 0
 	s.self_modulate = Color(0.05, 0.07, 0.12, 0.62)
@@ -62,6 +73,7 @@ static func glow(to: Node2D, size: float, tint: Color, at: Vector2) -> PointLigh
 	l.texture_scale = size
 	l.color = tint
 	l.height = 34.0
+	if tint.r > tint.b: l.add_to_group("hearth_lights")
 	l.position = at
 	to.add_child(l)
 	return l

@@ -11,7 +11,7 @@ const TOLD := 9                # numbers for one print on the way to a friend
 var all := {}                  # id -> [kind, place, angle, when, pace 0-2, limp, blood 0-3, size, animal, left or right]
 var cells := {}
 var next_id := 1
-var ground := Node2D.new()
+var ground: Node2D
 var follow := 0                # the animal whose trail was read last
 var redraw := 0.0
 var card: PanelContainer
@@ -20,15 +20,17 @@ var card_for := 0.0
 var last := {}                 # animal -> [where its last print is, side]
 var knows := {}                # player -> prints they have
 
-func _ready() -> void:
+func begin() -> void:
+	# A session spent in the editor or field guide never needs a track layer.
+	if ground: return
+	ground = Node2D.new()
 	ground.z_index = -7
 	ground.draw.connect(_draw_prints)
-
-func begin() -> void:
-	if ground.get_parent() == null: main.add_child(ground)
+	main.add_child(ground)
 
 func clear() -> void:
 	all.clear()
+	if ground: ground.queue_redraw()
 	cells.clear()
 	last.clear()
 	knows.clear()
@@ -70,7 +72,7 @@ func bleed(at: Vector2, much: float) -> void:
 	_leave("", at + Vector2.from_angle(randf() * TAU) * 8.0, randf() * TAU, 0, 0.0, clampi(ceili(much * 3.0), 1, 3), 1.0, 0, 0)
 	if main.animals == null: return
 	for a: Actor in main.animals.near(at, 1400.0):      # the hungry come to see
-		if a.kind == "player" or a.dead or not (Species.hunter(a.kind) or a.kind == "rotback") or a.mind.is_empty() or a.mind.full > 60.0: continue
+		if a.kind == "player" or a.dead or not (Species.hunter(a.kind) or Species.of(a.kind).temper == "scavenge") or a.mind.is_empty() or a.mind.full > 60.0: continue
 		if a.position.distance_to(at) < Species.of(a.kind).smells * (0.6 + much):
 			a.mind.heard = at
 			a.mind.heard_for = 14.0
@@ -107,19 +109,12 @@ func host_tick() -> void:
 			if has.has(id): continue
 			has[id] = true
 			var t: Array = all[id]
-			list.append_array([id, Species.ORDER.find(t[0]), roundi(t[1].x), roundi(t[1].y), roundi(t[2] * 100.0), roundi(now() - t[3]), t[4] | roundi(t[5] * 7.0) << 2 | t[6] << 6 | t[9] << 8, roundi(t[7] * 100.0), t[8]])
+			list.append_array([id, Species.index.get(t[0], -1), roundi(t[1].x), roundi(t[1].y), roundi(t[2] * 100.0), roundi(now() - t[3]), t[4] | roundi(t[5] * 7.0) << 2 | t[6] << 6 | t[9] << 8, roundi(t[7] * 100.0), t[8]])
 			if list.size() >= TOLD * 80: break
 		if not list.is_empty(): main.tell(p.id, "tracks", list)
 
-func _read(a: Actor) -> void:
-	var best := 0
-	var far := 60.0
-	for id: int in near(a.position, far):
-		if all[id][0] != "" and all[id][1].distance_to(a.position) < far:
-			far = all[id][1].distance_to(a.position)
-			best = id
-	if best == 0: return
-	var t: Array = all[best]
+func _read(a: Actor, print_id: int) -> void:
+	var t: Array = all[print_id]
 	var s := Species.of(t[0])
 	var skill: float = maxf(main.mod.craft.skill(a, "tracking"), 0.6 if a.traits.get("tracker", false) else 0.0)
 	var hours: float = (now() - t[3]) / main.DAY * 24.0
@@ -145,19 +140,25 @@ func told(what: String, d: Variant) -> bool:
 	if what != "tracks": return false
 	for i in range(0, d.size(), TOLD):
 		_drop(d[i])
-		_add(d[i], [Species.ORDER[d[i + 1]] if d[i + 1] >= 0 else "", Vector2(d[i + 2], d[i + 3]), d[i + 4] / 100.0, now() - d[i + 5], d[i + 6] & 3, (d[i + 6] >> 2 & 15) / 7.0, d[i + 6] >> 6 & 3, d[i + 7] / 100.0, d[i + 8], d[i + 6] >> 8 & 1])
+		var kind: String = Species.ids[d[i + 1]] if d[i + 1] >= 0 and d[i + 1] < Species.ids.size() else ""
+		_add(d[i], [kind, Vector2(d[i + 2], d[i + 3]), d[i + 4] / 100.0, now() - d[i + 5], d[i + 6] & 3, (d[i + 6] >> 2 & 15) / 7.0, d[i + 6] >> 6 & 3, d[i + 7] / 100.0, d[i + 8], d[i + 6] >> 8 & 1])
 	if all.size() > MOST: _drop(all.keys()[0])
 	return true
 
 func reach(a: Actor) -> Dictionary:
 	if not main.mod.hunt.crouch_of(a): return {}
-	for id: int in near(a.position, 46.0):
-		if all[id][0] != "": return {"do": "track", "say": "Read tracks", "near": 48.0}
-	return {}
+	var best := 0
+	var far := 46.0
+	for id: int in near(a.position, far):
+		if all[id][0] != "" and all[id][1].distance_to(a.position) < far:
+			far = all[id][1].distance_to(a.position)
+			best = id
+	if best == 0: return {}
+	return {"do": "track", "say": "Read tracks", "id": best, "pos": all[best][1], "near": 48.0}
 
 func use(a: Actor, r: Dictionary) -> bool:
 	if r.do != "track": return false
-	_read(a)
+	_read(a, r.id)
 	return true
 
 func _show_card(d: Dictionary) -> void:
@@ -198,21 +199,22 @@ func _draw_prints() -> void:
 		var t: Array = all[id]
 		var fade := clampf(1.0 - (t0 - t[3]) / LAST, 0.0, 1.0)
 		if fade <= 0.0: continue
+		var point: Vector2 = main.get_canvas_transform().affine_inverse() * main.screen_point(t[1])
 		var c := Color(0.10, 0.075, 0.05, strong * fade)
 		if t[8] == follow and follow != 0: c = Color(0.85, 0.62, 0.22, 0.75 * fade)
 		if t[6] > 0:
-			for i in t[6] * 2: ground.draw_circle(t[1] + Vector2.from_angle(id * 1.7 + i * 2.3) * (3.0 + i * 2.6), 1.6 + (id + i) % 3 * 0.8, Color(0.34, 0.03, 0.025, 0.75 * fade))
+			for i in t[6] * 2: ground.draw_circle(point + Vector2.from_angle(id * 1.7 + i * 2.3) * (3.0 + i * 2.6), 1.6 + (id + i) % 3 * 0.8, Color(0.34, 0.03, 0.025, 0.75 * fade))
 		if t[0] == "": continue
 		var s: Dictionary = Species.ALL[t[0]]
 		var size: float = clampf(s.wide * 0.22, 1.8, 11.0) * t[7]
 		var way := Vector2.from_angle(t[2])
 		var out: Vector2 = way.orthogonal() * s.wide * 0.42 * t[7] * (1.0 if t[9] == 1 else -1.0)
-		var p: Vector2 = t[1] + out
+		var p: Vector2 = point + out
 		match s.print:
 			"pad":
 				ground.draw_circle(p, size, c)
 				for k in 3: ground.draw_circle(p + way.rotated((k - 1) * 0.6) * size * 1.35, size * 0.32, c)
-				ground.draw_circle(t[1] - out - way * s.wide * 0.9, size * 0.9, c)
+				ground.draw_circle(point - out - way * s.wide * 0.9, size * 0.9, c)
 			"hand":
 				ground.draw_circle(p, size * 0.6, c)
 				for k in 4: ground.draw_line(p, p + way.rotated((k - 1.5) * 0.42) * size * 2.3, c, maxf(1.0, size * 0.3))

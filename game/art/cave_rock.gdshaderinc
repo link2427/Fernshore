@@ -16,10 +16,11 @@ vec2 spot(vec2 u) { return ((u * 800.0 + 120.0) / 10.0 + 0.5) / SIDE; }
 float rough(vec2 w) { return (texture(noise, w / 26.0 * 0.075).r - 0.5) * 34.0 + (texture(noise, w / 26.0 * 0.29).r - 0.5) * 13.0; }
 float room(vec2 u, vec2 w) { return texture(facts, spot(u)).r * 100.0 + rough(w); }
 
-struct Rock { vec3 color; vec3 shine; vec3 normal; float solid; };
+struct Rock { vec3 color; vec3 shine; vec3 normal; float solid; float face; float wet; };
 
 Rock cave(vec2 u, vec2 w, float time) {
 	Rock r; r.shine = vec3(0.0); r.normal = vec3(0.0, 0.0, 1.0); r.solid = 0.0;
+	r.face = -1.0; r.wet = 0.0;
 	vec2 m = w / 26.0;
 	float here = room(u, w);
 	float big = texture(noise, m * 0.017).r - 0.5, mid = texture(noise, m * 0.09).r - 0.5, small = texture(noise, m * 0.42).r - 0.5, grain = texture(noise, m * 1.7).r - 0.5;
@@ -33,6 +34,7 @@ Rock cave(vec2 u, vec2 w, float time) {
 		}
 		float a = t - FACE / 14.0, b = t; for (int i = 0; i < 4; i++) { float c = (a + b) * 0.5; if (room(u + vec2(0.0, c / 800.0), w + vec2(0.0, c)) > 0.0) b = c; else a = c; }
 		float high = b / FACE;                                      // 0 at the floor, 1 at the top
+		r.face = high;
 		vec2 q = vec2(m.x, high * 2.8);
 		float f1 = texture(noise, q * vec2(0.13, 0.07) + 0.3).r - 0.5, f2 = texture(noise, q * vec2(0.5, 0.16)).r - 0.5, f3 = texture(noise, q * vec2(1.1, 1.3)).r - 0.5;
 		float fx = texture(noise, (q + vec2(0.12, 0.0)) * vec2(0.5, 0.16)).r - 0.5 - f2, layers = sin(high * 17.0 + f1 * 16.0 + m.x * 0.25);
@@ -70,6 +72,7 @@ Rock cave(vec2 u, vec2 w, float time) {
 	// water, or lava
 	float rise = flood * 1.1 - d.g + mid * 0.05;
 	float pool = max(d.b + mid * 0.05, min(rise * 1.6, 0.8));
+	r.wet = smoothstep(-0.23, 0.0, pool);
 	float hot = k.a * step(rise, 0.0) * step(0.0, d.b + mid * 0.05);
 	if (hot > 0.5) {
 		float a = texture(noise, m * 0.10 + time * vec2(0.006, 0.004)).r, b = texture(noise, m * 0.31 - time * vec2(0.008, 0.003)).r;

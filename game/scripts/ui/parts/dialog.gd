@@ -1,6 +1,8 @@
 class_name UIDialog extends ColorRect
 ## A question over everything else.
 
+var content: VBoxContainer
+
 func _init(question: String, yes: String, act: Callable, detail := "", style := "danger", no := "Cancel") -> void:
 	color = Color(0.02, 0.03, 0.03, 0.55)
 	theme = UI.theme()
@@ -16,7 +18,8 @@ func _init(question: String, yes: String, act: Callable, detail := "", style := 
 	var buttons := UI.row([back, go], 10)
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	kids.append(buttons)
-	var p := UI.card(UI.column(kids, 16), "PanelContainer")
+	content = UI.column(kids, 16)
+	var p := UI.card(content, "PanelContainer")
 	p.custom_minimum_size.x = 300
 	var c := CenterContainer.new()
 	c.set_anchors_preset(Control.PRESET_FULL_RECT)

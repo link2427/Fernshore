@@ -11,11 +11,13 @@ const EATS := {"plants": 0.25, "meat": 0.15}      # how much `full` goes down a 
 const GRASS_FOOD := 126.0      # what a cell full of grass is worth to an animal of 2
 const THINKERS := 14           # how many may think in one frame
 const MIND := {"do": "idle", "way": Vector2.ZERO, "to": Vector2.INF, "for": 0.0, "wait": 0.0, "acc": 0.0, "pace": 0.0, "panic": 0.0, "bite": 0.0, "prey": 0, "full": 90.0, "wet": 100.0, "sleepy": 0.0,
-	"chase": 0.0, "tired": 0.0, "age": 5.0, "male": false, "herd": 0, "home": Vector2.INF, "near": 0.0, "mad": 0.0, "bluffed": false, "limp": 0.0, "eyes": 3, "blood": 0.0, "stuck": 0.0, "poison": 0.0,
+	"impulse": Vector2.ZERO, "morale": 1.0, "shafts": [], "embedded": {}, "wounds": {}, "fracture": 0.0, "split": {},
+	"chase": 0.0, "tired": 0.0, "age": 5.0, "male": false, "herd": 0, "home": Vector2.INF, "dialect": -1, "near": 0.0, "mad": 0.0, "bluffed": false, "limp": 0.0, "eyes": 3, "blood": 0.0, "stuck": 0.0, "poison": 0.0,
 	"strike": {}, "heard": Vector2.INF, "heard_for": 0.0, "slot": 0.0, "scars": 0, "name": "", "known": {}, "bold": 0.0, "tame": {}, "mother": 0, "loot": {}, "arrows": {}, "look": 0.0, "fled": 0.0, "by": "", "carry": "", "trust": {}, "rest": 80.0, "wind": 100.0, "winded": false, "mated": 0.0, "peak": 0.0}
-const KEPT := ["wet", "rest", "wind", "age", "male", "herd", "home", "limp", "eyes", "blood", "scars", "name", "known", "bold", "tame", "loot", "arrows", "carry", "trust", "mated"]      # what a save remembers of a mind
+const KEPT := ["wet", "rest", "wind", "age", "male", "herd", "home", "dialect", "limp", "eyes", "blood", "scars", "name", "known", "bold", "tame", "loot", "arrows", "shafts", "embedded", "wounds", "fracture", "split", "carry", "trust", "mated"]      # what a save remembers of a mind
 
 var main: Node2D
+var calls: AnimalCalls
 var rng := RandomNumberGenerator.new()
 var next_id := -1
 var refill := 3.0
@@ -37,13 +39,15 @@ var fires := []                # burning ones: [where, how far they are feared]
 
 func _init(m: Node2D) -> void:
 	main = m
+	calls = AnimalCalls.new(m)
 	rng.randomize()
 
 # ------------------------------------------------------------ who lives where
 func region(p: Vector2) -> Vector2i: return Vector2i((p / REGION).floor())
-func people_of(kind: String, p: Vector2) -> float: return population.get(region(p), {}).get(kind, 1.0)
+func people_of(kind: String, p: Vector2) -> float: return population.get(region(p), {}).get(Species.base(kind), 1.0)
 func fewer(kind: String, p: Vector2, by: float) -> void:
 	var r: Dictionary = population.get_or_add(region(p), {})
+	kind = Species.base(kind)
 	r[kind] = clampf(r.get(kind, 1.0) - by, 0.0, 1.0)
 
 ## 0: plenty to eat for a hunter here, 1: everything has been hunted away
@@ -85,55 +89,86 @@ func settle(at: Vector2, first := false) -> void:
 		if first: _settle(k, at, places, winter, cold, true)
 		else: to_settle.append([k, at, places, winter, cold, fresh, share])      # one a frame, so nobody feels it
 
-func _settle(k: String, at: Vector2, places: Dictionary, winter: bool, cold: float, first := false, fresh := [], share := 0.0) -> void:
+## A resident stock per region. The next migration can bring a different species
+## without changing the identity of any animals that already live here.
+func resident(slot: String, at: Vector2) -> String:
+	var kinds := Species.pool(slot)
+	if kinds.size() <= 1: return slot
+	var start := hash([main.world_seed, region(at), slot])
+	return kinds[posmod(start + floori(main.days / 3.0), kinds.size())]
+
+func _settle(slot: String, at: Vector2, places: Dictionary, winter: bool, cold: float, first := false, fresh := [], share := 0.0) -> void:
+	if slot == "old_king": return      # the roaming individual has its own territory
+	var cave := World3.in_cave(at)
+	if cave and slot != "gloomfang": return
+	var k := slot if cave else resident(slot, at)
 	var s: Dictionary = Species.ALL[k]
-	if s.around == 0: return
+	var capacity: int = Species.ALL[slot].around
+	if capacity == 0: return
 	var fit := 0.0
 	for b: String in places: fit += places[b] * Species.likes(k, b)
-	if k == "fernback": fit = maxf(fit, 0.75) if at.x < 150000.0 else 0.0      # they get by anywhere under the sky
-	if s.temper == "ambush": fit = 0.0 if at.x > 150000.0 else 1.0
+	if cave: fit = 1.0
+	if slot == "fernback": fit = maxf(fit, 0.75)
+	if s.temper == "ambush": fit = 1.0      # spot() still requires open water
 	if s.get("roams", false) and winter: fit *= clampf(0.75 - cold * 2.0, 0.15, 1.4)      # the herds go south for the winter
 	if s.has("hunts") or s.temper == "scavenge": fit *= lerpf(0.6, 1.0, minf(1.0, danger()))
-	var gentle: bool = s.temper in ["flee"] or k == "longshade"
-	if not gentle and main.days <= 1 and at.distance_to(main.island.start) < 2600.0 and k != "duskrunner": fit *= 0.4
-	var want := roundi(s.around * fit * lerpf(0.0, 1.0, people_of(k, at)))
+	var gentle: bool = s.temper == "flee" or slot == "longshade"
+	if not gentle and main.days <= 1 and at.distance_to(main.island.start) < 2600.0 and slot != "duskrunner": fit *= 0.4
+	if fit <= 0.0: return
+	var want := roundi(capacity * fit * people_of(k, at))
 	var there := count(k, at)
+	# On arrival in wholly new country, fill the grazing herds to the local
+	# carrying capacity. A rocky shore may only fit a few from each group.
+	if slot == "fernback" and (first or share >= 0.9):
+		var starter := first and at.distance_to(main.island.start) < 2600.0
+		for attempt in 6:
+			if there >= want: break
+			# Keep the first two grazing groups in sight of the starting beach.
+			var nearby := starter and there < 8
+			var kind := slot if nearby else k
+			var group := mini(want - there, Species.of(kind).group[1])
+			if not herd(kind, at, 260.0 if first else 1000.0, group, fresh, nearby): break
+			there = count(k, at)
+		return
 	if not first:
 		if share > 0.0:      # land they have not been seen in: as many as belong there
-			var some: float = s.around * fit * share * people_of(k, at) / ((s.group[0] + s.group[1]) * 0.5)
+			var some: float = capacity * fit * share * people_of(k, at) / ((s.group[0] + s.group[1]) * 0.5)
 			while rng.randf() < some and there < want + s.group[1]:
 				some -= 1.0
-				herd(k, at, 1000.0, rng.randi_range(s.group[0], s.group[1]), fresh)
+				var group := rng.randi_range(s.group[0], s.group[1])
+				if herd(k, at, 1000.0, group, fresh): there += group
 		if there < want * 0.35 and people_of(k, at) > 0.05:      # hardly any left: newcomers find their way here
-			coming[k] = coming.get(k, main.DAY * 0.3) - 3.0
-			if coming[k] <= 0.0:
-				coming[k] = main.DAY * (0.3 if s.eats == "plants" else 0.8)
+			coming[slot] = coming.get(slot, main.DAY * 0.3) - 3.0
+			if coming[slot] <= 0.0:
+				coming[slot] = main.DAY * (0.3 if s.eats == "plants" else 0.8)
 				herd(k, at, 1100.0, s.group[0])
 		return
 	var missing := want - there
 	if missing <= 0 or (missing < s.group[0] and want > s.group[0] and missing * 2 < want): return
 	var n: int = clampi(missing, 1, maxi(s.group[1], 1))
-	if first and k == "fernback":      # everywhere around on the first day
-		while missing > 0:
-			if not herd(k, at, 260.0, mini(missing, s.group[1])): break
-			missing -= s.group[1]
-		return
 	herd(k, at, (750.0 if s.temper == "hunt" else 520.0) if first else 1000.0, n)
 
 func count(kind: String, at: Vector2) -> int:
-	var n := killed.filter(func(d: Array) -> bool: return d[0] == kind and d[2].distance_to(at) < AROUND).size()
+	var slot := Species.base(kind)
+	var n := killed.filter(func(d: Array) -> bool: return Species.base(d[0]) == slot and d[2].distance_to(at) < AROUND).size()
 	for a: Actor in main.actors.values():
-		if a.kind == kind and not a.dead and a.mind.get("tame", {}).is_empty() and a.position.distance_to(at) < AROUND: n += 1
+		if a.kind != "player" and Species.base(a.kind) == slot and not a.dead and a.mind.get("tame", {}).is_empty() and a.position.distance_to(at) < AROUND: n += 1
 	return n
 
 ## A place where this kind could live, or INF
 func spot(kind: String, at: Vector2, least: float, most: float, squares := []) -> Vector2:
 	var s := Species.of(kind)
+	var diver := _diver(s)
 	for i in 60:
 		var p := at + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf_range(least * least / (most * most), 1.0)) * most
-		if not squares.is_empty(): p = (Vector2(squares[rng.randi() % squares.size()]) + Vector2(rng.randf(), rng.randf())) * SQUARE
+		if not squares.is_empty():
+			p = (Vector2(squares[rng.randi() % squares.size()]) + Vector2(rng.randf(), rng.randf())) * SQUARE
+			if p.distance_squared_to(at) > most * most: continue
 		if main.players().any(func(a: Actor) -> bool: return a.position.distance_to(p) < least): continue
 		var g: int = main.island.ground(p)
+		if diver:
+			if g in [Island.POND, Island.RIVER, Island.SHALLOW]: return p
+			continue
 		if s.temper == "ambush":
 			if g in [Island.POND, Island.RIVER, Island.SHALLOW] and main.island.can_drink(p): return p
 			continue
@@ -142,28 +177,44 @@ func spot(kind: String, at: Vector2, least: float, most: float, squares := []) -
 		return p
 	return Vector2.INF
 
-func herd(kind: String, at: Vector2, away: float, n: int, squares := []) -> bool:
-	var p := spot(kind, at, away, AROUND * 0.95, squares)
+func herd(kind: String, at: Vector2, away: float, n: int, squares := [], nearby := false) -> bool:
+	var p := spot(kind, at, away, 680.0) if nearby else Vector2.INF
+	if p == Vector2.INF: p = spot(kind, at, away, AROUND * 0.95, squares)
 	if p == Vector2.INF: return false
 	var h := next_herd
 	next_herd += 1
+	var gap: float = Species.of(kind).wide * 2.0 + 6.0
+	var placed: Array[Vector2] = []
+	var parent := 0
 	for i in n:
 		var q := p
-		for t in 8:
-			var o := p + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(20.0, 60.0 + Species.of(kind).wide * 5.0)
-			if i > 0 and main.island.walkable(o) and main.island.ground(o) not in [Island.SHALLOW, Island.RIVER]:
+		if i > 0:
+			for t in 12:
+				var o := p + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(gap, 60.0 + gap * 2.5)
+				if _diver(Species.of(kind)):
+					if not _water(o): continue
+				elif not main.island.walkable(o) or _water(o): continue
+				if placed.any(func(other: Vector2) -> bool: return other.distance_squared_to(o) < gap * gap): continue
 				q = o
 				break
+			if q == p: continue
+		placed.append(q)
 		var a := make(kind, q, rng.randf_range(2.2, 9.0) if i < 2 or rng.randf() < 0.7 else rng.randf_range(0.3, 1.8))
 		a.mind.herd = h
 		a.mind.home = p
-		a.mind.male = i % 2 == 1
+		a.mind.dialect = AnimalCalls.dialect(p)
+		if n > 1: a.mind.male = i % 2 == 1
+		if i == 0: parent = a.id
+		if a.mind.age < Species.GROWN: a.mind.mother = parent
+		ready(a)
 	return true
 
 func spawn(kind: String, at: Vector2, away: float) -> void: herd(kind, at, away, 1)
 
 func make(kind: String, p: Vector2, age := 5.0) -> Actor:
 	var a: Actor = main.add_actor(next_id, kind, p)
+	# The host simulates these positions. Only guests interpolate snapshots.
+	a.local = true
 	next_id -= 1
 	a.mind = fresh_mind(rng.randf_range(30.0, 160.0))
 	a.mind.age = age
@@ -182,6 +233,7 @@ func fresh_mind(full: float) -> Dictionary:
 ## Size, colour and what can be taken from it
 func ready(a: Actor) -> void:
 	var m := a.mind
+	if m.dialect < 0: m.dialect = AnimalCalls.dialect(m.home if m.home != Vector2.INF else a.position)
 	if m.loot.is_empty() and not a.dead: m.loot = Species.of(a.kind).loot.duplicate()
 	a.meat = 0
 	for k: String in m.loot: a.meat += m.loot[k]
@@ -190,11 +242,15 @@ func ready(a: Actor) -> void:
 	show(a, "name", m.name, "")
 	show(a, "scars", m.scars, 0)
 	show(a, "tame", m.tame.get("owner", ""), "")
+	show(a, "shafts", m.shafts, [])
+	show(a, "wounds", m.wounds, {})
+	show(a, "fracture", m.fracture > 0.0, false)
+	show(a, "split", m.split, {})
+	show(a, "limp", snappedf(m.limp, 0.1) if not a.dead else 0.0, 0.0)
 	if a.dead: show(a, "bare", bare(a), false)
 
 func size_of(a: Actor) -> float:
-	var grown := lerpf(0.36, 1.0, clampf(a.mind.age / Species.GROWN, 0.0, 1.0))
-	return grown * (1.06 if a.mind.male else 0.97) * (1.0 + 0.03 * mini(a.mind.scars, 4))
+	return lerpf(0.36, 1.0, clampf(a.mind.age / Species.GROWN, 0.0, 1.0))
 
 func show(a: Actor, what: String, v: Variant, none: Variant) -> void:
 	if typeof(v) == typeof(none) and v == none:
@@ -206,12 +262,13 @@ func pack(a: Actor) -> Array:
 	var more := {}
 	for k: String in KEPT:
 		var v: Variant = a.mind.get(k, MIND[k])
-		if v != MIND[k]: more[k] = v.duplicate(true) if v is Dictionary else v
+		if v != MIND[k]: more[k] = v.duplicate(true) if v is Dictionary or v is Array else v
 	return [a.kind, a.position, a.hp, a.dead, a.meat, a.back, a.mind.get("full", 60.0), more]
 
 func put_back(b: Array) -> void:
 	if not Species.ALL.has(b[0]): return
 	var a: Actor = main.add_actor(next_id, b[0], b[1])
+	a.local = true
 	next_id -= 1
 	a.hp = b[2]
 	a.dead = b[3]
@@ -225,7 +282,9 @@ func put_back(b: Array) -> void:
 	if a.mind.home == Vector2.INF: a.mind.home = b[1]
 	ready(a)
 
-func gone(a: Actor) -> void: main.drop_actor(a.id)
+func gone(a: Actor) -> void:
+	if a.dead: main.mod.hunt.recover_weapons(a)
+	main.drop_actor(a.id)
 
 ## Nobody is near any more: it waits here until somebody is
 func _put_away(a: Actor) -> void:
@@ -272,22 +331,54 @@ func hurt(a: Actor, n: float, by: Actor, how := {}) -> void:
 	var s := Species.of(a.kind)
 	var part: String = how.get("part", part_at(a, how.aim) if how.has("aim") else "body")
 	var kind: String = how.get("kind", "blade")
-	if s.has("armour"): n *= s.armour.get("head" if part == "eye" else part, 1.0) if kind != "poison" else 1.0
+	var zone := "head" if part == "eye" else part
+	var base: float = s.get("armour", {}).get(zone, 1.0)
+	var split: float = m.split.get(zone, 0.0)
+	var chop: bool = how.get("weapon") == "axe" and base < 1.0 and split < 1.0
+	if chop: split = minf(1.0, split + (0.55 if how.heavy else 0.19))
+	var plating := lerpf(base, 1.0, split)
+	if kind != "poison": n *= lerpf(plating, 1.0, 0.38 if kind == "blunt" else 0.0)
 	n *= {"head": 1.5, "eye": 1.9, "leg": 0.8, "tail": 0.6, "body": 1.0}.get(part, 1.0)
 	if by and by.kind == "player":
 		if m.do in ["sleep", "graze", "idle", "drink", "walk"] and m.panic <= 0.0 and by.traits.get("crouch", false): n *= 2.0      # it never saw you
 		n *= 1.0 + 0.25 * main.mod.craft.skill(by, "hunting")
 		main.mod.craft.learn(by, "hunting", n / 25.0)
-		m.by = by.title
-		m.known[by.title] = clampf(m.known.get(by.title, 0.0) + n / s.hp, 0.0, 3.0)
+		m.by = by.character_id
+		m.known[by.character_id] = clampf(m.known.get(by.character_id, 0.0) + n / s.hp, 0.0, 3.0)
 	n /= lerpf(0.45, 1.0, clampf(m.age / Species.GROWN, 0.0, 1.0))
 	for k: Module in main.mod.values(): n = k.hurt_animal(a, n, by, how)
 	if n <= 0.0: return
+	if chop:
+		m.split[zone] = split
+		show(a, "split", m.split, {})
+		main.mod.fx.everywhere("burst", "stones", a.position, how.way, 0.8)
+		main.mod.sound.everywhere("stone_hit", a.position, 0.81, 0.65)
+	var broken: bool = how.get("weapon") == "club" and part == "leg" and (how.heavy or m.limp > 0.2) and n >= minf(24.0, s.hp * 0.07)
+	if broken:
+		m.fracture = 65.0
+		m.limp = 0.85
+		m.stuck = maxf(m.stuck, 1.4)
+		show(a, "fracture", true, false)
+		main.mod.sound.everywhere("wood_hit", a.position, 1.29, 0.64)
 	a.hp -= n
-	main.tell_all("hurt", [a.id, a.position, roundi(n)])
-	main.mod.fx.everywhere("burst", "blood", a.position, Vector2.UP, clampf(n / 30.0, 0.3, 1.5))
-	main.mod.sound.everywhere("hurt", a.position, s.voice, 1.0)
-	if kind != "poison": m.blood = minf(1.0, m.blood + n / s.hp * (0.5 if kind == "stone" else 1.1))
+	var way: Vector2 = how.get("way", (a.position - by.position).normalized() if by else Vector2.UP)
+	var sound: String = how.get("sound", "")
+	if plating <= 0.4 and not chop and not sound.is_empty(): sound = "stone_hit"
+	var blunt := kind in ["stone", "blunt", "bola"]
+	if kind != "poison": m.blood = minf(1.0, m.blood + n / s.hp * (0.21 if blunt else 1.1))
+	m.wounds[part] = snappedf(minf(1.0, m.wounds.get(part, 0.0) + n / s.hp), 0.01)
+	show(a, "wounds", m.wounds, {})
+	var stun: float = how.get("stun", 0.0)
+	if how.has("force"): repel(a, way, how.force, stun)
+	var label := ""
+	if by and by.kind == "player":
+		var power := clampf(n / 50.0 + how.get("force", 0.0) / 170.0, 0.22, 1.0)
+		label = "Armour" if plating < 0.5 else "Stagger" if stun > 0.4 and m.stuck > 0.0 and a.hp > 0.0 else part.capitalize() if part != "body" else ""
+		if broken: label = "Fracture"
+		elif chop: label = "Armour broken" if split >= 1.0 else "Armour split"
+		elif how.get("finish", false): label = "Finisher"
+		main.tell_all("hunt_contact", [by.id, a.id, a.position, power, ""])
+	main.tell_all("hurt", [a.id, a.position, roundi(n), sound, way, a.hp <= 0.0, label])
 	if n > s.hp * 0.08:
 		if part == "leg": m.limp = clampf(m.limp + n / s.hp * 1.8, 0.0, 0.85)
 		elif part == "eye" and m.eyes > 0:
@@ -296,26 +387,56 @@ func hurt(a: Actor, n: float, by: Actor, how := {}) -> void:
 			show(a, "eyes", m.eyes, 3)
 	show(a, "limp", snappedf(m.limp, 0.1), 0.0)
 	wake(a)
-	m.strike = {}
-	if n > s.hp * 0.12 and s.mass < 9.0: m.stuck = maxf(m.stuck, 0.35)      # it staggers
+	if n > s.hp * 0.12 and s.mass < 9.0: m.stuck = maxf(m.stuck, 0.35)
+	if a.hp <= 0.0 or m.stuck > 0.0: _interrupt(a)
 	if m.carry != "" and by: drop(a)
 	if by: _answer(a, by, n)
-	if a.hp > 0.0: return
+	if a.hp > 0.0:
+		if by and (m.panic > 0.0 or m.age < Species.GROWN): calls.say(a, "alarm", by.kind)
+		return
 	_die(a, by)
+
+func _interrupt(a: Actor) -> void:
+	var m := a.mind
+	if not m.strike.is_empty() or m.do == "charge":
+		main.tell_all("hunt_warn", [a.id, 0.0])
+	m.strike = {}
+	if m.do in ["charge", "strike"]:
+		m.do = "idle"
+		m.tired = maxf(0.9, m.tired)
+		a.swing = 0.0
+		pose(a, 0)
+
+## A club or parry can break the attack before it lands. Heavy beasts
+## absorb more force, and a light jab will not cancel a charge.
+func repel(a: Actor, way: Vector2, force: float, stun: float) -> void:
+	var m := a.mind
+	var resist := minf(1.3, sqrt(2.6 / maxf(0.5, Species.of(a.kind).mass)))
+	m.impulse = (m.impulse + way.normalized() * force * resist).limit_length(84.0)
+	if stun * resist < 0.21: return
+	m.stuck = maxf(m.stuck, stun * resist)
+	m.morale = maxf(0.0, m.morale - stun * 0.19)
+	_interrupt(a)
 
 func _die(a: Actor, by: Actor) -> void:
 	a.hp = 0.0
 	a.dead = true
 	a.moving = false
 	a.back = 300.0
+	main.mod.sound.everywhere("die_" + a.kind, a.position, 1.0, 1.0, a.id)
 	var m := a.mind
 	if m.loot.is_empty() and not m.has("stripped"): m.loot = Species.of(a.kind).loot.duplicate()
 	if m.age < Species.GROWN:
 		for k: String in m.loot: m.loot[k] = maxi(1, roundi(m.loot[k] * lerpf(0.3, 1.0, m.age / Species.GROWN)))
-	for k: String in ["pose", "alt", "hid", "limp"]: a.traits.erase(k)
+	for k: String in ["pose", "alt", "hid", "limp", "pursuit"]: a.traits.erase(k)
 	ready(a)
 	killed.append([a.kind, 90.0, a.position])
 	if by and by.kind == "player" and m.tame.is_empty(): fewer(a.kind, a.position, 0.10 if Species.of(a.kind).around > 3 else 0.2)
+	if by and by.kind == "player" and m.herd != 0:
+		for b: Actor in near(a.position, 430.0):
+			if b.dead or b.kind != a.kind or b.mind.get("herd", 0) != m.herd or not b.mind.tame.is_empty(): continue
+			b.mind.morale = maxf(0.0, b.mind.morale - 0.40)
+			if b.mind.morale < 0.33: _flee(b, by.position, 7.0)
 	main.mod.tracks.bleed(a.position, 1.0)
 	for k: Module in main.mod.values(): k.died(a)
 
@@ -323,6 +444,7 @@ func _die(a: Actor, by: Actor) -> void:
 func _answer(a: Actor, by: Actor, n: float) -> void:
 	var s := Species.of(a.kind)
 	var m := a.mind
+	m.morale = maxf(0.0, m.morale - n / s.hp * (0.65 if a.kind == "old_king" else 1.15))
 	if not m.tame.is_empty() and by.kind == "player":
 		m.tame.trust = m.tame.trust - n / s.hp
 		if m.tame.trust <= 0.2: main.mod.taming.lose(a)
@@ -332,13 +454,15 @@ func _answer(a: Actor, by: Actor, n: float) -> void:
 			elif s.has("pack") and b.mind.prey == 0 and by.kind == "player": b.mind.prey = by.id
 	match s.temper:
 		"flee", "thief": _flee(a, by.position, 7.0)
-		"stand": m.mad = 9.0
+		"stand":
+			if m.morale <= 0.13 and a.hp > 0.0: _flee(a, by.position, 6.0)
+			else: m.mad = 9.0
 		"scavenge":
-			if a.hp < s.hp * 0.5 or s.has("flies"): _flee(a, by.position, 7.0)
+			if a.hp < s.hp * 0.5 or s.has("flies") or s.length_m < 1.8: _flee(a, by.position, 7.0)
 			else: m.prey = by.id
 		"hunt", "ambush":
 			var brave: float = 0.26 - m.bold * 0.15 - (0.1 if a.kind == "old_king" else 0.0)
-			if a.hp < s.hp * brave:
+			if a.hp < s.hp * brave or m.morale < maxf(0.05, brave):
 				_flee(a, by.position, 9.0)
 				m.fled = 14.0
 			else:
@@ -346,6 +470,7 @@ func _answer(a: Actor, by: Actor, n: float) -> void:
 				m.panic = 0.0
 
 func _flee(a: Actor, from: Vector2, long: float) -> void:
+	_interrupt(a)
 	wake(a)
 	a.mind.do = "flee"
 	a.mind.panic = maxf(a.mind.panic, long)
@@ -434,7 +559,7 @@ func notices(a: Actor, b: Actor) -> float:
 		if m.eyes != 3 and (m.eyes == 0 or (m.eyes == 1 and side > 0.2) or (m.eyes == 2 and side < -0.2)): r *= 0.1
 		if m.do == "watch": r *= 1.6
 		if not player: r = maxf(r, s.sees * 0.6)
-		best = 1.0 - far / maxf(1.0, r)
+		best = maxf(best, 1.0 - far / maxf(1.0, r))
 	# hearing
 	var loud := (1.35 if b.running else 0.62 if b.moving else 0.1) * (0.3 if crouch else 1.0) if player else 0.55 if b.moving else 0.15
 	if b.traits.get("ride", 0) != 0: loud = 1.1
@@ -476,6 +601,7 @@ func fire_near(a: Actor, p: Vector2, more := 0.0) -> Array:
 
 # ------------------------------------------------------------ every frame
 func step(dt: float) -> void:
+	calls.step(dt)
 	refill -= dt
 	grid_wait -= dt
 	trap_wait -= dt
@@ -520,9 +646,15 @@ func step(dt: float) -> void:
 			m.wait = rng.randf_range(0.28, 0.42) * (1.0 if m.near < 1200.0 else 3.0)
 			_live(a, since)
 			if a.dead: continue
-			if m.stuck <= 0.0: _think(a, since)
+			if m.stuck <= 0.0:
+				_think(a, since)
+				calls.social(a)
 		else: m["since"] = m.get("since", 0.0) + t
 		_act(a, t)
+		# The local UI can warn a pursued player without exposing the host's
+		# whole animal mind to other peers. Animal IDs are negative.
+		var chasing: bool = m.prey > 0 and m.stuck <= 0.0 and m.tame.is_empty() and m.do in ["threat", "chase", "charge", "circle", "flank", "stalk", "strike"]
+		show(a, "pursuit", m.prey if chasing else 0, 0)
 
 ## Hunger, thirst, wounds, growing up
 func _live(a: Actor, t: float) -> void:
@@ -533,8 +665,12 @@ func _live(a: Actor, t: float) -> void:
 	var hard := (0.45 if m.do == "sleep" else 1.8 if a.running and a.moving else 1.0) * t
 	m.full = maxf(-125.0, m.full - hard * EATS.get(s.eats, 0.15) * (1.0 + (hunger_of(a.position) if s.has("hunts") else 0.0)))
 	m.wet = maxf(0.0, m.wet - hard * 0.11) if s.temper != "ambush" else 100.0
+	if _diver(s) and _water(a.position): m.wet = 100.0
 	if not m.tame.is_empty(): m.wet = 100.0 if main.island.can_drink(a.position) else maxf(m.wet, 25.0)      # its people see to it
-	m.rest = minf(100.0, m.rest + 0.36 * t) if m.do == "sleep" else maxf(0.0, m.rest - 0.13 * t)
+	elif main.mod.has("rivers") and not main.mod.rivers.flow.cells.is_empty() and m.get("survey_at", 0.0) <= calls.time:
+		m["survey_at"] = calls.time + 4.0 + posmod(a.id, 5)
+		_new_banks(a)
+	m.rest = minf(100.0, m.rest + 0.36 * t) if m.do in ["sleep", "brood"] else maxf(0.0, m.rest - 0.13 * t)
 	if a.running and a.moving: m.wind = maxf(0.0, m.wind - t * 6.5)
 	else: m.wind = minf(100.0, m.wind + t * (4.5 if a.moving else 7.0))
 	if m.wind <= 0.0: m.winded = true
@@ -543,13 +679,20 @@ func _live(a: Actor, t: float) -> void:
 		a.hp -= t * 0.0036 * s.hp
 		m["why"] = "hunger" if m.full <= -120.0 else "thirst"
 	m.panic = maxf(0.0, m.panic - t)
+	if m.prey == 0 and m.panic <= 0.0: m.morale = minf(1.0, m.morale + t * 0.028)
+	if a.hp >= s.hp and not m.wounds.is_empty():
+		m.wounds.clear()
+		a.traits.erase("wounds")
 	m.mad = maxf(0.0, m.mad - t * 0.8)
 	m.heard_for -= t
 	m.mated -= t
 	var was: float = m.age
 	m.age += t / main.DAY
 	if was < Species.GROWN: show(a, "size", snappedf(size_of(a), 0.05), 1.0)
-	if m.limp > 0.0:
+	if m.fracture > 0.0:
+		m.fracture = maxf(0.0, m.fracture - t * (1.5 if not a.moving else 1.0))
+		show(a, "fracture", m.fracture > 0.0, false)
+	elif m.limp > 0.0:
 		m.limp = maxf(0.0, m.limp - t * 0.0022)
 		show(a, "limp", snappedf(m.limp, 0.1), 0.0)
 	if m.poison > 0.0:
@@ -575,9 +718,17 @@ func _live(a: Actor, t: float) -> void:
 		elif m.fled <= 0.0: m.fled = 4.0
 
 func players_named(who: String) -> Actor:
+	if who.is_empty(): return null
 	for p: Actor in main.players():
-		if p.title == who: return p
-	return null
+		if p.character_id == who: return p
+	# Some legacy callers still pass a display name. Never guess between
+	# two people with the same name.
+	var unique: Actor
+	for p: Actor in main.players():
+		if p.title != who: continue
+		if unique: return null
+		unique = p
+	return unique
 
 const FIRST := ["Ash", "Grim", "Hollow", "Split", "Old", "Red", "Pale", "Long", "Night", "Bone", "Rust", "Storm", "Salt", "Black", "Thorn", "Cold"]
 const LAST := ["jaw", "eye", "claw", "tail", "maw", "hide", "tooth", "back", "stalker", "scar", "shade", "foot"]
@@ -612,11 +763,23 @@ func _think(a: Actor, t: float) -> void:
 	if m.panic > 0.0:
 		m.do = "flee"
 		return
+	if m.age < Species.GROWN and m.herd != 0 and _shelter(a): return
+	if s.temper in ["hunt", "scavenge"]:
+		for rival: Actor in near(a.position, 280.0):
+			if rival.dead or rival.kind == "player" or rival.mind.get("prey", 0) != a.id: continue
+			if Species.of(rival.kind).mass > s.mass * 1.5 and notices(a, rival) > 0.0:
+				calls.say(a, "alarm", rival.kind)
+				_flee(a, rival.position, 4.0)
+				return
 	if m.wet < 22.0 and s.temper in ["hunt", "scavenge", "thief"] and m.prey == 0:
 		if m.do == "drink" and m["for"] > 0.0 or _drink(a): return
+	if s.get("diet", "") == "insectivore":
+		if not _wary(a, t): _needs(a, t)
+		return
 	match s.temper:
 		"hunt": if _hunt(a, t): return
 		"ambush":
+			if m.has("crossing") and m.prey == 0 and _cross(a): return
 			_ambush(a, t)
 			return
 		"stand": if _stand(a, t): return
@@ -624,6 +787,57 @@ func _think(a: Actor, t: float) -> void:
 		"thief": if _thief(a, t): return
 		"scavenge": if _scavenge(a, t): return
 	_needs(a, t)
+
+## A parent's actor number can change when a herd wakes from a save.
+func _parent(a: Actor) -> Actor:
+	var m := a.mind
+	if m.age >= Species.GROWN or m.herd == 0: return null
+	var adult: Actor = main.actors.get(m.mother)
+	if adult and not adult.dead and adult.kind == a.kind and adult.mind.get("herd", 0) == m.herd and adult.mind.age >= Species.GROWN: return adult
+	adult = _leader(a)
+	if adult == null or adult.mind.age < Species.GROWN: return null
+	m.mother = adult.id
+	return adult
+
+## Youngsters retreat behind an adult instead of charging an approaching predator.
+func _shelter(a: Actor) -> bool:
+	var adult := _parent(a)
+	if adult == null: return false
+	var b: Actor = _threat(a)[0]
+	if b == null or a.position.distance_to(b.position) > 240.0: return false
+	calls.say(a, "alarm", b.kind)
+	var away := (adult.position - b.position).normalized()
+	var cover := adult.position + away * (wide(adult) + wide(a) + 16.0)
+	if a.position.distance_to(cover) > 14.0 and main.island.walkable(cover):
+		wake(a)
+		a.mind.do = "shelter"
+		a.mind.to = cover
+		a.mind.pace = Species.of(a.kind).run
+	else:
+		a.mind.do = "watch"
+		a.face(b.position - a.position)
+		pose(a, 0)
+	return true
+
+## Relative prey value. Growth changes the size of prey a hunter can handle.
+## The mass values are gameplay weights. The cube of relative length accounts for growth.
+func _prey_value(a: Actor, b: Actor) -> float:
+	if a.kind == b.kind or b.traits.get("alt", 0) > 0 or not Species.hunter(a.kind): return 0.0
+	var s := Species.of(a.kind)
+	if s.get("diet", "") in ["insectivore", "herbivore"]: return 0.0
+	var other := Species.of(b.kind)
+	var ratio: float = other.mass / s.mass * pow(b.traits.get("size", 1.0) / a.traits.get("size", 1.0), 3.0)
+	var defending: bool = other.temper == "stand" or Species.hunter(b.kind)
+	var limit := 0.65 if defending else 1.6
+	if s.has("pack") and a.mind.get("herd", 0) != 0: limit *= 1.4
+	if a.mind.get("age", Species.GROWN) < Species.GROWN: limit *= 0.45
+	if s.get("diet", "") == "piscivore": limit *= 0.45
+	if ratio > limit: return 0.0
+	var weight := clampf(ratio * 8.0, 0.12, 1.0) * (1.0 - 0.35 * ratio / limit)
+	if defending: weight *= 0.55
+	if other.has("armour"): weight *= other.armour.get("body", 1.0)
+	if b.hp < other.hp * 0.5 or b.mind.get("limp", 0.0) > 0.25: weight *= 1.6
+	return weight
 
 ## The closest one that hunts this kind, or a player, as far as it can tell: [who, how sure]
 func _threat(a: Actor) -> Array:
@@ -633,14 +847,20 @@ func _threat(a: Actor) -> Array:
 	for b in near(a.position, minf(900.0, maxf(s.sees, maxf(s.hears * 1.4, s.smells * 1.5)))):
 		if b == a or b.dead: continue
 		if b.kind == "player":
-			if a.mind.trust.get(b.title, 0.0) > 0.35: continue
-		elif not a.kind in Species.of(b.kind).get("hunts", []) or not b.mind.get("tame", {}).is_empty(): continue
+			if a.mind.trust.get(b.character_id, 0.0) > 0.35: continue
+		elif not b.mind.get("tame", {}).is_empty(): continue
+		elif _prey_value(b, a) <= 0.0 and not _after_young(b, a): continue
 		elif b.mind.get("do", "") in ["sleep", "eat"] and b.position.distance_to(a.position) > 220.0: continue
 		var n := notices(a, b)
 		if n > sure:
 			sure = n
 			best = b
 	return [best, sure]
+
+func _after_young(hunter: Actor, adult: Actor) -> bool:
+	if adult.mind.herd == 0: return false
+	var b: Actor = main.actors.get(hunter.mind.get("prey", 0))
+	return b and b.kind == adult.kind and b.mind.get("herd", 0) == adult.mind.herd and b.mind.age < Species.GROWN
 
 func _wary(a: Actor, _t: float) -> bool:
 	var m := a.mind
@@ -649,7 +869,7 @@ func _wary(a: Actor, _t: float) -> bool:
 	var b: Actor = who[0]
 	if b == null: return false
 	var d := a.position.distance_to(b.position)
-	var shy: float = s.shy * (1.0 + m.known.get(b.title, 0.0)) * (1.5 if b.kind != "player" else 1.0) * (1.25 if people_of(a.kind, a.position) < 0.6 else 1.0)
+	var shy: float = s.get("shy", 130.0) * (1.0 + m.known.get(b.character_id, 0.0)) * (1.5 if b.kind != "player" else 1.0) * (1.25 if people_of(a.kind, a.position) < 0.6 else 1.0)
 	if d < shy or (b.running and d < shy * 1.5):
 		_alarm(a, b)
 		return true
@@ -661,15 +881,7 @@ func _wary(a: Actor, _t: float) -> bool:
 
 ## Runs, and so does everybody who sees or hears it
 func _alarm(a: Actor, b: Actor) -> void:
-	var s := Species.of(a.kind)
-	if s.has("alarm"):
-		main.mod.sound.everywhere("call", a.position, s.voice, 2.0)
-		noise(a.position, s.alarm, a)
-		for c in near(a.position, s.alarm):      # hunters know what it means
-			if Species.hunter(c.kind) and c.mind.get("full", 99.0) < 60.0:
-				c.mind.heard = b.position
-				c.mind.heard_for = 20.0
-	else: main.mod.sound.everywhere("call", a.position, s.voice, 0.8)
+	calls.say(a, "alarm", b.kind)
 	var way := (a.position - b.position).normalized()
 	for c in near(a.position, 480.0):
 		if c.dead or c.kind != a.kind or c.mind.get("herd", 0) != a.mind.herd or c.mind.panic > 0.0: continue
@@ -692,11 +904,13 @@ func _stand(a: Actor, t: float) -> bool:
 	if s.get("calm", false) and m.mad < 4.0:      # the giants only mind being touched
 		if d < shy: m.mad += t * 0.5
 		return false
-	a.face(b.position - a.position)
+	_face_weapon(a, b)
 	m.prey = b.id
 	if d < shy: m.mad += t * (3.0 if b.moving else 1.5)
 	if m.mad < 4.0:
-		if m.do != "threat": main.mod.sound.everywhere("growl", a.position, s.voice, 1.4)
+		if m.do != "threat":
+			if young: calls.say(a, "alarm", b.kind)
+			else: calls.say(a, "territory")
 		m.do = "threat"
 		pose(a, 2)
 		return true
@@ -715,9 +929,13 @@ func _stand(a: Actor, t: float) -> bool:
 
 func _charge(a: Actor, b: Actor, bluff: bool) -> void:
 	var m := a.mind
+	if m.fracture > 0.0:
+		_flee(a, b.position, 6.0)
+		return
 	var s := Species.of(a.kind)
 	var d := b.position - a.position
 	m.do = "charge"
+	m.prey = b.id
 	m.bluffed = bluff
 	m["bluff"] = bluff
 	m.way = d.normalized()
@@ -725,29 +943,41 @@ func _charge(a: Actor, b: Actor, bluff: bool) -> void:
 	m["lead"] = 0.45      # it lowers its head first
 	m["hit"] = {}
 	pose(a, 2)
-	main.mod.sound.everywhere("growl", a.position, s.voice, 1.8)
+	if b.kind == "player":
+		main.tell(b.id, "hunt_warn", [a.id, m.lead, m.way, minf(400.0, d.length() + 38.0), true])
+		main.mod.sound.everywhere("charge_" + a.kind, a.position, 1.0, 1.0, a.id)
+	else: calls.say(a, "territory")
 
 ## Finds prey, gets close, surrounds it, and lets go when the price is too high
 func _hunt(a: Actor, t: float) -> bool:
 	var m := a.mind
 	var s := Species.of(a.kind)
 	var prey: Actor = main.actors.get(m.prey)
-	if prey and (prey.dead or prey == a or prey.position.distance_to(a.position) > 900.0 or (prey.kind == "player" and (calm_player(prey) or m.trust.get(prey.title, 0.0) > 0.5))): prey = null
+	if prey and (prey.dead or prey == a or prey.traits.get("alt", 0) > 0 or prey.position.distance_to(a.position) > 900.0 or (prey.kind == "player" and (calm_player(prey) or m.trust.get(prey.character_id, 0.0) > 0.5))): prey = null
 	if prey and notices(a, prey) <= 0.0:
 		m.peak += t      # lost it
 		if m.peak > 4.0: prey = null
 	else: m.peak = 0.0
 	if prey == null:
-		var hungry: bool = m.full <= 0.0
+		m.prey = 0
+		var hungry: bool = m.full <= 40.0
+		if hungry and _food(a): return true
 		var best := 0.0
 		for b in near(a.position, 950.0):
 			if b == a or b.dead: continue
 			var want := 0.0
 			if b.kind == "player":
-				if not calm_player(b) and m.trust.get(b.title, 0.0) < 0.3: want = 1.0 + m.known.get(b.title, 0.0) * m.bold
-			elif b.kind in s.get("hunts", []) and hungry and b.mind.get("tame", {}).is_empty() or (hungry and not b.mind.get("tame", {}).is_empty() and Species.of(b.kind).mass < s.mass * 1.2): want = 0.8 if m.limp < 0.4 else 0.2
+				if calm_player(b) or m.trust.get(b.character_id, 0.0) >= 0.3: continue
+				if s.get("length_m", 3.0) * a.traits.get("size", 1.0) < 1.8: continue
+				if not hungry and a.kind != "old_king" and b.position.distance_to(a.position) > 280.0: continue
+				want = (0.65 if hungry else 1.0) + m.known.get(b.character_id, 0.0) * m.bold
+				if b.hp < 45.0: want *= 1.6
+			elif hungry:
+				want = _prey_value(a, b)
+				if want > 0.0 and _parent(b): want *= 0.65
+				if m.limp > 0.4: want *= 0.45
 			if want <= 0.0: continue
-			var n := notices(a, b) * want * (1.4 if b.hp < Actor.FULL[b.kind] * 0.5 else 1.0)
+			var n := notices(a, b) * want
 			if n > best:
 				best = n
 				prey = b
@@ -759,13 +989,12 @@ func _hunt(a: Actor, t: float) -> bool:
 	if m.tired > 0.0 and prey and prey.position.distance_to(a.position) > 60.0: prey = null
 	if prey == null:
 		m.prey = 0
-		if m.heard_for > 0.0 and (m.full < 60.0 or a.kind == "gloomfang"):
+		if m.heard_for > 0.0 and (m.full < 60.0 or Species.base(a.kind) == "gloomfang"):
 			m.do = "go"
 			m.to = m.heard
 			m.pace = s.walk * 1.8
 			if a.position.distance_to(m.heard) < 50.0: m.heard_for = 0.0
 			return true
-		if m.full <= 0.0 and _food(a): return true
 		if m.full < -20.0 and hunger_of(a.position) > 0.3 and danger() > 0.0: return _raid(a)
 		return false
 	wake(a)
@@ -778,7 +1007,7 @@ func _hunt(a: Actor, t: float) -> bool:
 		m.to = burn[0]
 		m.slot = burn[1] + 26.0
 		m.pace = s.walk * 1.3
-		if rng.randf() < t * 0.25: main.mod.sound.everywhere("growl", a.position, s.voice, 1.0)
+		if rng.randf() < t * 0.25: main.mod.sound.everywhere("growl_" + a.kind, a.position, 1.0, 1.0, a.id)
 		m.chase = 0.0
 		return true
 	if m.bite > 0.0 and gap < 70.0 and s.mass < 9.0:      # in and out
@@ -786,7 +1015,7 @@ func _hunt(a: Actor, t: float) -> bool:
 		m.way = -d.normalized().rotated(0.9 if a.id % 2 == 0 else -0.9)
 		m.pace = s.walk
 		return true
-	if gap < s.reach - 14.0:
+	if gap < maxf(6.0, s.reach - 14.0):
 		m.chase = 0.0
 		_strike(a, prey)
 		return true
@@ -819,7 +1048,7 @@ func _hunt(a: Actor, t: float) -> bool:
 		m.pace = s.walk * 1.5
 	else:
 		if m.do != "chase" and a.kind == "old_king":
-			main.mod.sound.everywhere("roar", a.position, 0.5, 2.0)
+			calls.say(a, "territory")
 			noise(a.position, 1500.0, a)
 		m.do = "chase"
 		m.pace = s.run
@@ -837,35 +1066,36 @@ func _call_pack(a: Actor, prey: Actor) -> void:
 	if not s.has("pack"): return
 	var n := 0
 	for b in near(a.position, 900.0):
-		if b != a and b.kind == a.kind and b.mind.get("herd", 0) == a.mind.herd and a.mind.herd != 0 and not b.dead and b.mind.panic <= 0.0 and b.mind.tame.is_empty():
+		if b != a and b.kind == a.kind and b.mind.get("herd", 0) == a.mind.herd and a.mind.herd != 0 and not b.dead and b.mind.panic <= 0.0 and b.mind.age >= Species.GROWN and b.mind.tame.is_empty():
 			wake(b)
 			b.mind.prey = prey.id
 			b.mind.peak = -4.0
 			n += 1
-	if n > 0: main.mod.sound.everywhere("call", a.position, s.voice, 1.4)
+	if n > 0: calls.say(a, "feeding")
 
-## Under the water until something comes to drink
+## Wades in fresh water, taking fish and opportunistically striking near the bank.
 func _ambush(a: Actor, t: float) -> void:
 	var m := a.mind
 	var s := Species.of(a.kind)
 	if m.home == Vector2.INF: m.home = a.position
 	var wet := _water(a.position)
-	show(a, "hid", wet and m.do in ["lurk", "idle"], false)
+	show(a, "hid", wet and m.do in ["lurk", "fish", "idle"], false)
 	if m.do == "go" and wet and m.prey == 0: m.do = "lurk"
 	if m.tired > 0.0 or (not wet and m.chase > 3.0):
 		m.prey = 0
+		m.chase = 0.0
 		m.do = "go"
 		m.to = m.home
 		m.pace = s.run * 0.5
 		if wet and a.position.distance_to(m.home) < 60.0: m.do = "lurk"
 		return
 	var prey: Actor = main.actors.get(m.prey)
-	if prey and (prey.dead or prey.position.distance_to(m.home) > 330.0): prey = null
+	if prey and (prey.dead or prey.traits.get("alt", 0) > 0 or prey.position.distance_to(m.home) > 330.0 or (prey.kind == "player" and calm_player(prey))): prey = null
 	if prey == null and (m.full < 90.0 or m.mad > 0.0):
 		var best := 0.0
 		for b in near(a.position, 240.0):
 			if b == a or b.dead or b.traits.get("alt", 0) > 0: continue
-			if b.kind == "player" and calm_player(b) or b.kind != "player" and not b.kind in s.hunts: continue
+			if b.kind == "player" and calm_player(b) or b.kind != "player" and _prey_value(a, b) <= 0.0: continue
 			var n := notices(a, b)
 			if b.position.distance_to(a.position) < (70.0 if b.traits.get("crouch", false) else 160.0): n = maxf(n, 0.3)      # the water tells it
 			if n > best and b.position.distance_to(m.home) < 260.0:
@@ -874,6 +1104,7 @@ func _ambush(a: Actor, t: float) -> void:
 	m.chase = m.chase + t if prey else 0.0
 	if prey == null:
 		m.prey = 0
+		if wet and m.full < 70.0 and _fish(a): return
 		if m.do != "lurk" or rng.randf() < t * 0.05:      # another place in the same water
 			var p: Vector2 = m.home + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(10.0, 120.0)
 			m.do = "lurk"
@@ -887,8 +1118,9 @@ func _ambush(a: Actor, t: float) -> void:
 		main.mod.sound.everywhere("splash", a.position, s.voice, 1.6)
 		main.mod.fx.everywhere("burst", "splash", a.position, (prey.position - a.position).normalized(), 1.4)
 	m.prey = prey.id
+	pose(a, 0)
 	show(a, "hid", false, false)
-	if a.position.distance_to(prey.position) - wide(a) - wide(prey) < s.reach - 14.0: _strike(a, prey)
+	if a.position.distance_to(prey.position) - wide(a) - wide(prey) < maxf(6.0, s.reach - 14.0): _strike(a, prey)
 	else:
 		m.do = "chase"
 		m.to = prey.position
@@ -896,6 +1128,52 @@ func _ambush(a: Actor, t: float) -> void:
 	if m.chase > s.breath: m.tired = 5.0
 
 func _water(p: Vector2) -> bool: return main.island.ground(p) in [Island.POND, Island.RIVER, Island.SHALLOW, Island.DEEP]
+
+func _diver(s: Dictionary) -> bool:
+	return s.clade == "bird" and s.diet == "piscivore" and not s.has("flies")
+
+func _fish(a: Actor) -> bool:
+	var m := a.mind
+	var s := Species.of(a.kind)
+	if not _water(a.position):
+		if _diver(s) and _water(m.home):
+			m.do = "go"
+			m.to = m.home
+			m.pace = s.walk
+			return true
+		if not s.has("flies"): return false
+		if m.do == "go" and m["for"] > 0.0: return true
+		var near_water := Vector2.INF
+		for i in 8:
+			var p := a.position + Vector2.from_angle(i * TAU / 8.0) * 180.0
+			if _water(p):
+				near_water = p
+				break
+		if near_water == Vector2.INF:
+			var q: Vector3 = main.island.pond_near(a.position)
+			if q == Vector3.INF: return false
+			near_water = Vector2(q.x, q.y)
+			if near_water.distance_to(a.position) > 1400.0 or not _water(near_water): return false
+		m.do = "go"
+		m.to = near_water
+		m.pace = s.run * 0.85
+		m["for"] = 4.0
+		show(a, "alt", 1, 0)
+		return true
+	show(a, "alt", 0, 0)
+	if m.do != "fish":
+		m.do = "fish"
+		m["for"] = rng.randf_range(4.0, 9.0)
+		pose(a, 3)
+	elif m["for"] <= 0.0:
+		main.tell_all("swing", a.id)
+		main.mod.fx.everywhere("burst", "splash", a.position, a.ahead(), 0.7)
+		m.full = minf(160.0, m.full + 70.0)
+		calls.say(a, "feeding")
+		m.do = "lurk" if s.temper == "ambush" else "idle"
+		m["for"] = 1.0
+		pose(a, 0)
+	return true
 
 ## Takes something and runs
 func _thief(a: Actor, t: float) -> bool:
@@ -922,16 +1200,15 @@ func _thief(a: Actor, t: float) -> bool:
 			return true
 	return _wary(a, t)
 
-## What there is to steal: eggs in nests, meat on bodies, stores, and what people carry
+## Opportunists take loose food and provisions, leaving other nests alone.
 func _prize(a: Actor) -> Dictionary:
 	var s := Species.of(a.kind)
 	for o: Dictionary in main.mod.objects.near(a.position, 700.0):
-		if o.kind == "nest" and o.data.get("eggs", 0) > 0 and o.data.kind != a.kind and a.kind == "nestrobber": return {"at": o.pos, "nest": o}
-		if Objects.KINDS.get(o.kind, {}).has("steal") and a.kind == "nestrobber": return {"at": o.pos, "store": o}
-	if a.kind == "nestrobber" and main.dark() < 0.15 and m_hungry(a) < 0.5: return {}
+		if Objects.KINDS.get(o.kind, {}).has("steal") and s.temper == "thief": return {"at": o.pos, "store": o}
+	if s.temper == "thief" and main.dark() < 0.15 and m_hungry(a) < 0.5: return {}
 	for p: Actor in main.players():
 		if p.dead or p.position.distance_to(a.position) > s.smells * (0.4 if p.traits.get("mud", false) else 1.2): continue
-		for item: String in s.steals:
+		for item: String in s.get("steals", []):
 			if p.bag.get(item, 0) > 0: return {"at": p.position, "from": p, "item": item}
 	return {}
 
@@ -939,11 +1216,7 @@ func m_hungry(a: Actor) -> float: return clampf(-a.mind.full / 60.0, 0.0, 1.0)
 
 func steal(a: Actor, goal: Dictionary) -> void:
 	var got := ""
-	if goal.has("nest"):
-		goal.nest.data.eggs -= 1
-		main.mod.hunt.nest_changed(goal.nest)
-		got = "egg_" + goal.nest.data.kind
-	elif goal.has("store"): got = Objects.KINDS[goal.store.kind].steal.call(goal.store)      # gives the name of what it took, or ""
+	if goal.has("store"): got = Objects.KINDS[goal.store.kind].steal.call(goal.store)      # gives the name of what it took, or ""
 	elif goal.from.bag.get(goal.item, 0) > 0:
 		got = goal.item
 		main.give(goal.from, got, -1)
@@ -952,7 +1225,7 @@ func steal(a: Actor, goal: Dictionary) -> void:
 	if got == "": return
 	a.mind.carry = got
 	show(a, "carry", got, "")
-	main.mod.sound.everywhere("call", a.position, Species.of(a.kind).voice, 1.0)
+	calls.say(a, "feeding")
 	_flee(a, goal.at, 6.0)
 
 func drop(a: Actor) -> void:
@@ -969,7 +1242,7 @@ func _scavenge(a: Actor, t: float) -> bool:
 		var b: Actor = main.actors.get(m.prey)
 		if b == null or b.dead or b.position.distance_to(a.position) > 420.0 or (b.kind == "player" and calm_player(b)): m.prey = 0
 		else:
-			if b.position.distance_to(a.position) - wide(a) - wide(b) < s.reach - 14.0: _strike(a, b)
+			if b.position.distance_to(a.position) - wide(a) - wide(b) < maxf(6.0, s.reach - 14.0): _strike(a, b)
 			else:
 				m.do = "chase"
 				m.to = b.position
@@ -991,6 +1264,9 @@ func _scavenge(a: Actor, t: float) -> bool:
 				m["for"] = 2.5
 			return true
 		if m.full < 60.0:
+			if not guard.is_empty() and d < 230.0 and s.length_m < 1.8:
+				_flee(a, guard[0].position, 4.0)
+				return true
 			if not guard.is_empty() and d < 230.0 and guard[0].kind == "player" and not flies:      # this one is mine
 				m.do = "threat"
 				a.face(guard[0].position - a.position)
@@ -1009,7 +1285,7 @@ func _scavenge(a: Actor, t: float) -> bool:
 			show(a, "alt", 1 if a.position.distance_to(goal.at) > 130.0 else 0, 0)
 			if a.position.distance_to(goal.at) < 26.0: steal(a, goal)
 			return true
-	if not flies and danger() > 0.0 and who[0] and who[0].kind == "player" and who[0].hp < 50.0 and who[1] > 0.1:      # it follows the weak
+	if not flies and s.length_m >= 1.8 and danger() > 0.0 and who[0] and who[0].kind == "player" and who[0].hp < 50.0 and who[1] > 0.1:      # it follows the weak
 		m.prey = who[0].id
 		return true
 	if who[0] and a.position.distance_to(who[0].position) < s.shy and m.full > -20.0:
@@ -1051,6 +1327,7 @@ func _eat_at(a: Actor, b: Actor) -> void:
 	if m.chew < 9.0: return
 	m.chew = 0.0
 	m.full = minf(260.0, maxf(m.full, 0.0) + 130.0)
+	calls.say(a, "feeding")
 	for k: String in ["organs", "raw_meat"]:
 		if b.mind.loot.get(k, 0) > 0:
 			b.mind.loot[k] -= 1
@@ -1074,18 +1351,27 @@ func _raid(a: Actor) -> bool:
 func _needs(a: Actor, t: float) -> void:
 	var m := a.mind
 	var s := Species.of(a.kind)
-	if s.has("flies"): show(a, "alt", 0 if m.do == "sleep" else 1, 0)
-	if m.do in ["watch", "threat", "chase", "flank", "stalk", "flee", "leave", "back"]:
+	if m.has("crossing") and _cross(a): return
+	if s.has("flies"): show(a, "alt", 0 if m.do in ["sleep", "brood", "drink", "fish", "forage", "graze", "browse"] else 1, 0)
+	if m.do in ["watch", "threat", "chase", "flank", "stalk", "flee", "leave", "back", "shelter"]:
 		m.do = "idle"
 		m["for"] = 0.5
 		pose(a, 0)
 	var night: float = main.dark()
-	var up: bool = s.awake == "any" or (s.awake == "day" and night < 0.5) or (s.awake == "night" and night > 0.2) or (s.awake == "dusk" and night > 0.05 or main.clock < 0.42)
+	var up: bool = s.awake == "any" or (s.awake == "day" and night < 0.5) or (s.awake == "night" and night > 0.2) or (s.awake == "dusk" and night > 0.05 and night < 0.85)
 	if m.do == "sleep":
 		m.sleepy -= t
-		if up and m.sleepy <= 0.0 and m.rest > 60.0: wake(a)
+		if (up and m.sleepy <= 0.0 and m.rest > 60.0) or m.wet < 18.0 or m.full < -50.0: wake(a)
 		return
 	if m["for"] > 0.0: return
+	if m.do == "forage":
+		var soil: Array = main.mod.nature.at(a.position)
+		m.full = minf(140.0, m.full + 7.0 + 18.0 * soil[0] + 10.0 * soil[2])
+		calls.say(a, "feeding")
+		m.do = "idle"
+		pose(a, 0)
+	if m.full > 20.0 and m.wet > 22.0 and _brood(a): return
+	if m.do == "brood": wake(a)
 	var watch: bool = s.temper == "flee" and m.herd != 0 and _sentry(a)
 	if (not up and not watch and m.full > -60.0 and rng.randf() < 0.5 or m.rest < 12.0) and m.wet > 12.0:
 		m.do = "sleep"
@@ -1104,14 +1390,17 @@ func _needs(a: Actor, t: float) -> void:
 	var lead := _leader(a)
 	var from: Vector2 = lead.position if lead and lead != a else m.home if m.home != Vector2.INF else a.position
 	var loose: float = (90.0 + s.wide * 5.0) if lead and lead != a else 420.0
-	if m.mother != 0 and main.actors.has(m.mother):
-		from = main.actors[m.mother].position
-		loose = 60.0
+	var adult := _parent(a)
+	if adult:
+		from = adult.position
+		loose = 60.0 + wide(adult) + wide(a)
+	elif m.age >= Species.GROWN: m.mother = 0
 	if s.get("roams", false) and lead == a and m.home != Vector2.INF:      # spring brings the herds north, autumn sends them south
 		var way := {Weather.AUTUMN: 1.0, Weather.WINTER: 0.4, Weather.SPRING: -1.0}.get(main.mod.sky.season, 0.0) as float
 		var next: Vector2 = m.home + Vector2(rng.randf_range(-60.0, 60.0), way * 110.0)
 		if main.island.walkable(next) and absf(main.island.climate(next)) < 0.6: m.home = next
 	if a.position.distance_to(from) > loose:
+		if adult or (lead and lead != a) or m.herd != 0 and m.home == from: calls.say(a, "separation")
 		m.do = "go"
 		m.to = from + Vector2.from_angle(rng.randf() * TAU) * loose * 0.5
 		m.pace = s.walk * (1.6 if a.position.distance_to(from) > loose * 2.0 else 1.0)
@@ -1123,8 +1412,16 @@ func _needs(a: Actor, t: float) -> void:
 		a.face(Vector2.from_angle(rng.randf() * TAU))
 		return
 	var roll := rng.randf()
-	if s.eats == "plants" and (m.full < 60.0 or m.full < 165.0 and roll < 0.6) and _graze(a, from, loose): return
-	if s.eats == "eggs" and roll < 0.4: m.full = minf(120.0, m.full + 12.0)      # beetles and worms
+	var diet: String = s.get("diet", "herbivore" if s.eats == "plants" else "carnivore")
+	if m.full < 85.0 and diet == "piscivore" and _fish(a): return
+	var small_prey: bool = diet == "carnivore" and s.length_m < 1.5 and m.full < 30.0
+	if m.full < 100.0 and (small_prey or diet == "insectivore" or (diet == "omnivore" and roll < 0.45)) and not _water(a.position):
+		m.do = "forage"
+		m["for"] = rng.randf_range(2.0, 5.0)
+		pose(a, 3)
+		show(a, "alt", 0, 0)
+		return
+	if diet in ["herbivore", "omnivore"] and (m.full < 60.0 or m.full < 165.0 and roll < 0.6) and _graze(a, from, loose): return
 	if roll < 0.65 and not s.has("flies"):
 		m.do = "idle"
 		m["for"] = rng.randf_range(1.5, 4.0)
@@ -1134,15 +1431,48 @@ func _needs(a: Actor, t: float) -> void:
 	m.way = Vector2.from_angle(rng.randf() * TAU)
 	m.pace = s.walk
 
+## An attending adult returns to its own clutch between meals and disturbances.
+func _brood(a: Actor) -> bool:
+	var s := Species.of(a.kind)
+	var m := a.mind
+	if m.age < Species.GROWN or m.mated <= 0.0 or s.get("clade", "") not in ["oviraptorosaur", "troodontid", "bird"]: return false
+	for o: Dictionary in main.mod.objects.near(a.position, 600.0, "nest"):
+		if o.data.kind != a.kind or o.data.eggs <= 0 or o.data.get("owner", "") != "": continue
+		if o.data.get("herd", 0) != m.herd or o.pos.distance_to(m.home) > 20.0: continue
+		if a.position.distance_to(o.pos) > wide(a) + 10.0:
+			m.do = "go"
+			m.to = o.pos
+			m.pace = s.walk
+			m["for"] = 1.0
+			pose(a, 0)
+		else:
+			m.do = "brood"
+			m["for"] = 3.0
+			show(a, "alt", 0, 0)
+			pose(a, 1)
+		return true
+	return false
+
 ## Eats the grass where it stands, or walks to where there is more. Big ones and leaf eaters also take leaves from trees
 func _graze(a: Actor, from: Vector2, loose: float) -> bool:
 	var m := a.mind
 	var s := Species.of(a.kind)
 	var here: float = main.mod.nature.at(a.position)[2]
-	if here > 0.30 or here > 0.10 and m.do == "graze" or _leaves(a) > 0:
+	var high: bool = s.get("clade", "") in ["sauropod", "titanosaur", "therizinosaur"]
+	var leaves := _leaves(a) if high or here <= 0.3 else 0
+	if leaves != 0:
+		a.face(main.island.things[leaves].pos - a.position)
+		m.do = "browse"
+		m["for"] = rng.randf_range(4.0, 8.0)
+		m.full = minf(180.0, m.full + 2.0 * m["for"])
+		calls.say(a, "feeding")
+		pose(a, 0 if high else 3)
+		return true
+	if here > 0.30 or here > 0.10 and m.do == "graze":
 		m.do = "graze"
 		m["for"] = rng.randf_range(4.0, 8.0)
 		bite(a, m["for"])
+		if here > 0.5: calls.say(a, "feeding")
 		pose(a, 3)
 		return true
 	var best := maxf(0.10, here - 0.05)
@@ -1165,9 +1495,14 @@ func _graze(a: Actor, from: Vector2, loose: float) -> bool:
 
 func _leaves(a: Actor) -> int:      # a tree or bush it can reach, 0 for none
 	var s := Species.of(a.kind)
-	if not s.get("leaves", false) and s.mass < 5.0: return 0
-	for id: int in main.island.near(a.position, 60.0 + s.wide):
-		if main.island.things[id].kind in ["tree", "bush", "bamboo"] and main.island.things[id].left > 0: return id
+	var high: bool = s.get("clade", "") in ["sauropod", "titanosaur", "therizinosaur"]
+	if not high and not s.get("leaves", false) and s.mass < 5.0: return 0
+	var reach: float = 28.0 + wide(a) * (2.3 if high else 1.0)
+	for id: int in main.island.near(a.position, reach):
+		var th: Dictionary = main.island.things[id]
+		if th.left <= 0: continue
+		if high and th.kind in ["tree", "bamboo"]: return id
+		if not high and th.kind in ["bush", "reed", "bamboo"]: return id
 	return 0
 
 ## So many seconds of eating plants. `full` goes up by what it got
@@ -1193,6 +1528,50 @@ func _sentry(a: Actor) -> bool:
 	all.sort_custom(func(b: Actor, c: Actor) -> bool: return b.id > c.id)
 	return all[int(Time.get_ticks_msec() / 14000) % all.size()] == a
 
+## Look for a reachable bank, even if the nearest new water is the middle
+## of a reservoir. An animal cannot walk over a deep pool to reach its goal.
+func _river_bank(a: Actor) -> Vector2:
+	if not main.mod.has("rivers"): return Vector2.INF
+	var target: Vector2 = main.mod.rivers.flow.water_target(a.position)
+	if target == Vector2.INF: return target
+	var s := Species.of(a.kind)
+	if _diver(s) or s.temper == "ambush": return target if _water(target) else Vector2.INF
+	if main.island.walkable(target) and main.island.can_drink(target): return target
+	var toward := target.direction_to(a.position)
+	for span: float in [28.0, 44.0, 64.0, 84.0]:
+		for angle: float in [0.0, 0.75, -0.75, 1.5, -1.5, PI]:
+			var bank := target + toward.rotated(angle) * span
+			if main.island.walkable(bank) and main.island.can_drink(bank): return bank
+	return Vector2.INF
+
+## Grazers leave a drying marsh for newly watered land. A nesting adult
+## stays with its clutch. Youngsters can follow the adults there.
+func _new_banks(a: Actor) -> void:
+	var m := a.mind
+	if m.has("crossing") or m.do == "brood" or (m.age < Species.GROWN and _parent(a)): return
+	if main.mod.rivers.flow.wetland(a.position) > -0.25: return
+	var bank := _river_bank(a)
+	if bank == Vector2.INF or a.position.distance_to(bank) < wide(a) + 18.0: return
+	m.home = bank
+	m["crossing"] = calls.time + clampf(a.position.distance_to(bank) / Species.of(a.kind).walk, 6.0, 125.0)
+	m.erase("well")
+
+## A crossing is an ordinary need. Fire, hunting, shelter and danger still win.
+func _cross(a: Actor) -> bool:
+	var m := a.mind
+	var s := Species.of(a.kind)
+	var arrived := a.position.distance_to(m.home) < wide(a) + 18.0
+	if _diver(s) or s.temper == "ambush": arrived = arrived and _water(a.position)
+	if m.crossing < calls.time or arrived or main.mod.rivers.flow.drink(m.home) == 0:
+		m.erase("crossing")
+		return false
+	wake(a)
+	m.do = "go"
+	m.to = m.home
+	m.pace = s.walk * 1.35
+	m["for"] = 0.0
+	return true
+
 func _drink(a: Actor) -> bool:
 	var m := a.mind
 	if main.island.can_drink(a.position):
@@ -1204,9 +1583,9 @@ func _drink(a: Actor) -> bool:
 		pose(a, 3)
 		return true
 	if not m.has("well") or m.get("well_for", 0.0) <= 0.0:
-		var best := Vector2.INF
+		var best := _river_bank(a)
 		var q: Vector3 = main.island.pond_near(a.position)
-		if q != Vector3.INF and a.position.distance_to(Vector2(q.x, q.y)) < 2600.0: best = Vector2(q.x, q.y)
+		if q != Vector3.INF and a.position.distance_to(Vector2(q.x, q.y)) < minf(a.position.distance_to(best), 2600.0): best = Vector2(q.x, q.y)
 		for i in 16:
 			var p := a.position + Vector2.from_angle(TAU * i / 16.0) * 650.0
 			if main.island.can_drink(p) and (best == Vector2.INF or a.position.distance_to(best) > 650.0): best = p
@@ -1235,22 +1614,32 @@ func _duel(a: Actor, b: Actor) -> void:
 		m["for"] = 9.0
 		m.prey = k[1].id
 		m.mated = 300.0
-	main.mod.sound.everywhere("growl", a.position, Species.of(a.kind).voice, 1.5)
+	calls.say(a, "territory")
 
 # ------------------------------------------------------------ doing it
 func _act(a: Actor, t: float) -> void:
 	var m := a.mind
 	var s := Species.of(a.kind)
+	if m.impulse.length_squared() > 0.25:
+		var step: Vector2 = m.impulse * (1.0 - exp(-t * 13.0))
+		m.impulse -= step
+		var from := a.position
+		a.position = main.island.slide(from, step.limit_length(21.0), minf(12.0, s.wide), func(p: Vector2) -> bool: return _may(a, p))
+		_walls(a, from)
+		a.goal = a.position
 	m.bite -= t
+	if m.stuck > 0.0:
+		if not m.strike.is_empty(): _interrupt(a)
+		m.stuck -= t
+		a.moving = false
+		return
 	if not m.strike.is_empty():
 		m.strike.t -= t
 		if m.strike.t <= 0.0:
 			var b: Actor = main.actors.get(m.strike.id)
+			var way: Vector2 = m.strike.way
 			m.strike = {}
-			if b: _land(a, b)
-	if m.stuck > 0.0:
-		m.stuck -= t
-		a.moving = false
+			if b and absf(way.angle_to(b.position - a.position)) <= 1.1: _land(a, b)
 		return
 	if m.tame.has("rider"):
 		main.mod.taming.carried(a)
@@ -1267,10 +1656,10 @@ func _act(a: Actor, t: float) -> void:
 				go(a, m.way, m.pace, t)
 				if b: a.face(b.position - a.position)
 			elif not go(a, m.way, m.pace, t): m["for"] = 0.0
-		"go", "chase", "stalk", "flank":
+		"go", "chase", "stalk", "flank", "shelter":
 			if m.do == "chase" and m.prey != 0 and main.actors.has(m.prey): m.to = main.actors[m.prey].position
 			var d: Vector2 = m.to - a.position
-			var near_by: float = 8.0 if m.do == "go" else 14.0 if m.do == "flank" else s.reach * 0.4 + wide(a)
+			var near_by: float = 8.0 if m.do in ["go", "shelter"] else 14.0 if m.do == "flank" else s.reach * 0.4 + wide(a)
 			if m.to == Vector2.INF or d.length() < near_by: a.moving = false
 			else: go(a, d, m.pace, t)
 			if m.do == "flank" and not a.moving and main.actors.has(m.prey): a.face(main.actors[m.prey].position - a.position)
@@ -1289,11 +1678,11 @@ func _act(a: Actor, t: float) -> void:
 				if d.length() > wide(a) + wide(b) + 26.0: go(a, d, s.walk * 1.6, t)
 				else:
 					a.moving = false
-					a.face(d)
+					_face_weapon(a, b)
 					if m.bite <= 0.0:
 						m.bite = rng.randf_range(0.9, 1.7)
 						main.tell_all("swing", a.id)
-						main.mod.sound.everywhere("hit", a.position, s.voice, 0.8)
+						main.mod.sound.everywhere("hit", a.position, clampf(s.voice, 0.75, 1.25), 0.8)
 				if m["for"] <= 0.0:
 					m.do = "idle"
 					var loser := a if rng.randf() < 0.5 else b
@@ -1340,9 +1729,13 @@ func _run_over(a: Actor) -> void:
 		if p.dead or calm_player(p) or p.position.distance_to(a.position) > wide(a) + 10.0 or main.mod.hunt.dodging(p): continue
 		if a.mind.way.dot(p.position - a.position) <= 0.0: continue
 		a.mind.bite = 2.0
-		main.harm(p, s.mass * 1.6 * danger(), true, {"by": a, "kind": "charge", "part": "chest"})
-		main.mod.medical.wound(p, "bruise", "chest", 0.2)
+		if main.mod.hunt.block(p, a, true): return
+		main.harm(p, s.mass * 1.6, true, {"by": a, "kind": "charge", "part": "chest", "wound": "bruise"})
 		main.mod.hunt.push(p, a.mind.way, 50.0)
+
+func _face_weapon(a: Actor, prey: Actor) -> void:
+	var d := prey.position - a.position
+	a.face(-d if Species.of(a.kind).blow == "tail" else d)
 
 func _strike(a: Actor, prey: Actor) -> void:
 	var m := a.mind
@@ -1350,38 +1743,41 @@ func _strike(a: Actor, prey: Actor) -> void:
 	a.moving = false
 	m.do = "strike"
 	m["for"] = 0.0
-	a.face(prey.position - a.position)
+	_face_weapon(a, prey)
 	if m.bite > 0.0: return
 	pose(a, 0)
 	m.bite = s.every
 	m.chase = 0.0
-	m.strike = {"t": s.get("windup", 0.2), "id": prey.id}
+	var windup := maxf(s.get("windup", 0.2), 0.33 if prey.kind == "player" else 0.2)
+	var way := -a.ahead() if s.blow == "tail" else a.ahead()
+	m.strike = {"t": windup, "id": prey.id, "way": way}
+	if prey.kind == "player":
+		main.tell(prey.id, "hunt_warn", [a.id, windup, way, s.reach + wide(a) + wide(prey), false])
 	main.tell_all("swing", a.id)
-	main.mod.sound.everywhere("roar" if a.kind == "old_king" else "bite", a.position, s.voice, 1.2)
+	main.mod.sound.everywhere("charge_" + a.kind, a.position, 1.0, 1.0, a.id)
 
 func _land(a: Actor, prey: Actor, charge := false) -> void:
 	var m := a.mind
 	var s := Species.of(a.kind)
-	if prey.dead: return
+	if prey.dead or (prey.kind == "player" and calm_player(prey)) or prey.traits.get("alt", 0) > 0: return
 	var d := prey.position - a.position
 	if d.length() - wide(a) - wide(prey) > s.reach + 6.0: return
+	if s.blow == "tail" and a.ahead().dot(d) > 0.0: return
 	if main.mod.hunt.dodging(prey): return
 	var side := a.ahead().angle_to(d)
 	if m.eyes != 3 and rng.randf() < 0.65 and (m.eyes == 0 or (m.eyes == 1 and side > 0.0) or (m.eyes == 2 and side < 0.0)): return      # it does not see that side
 	var n: float = s.damage * lerpf(0.4, 1.0, clampf(m.age / Species.GROWN, 0.0, 1.0)) * (1.0 + 0.06 * m.scars) * rng.randf_range(0.9, 1.1)
 	if prey.kind != "player":
-		hurt(prey, n * (1.3 if charge else 1.1), a, {"kind": "bite", "part": "leg" if rng.randf() < 0.25 else "body"})
+		hurt(prey, n * (1.3 if charge else 1.1), a, {"kind": s.blow, "sound": "bite" if s.blow == "bite" else "cut" if s.blow == "claw" else "club_hit", "part": "leg" if rng.randf() < 0.25 else "body"})
 		if prey.dead and s.has("hunts"):
-			m.full = maxf(m.full, 40.0)
 			m.prey = 0
 			fewer(prey.kind, prey.position, 0.02)
 		return
-	n *= danger()
+	if main.mod.hunt.block(prey, a, charge): return
 	var parts: Array = s.get("parts", ["left_arm", "right_arm", "left_leg", "right_leg", "chest", "belly"])
 	var part: String = parts[rng.randi() % parts.size()]
 	main.mod.hunt.push(prey, d.normalized() if not charge else m.way, s.get("push", 14.0))
-	main.harm(prey, n, true, {"by": a, "kind": s.blow, "part": part})
-	main.mod.medical.wound(prey, s.wound, part, clampf(n / 45.0, 0.15, 1.0), s.get("dirt", 0.2))
+	main.harm(prey, n, true, {"by": a, "kind": s.blow, "part": part, "wound": s.wound, "dirt": s.get("dirt", 0.2)})
 	if s.mass > 5.0: main.mod.fx.everywhere("shake", "", prey.position, Vector2.ZERO, minf(1.0, s.mass / 12.0))
 	if prey.dead:
 		m.prey = 0
@@ -1421,7 +1817,10 @@ func _moved(a: Actor, way: Vector2) -> void:
 	a.face(way)
 
 func _may(a: Actor, p: Vector2) -> bool:
-	if Species.of(a.kind).temper == "ambush":
+	var s := Species.of(a.kind)
+	if a.mind.has("crossing") and (_diver(s) or s.temper == "ambush"): return _water(p) or main.island.walkable(p)
+	if _diver(s): return _water(p)
+	if s.temper == "ambush":
 		return _water(p) or (p.distance_to(a.mind.home) < 260.0 and main.island.walkable(p))
 	return main.island.walkable(p)
 
@@ -1445,7 +1844,7 @@ func _trample(a: Actor) -> void:
 	for id: int in main.island.near(a.position + a.ahead() * wide(a) * 0.6, wide(a) * 0.8):
 		var th: Dictionary = main.island.things[id]
 		if th.kind != "tree" or th.left <= 0: continue
-		main.tell_all("left", [id, 0])
+		main.tell_all("left", [id, 0, a.position, "trample"])
 		if main.island.changed.has(id): main.island.changed[id][1] = Items.THINGS[th.kind].back
 		main.mod.sound.everywhere("chop", th.pos, 0.5, 1.6)
 		main.mod.fx.everywhere("burst", "leaves", th.pos, Vector2.UP, 1.5)
@@ -1468,9 +1867,29 @@ func bare(a: Actor) -> bool:
 	return not a.mind.loot.keys().any(func(k: String) -> bool: return k in Hunt.BY_HAND)
 
 func save() -> Dictionary: return {"population": population, "stored": stored, "herd": next_herd, "visited": visited.keys(), "coming": coming}
+
+## Runs once for title-keyed worlds, including animals sleeping outside
+## the active region. 'fire' and 'traps' are learned dangers, not people.
+func migrate_memory(m: Dictionary, dormant := true) -> void:
+	if dormant and not m.get("tame", {}).get("owner", "").is_empty():
+		m.tame.owner = main.characters.owner_id(m.tame.owner)
+	for field: String in ["known", "trust"]:
+		if not m.has(field) or field == "trust" and not dormant: continue
+		var updated := {}
+		for who: String in m[field]:
+			var key: String = who if field == "known" and who in ["fire", "traps"] else main.characters.owner_id(who)
+			if key != "": updated[key] = m[field][who]
+		m[field] = updated
+
 func load_from(d: Dictionary) -> void:
 	population = d.get("population", {})
 	stored = d.get("stored", {})
+	if main.characters.migrating:
+		for records: Array in stored.values():
+			for record: Array in records:
+				if record[1].size() > 7: migrate_memory(record[1][7])
+		for a: Actor in main.actors.values():
+			if not a.person(): migrate_memory(a.mind, false)
 	coming = d.get("coming", {})
 	for q: Vector2i in d.get("visited", []): visited[q] = true
 	next_herd = maxi(next_herd, d.get("herd", 1))

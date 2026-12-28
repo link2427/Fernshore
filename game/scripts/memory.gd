@@ -43,10 +43,13 @@ func picture(c: Vector2i, blank: Texture2D) -> Texture2D:
 func show_fresh(scenery: Scenery) -> void:
 	for c: Vector2i in fresh:
 		if not pictures.has(c) or not scenery.shown.has(c): continue
-		var t: Variant = scenery.shown[c].get_node("Ground").texture
+		var ground: Sprite2D = scenery.shown[c].get_node("Ground")
+		var t: Variant = ground.texture
 		if not t is CanvasTexture: continue
 		if shown.has(c) and t.specular_texture == shown[c]: shown[c].update(pictures[c])
-		else: t.specular_texture = picture(c, null)
+		else:
+			t.specular_texture = picture(c, null)
+			if ground.has_meta("cover"): ground.get_meta("cover").specular_texture = t.specular_texture
 	fresh.clear()
 	for c: Vector2i in shown.keys():
 		if not scenery.shown.has(c): shown.erase(c)

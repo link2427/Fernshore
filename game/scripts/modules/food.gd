@@ -26,10 +26,12 @@ var screen := CookScreen.new()
 
 func _ready() -> void:
 	screen.food = self
-	Build.ACTS["well"] = {"say": func(a: Actor, _o: Dictionary) -> String: return "Fill waterskin" if a.bag.get("waterskin", 0) > 0 and a.body.water > 60.0 else "Drink",
+	Build.ACTS["well"] = {"say": func(a: Actor, _o: Dictionary) -> String: return "Fill waterskin" if a.bag.get("waterskin", 0) > 0 and a.body.water > 60.0 else "Drink" if a.body.water < 99.5 else "",
 		"use": func(a: Actor, _o: Dictionary) -> void:
 			if a.bag.get("waterskin", 0) > 0 and a.body.water > 60.0: fill_skins(a, "waterskin_clean")
-			else: a.body.water = minf(100.0, a.body.water + 24.0)}
+			elif a.body.water < 99.5:
+				a.body.water = minf(100.0, a.body.water + 24.0)
+				main.mod.sound.everywhere("drink", a.position)}
 	Build.ACTS["beehive"] = {"say": func(_a: Actor, o: Dictionary) -> String: return "Take honey" if grown(o, 0.7) > 0 else "", "use": _take_honey}
 	Build.ACTS["nest_box"] = {"say": func(_a: Actor, o: Dictionary) -> String: return "Take eggs" if grown(o, 0.45) > 0 and _tame_near(o.pos) else "",
 		"use": func(a: Actor, o: Dictionary) -> void: _collect(a, o, {"egg": grown(o, 0.45), "feather": 1}, "taming")}
@@ -38,7 +40,7 @@ func _ready() -> void:
 
 func begin() -> void:
 	past = main.mod.build.now()
-	main.hud.add_screen("cook", {"title": "Cook", "build": screen.build, "refresh": screen.refresh})
+	main.hud.add_screen("cook", {"title": "Camp & cooking", "key": KEY_U, "build": screen.build, "refresh": screen.refresh})
 
 func clear() -> void:
 	had.clear()
@@ -48,8 +50,33 @@ func clear() -> void:
 	past = 0.0
 
 # ------------------------------------------------------------ cooking
+func fuel_for(a: Actor) -> String:
+	for k: String in Items.FUEL:
+		if a.bag.get(k, 0) > 0: return k
+	return ""
+
+func fire_for(a: Actor, distance := 90.0, lit := false) -> Dictionary:
+	if a.traits.get("storey", 0) != 0: return {}
+	var result := {}
+	for id: int in main.fires:
+		var f: Thing = main.fires[id]
+		if lit and f.fuel <= 0.0: continue
+		var d := f.position.distance_to(a.position)
+		if d >= distance: continue
+		distance = d
+		result = {"id": id, "fuel": f.fuel, "pos": f.position, "near": d}
+	return result
+
+func _fuel(a: Actor, id: int, k: String) -> void:
+	var fire: Thing = main.fires.get(id)
+	if not fire or a.traits.get("storey", 0) != 0 or fire.position.distance_to(a.position) >= 90.0: return
+	if not Items.FUEL.has(k) or a.bag.get(k, 0) < 1 or fire.fuel >= Items.FIRE_MAX - 1.0: return
+	main.give(a, k, -1)
+	main.tell_all("fire", [id, fire.position, minf(Items.FIRE_MAX, fire.fuel + Items.FUEL[k])])
+	main.mod.sound.everywhere("fire", fire.position)
+
 func ways(a: Actor) -> Array:
-	var at: Array = main.mod.build.stations(a.position)
+	var at: Array = main.mod.build.stations(a.position, a.traits.get("storey", 0))
 	var w := []
 	if "campfire" in at:
 		w.append("fire")
@@ -98,7 +125,8 @@ func _cook(a: Actor, way: String, things: Dictionary) -> void:
 	if n == 0 or n > MOST or not way in ways(a): return
 	var makes := dish(way, things)
 	var craft: Craft = main.mod.craft
-	var place: Dictionary = main.mod.build.station(a.position, "oven" if way == "oven" else "campfire")
+	var place: Dictionary = main.mod.build.station(a.position, "oven" if way == "oven" else "campfire", a.traits.get("storey", 0))
+	if way != "oven" and not fire_for(a, 90.0, true).is_empty(): place = {}
 	if not place.is_empty() and place.data.get("q", []).size() >= Buildings.LINE:
 		main.tell(a.id, "note", "No room")
 		return
@@ -113,9 +141,8 @@ func _cook(a: Actor, way: String, things: Dictionary) -> void:
 			craft.learn(a, "cooking", 2.0)
 	craft.of(a).book[makes] = [way, things.duplicate()]
 	craft.dirty[a.id] = true
-	if place.is_empty() or main.fires.values().any(func(f: Thing) -> bool: return f.fuel > 0.0 and way != "oven" and f.position.distance_to(a.position) < 90.0): craft.receive(a, good, {}, true)
+	if place.is_empty(): craft.receive(a, good, {}, true)
 	else: main.mod.build.put_in_line(place, makes, good, 9.0)
-	main.mod.sound.everywhere("fire", a.position)
 	for m: Module in main.mod.values(): m.made(a, makes)
 
 # ------------------------------------------------------------ water
@@ -127,6 +154,10 @@ func fill_skins(a: Actor, with := "waterskin_full") -> void:
 	main.mod.sound.everywhere("splash", a.position)
 
 # ------------------------------------------------------------ going off
+func remember_transfer(a: Actor, item: String) -> void:
+	# A transfer already combined the two ages. Don't count it as a fresh harvest.
+	if Items.DATA.get(item, {}).has("spoil"): had.get_or_add(a.id, {})[item] = a.bag.get(item, 0)
+
 func rate(p: Vector2, cold := 99.0) -> float:
 	var t: float = minf(cold, main.mod.sky.temperature(p) + main.mod.build.shelter(p).warm * 0.4)
 	return 0.02 if t < -1.0 else clampf(pow(2.0, (t - 20.0) / 9.0), 0.05, 4.0)
@@ -208,15 +239,16 @@ func _fish(p: Vector2) -> String:
 
 func reach(a: Actor) -> Dictionary:
 	if a.body == null: return {}
+	if a.hold == "fishing_rod" and _line(a) != "": return {"do": "food_line", "say": "Pull in" if _line(a) == "bite" else "Reel in", "near": 1.0}
+	var fire := fire_for(a, 52.0)
+	if not fire.is_empty():
+		var action := "Cook or refuel" if fire.fuel > 0.0 else "Light fire" if fuel_for(a) != "" else "Tend fire"
+		return {"do": "food_cook", "say": action, "near": fire.near, "pos": fire.pos, "id": fire.id}
 	if a.hold == "fishing_rod" or a.hold == "spear" or a.bag.get("waterskin", 0) > 0:
-		if a.hold == "fishing_rod" and _line(a) != "": return {"do": "food_line", "say": "Pull in" if _line(a) == "bite" else "Reel in", "near": 1.0}
 		if a.body.water < 60.0 or not main.mod.craft.near_water(a.position): return {}
 		if a.hold == "fishing_rod": return {"do": "food_line", "say": "Cast line", "near": 47.0}
-		if a.bag.get("waterskin", 0) > 0 and main.island.can_drink(a.position): return {"do": "food_fill", "say": "Fill waterskin", "near": 47.0}
+		if a.bag.get("waterskin", 0) > 0 and main.island.can_drink(a.position): return {"do": "food_fill", "say": "Fill waterskin · untreated", "near": 47.0}
 		if a.hold == "spear": return {"do": "food_spear", "say": "Spear fish", "near": 48.0}
-	for f: Thing in main.fires.values():      # raw meat goes on by itself; for anything else, choose
-		if f.fuel > 0.0 and f.position.distance_to(a.position) < 50.0 and a.bag.get("raw_meat", 0) == 0 and a.bag.keys().any(can_cook):
-			return {"do": "food_cook", "say": "Cook", "near": f.position.distance_to(a.position) - 1.0}
 	return {}
 
 func _line(a: Actor) -> String:
@@ -228,12 +260,10 @@ func use(a: Actor, r: Dictionary) -> bool:
 		"food_cook": main.tell(a.id, "craft_open", ["cook", 0])
 		"food_fill": fill_skins(a)
 		"food_spear":
-			main.tell_all("swing", a.id)
 			a.busy = 0.9
 			a.body.effort(0.6)
 			main.mod.craft.worn_by_use(a, "", 0.4)
-			main.mod.fx.everywhere("burst", "splash", a.position + a.ahead() * 34.0)
-			main.mod.sound.everywhere("splash", a.position)
+			main.mod.sound.everywhere("splash", a.hand_action.target)
 			if randf() < 0.14 + 0.4 * main.mod.craft.skill(a, "fishing"): main.gained(a, _fish(a.position))
 			main.mod.craft.learn(a, "fishing", 0.7)
 		"food_line":
@@ -258,6 +288,7 @@ func use(a: Actor, r: Dictionary) -> bool:
 					main.mod.craft.learn(a, "fishing", 3.0)
 					main.mod.craft.worn_by_use(a)
 					main.mod.fx.everywhere("burst", "splash", a.traits.get("line", a.position))
+					main.mod.sound.everywhere("splash", a.traits.get("line", a.position), 1.1, 0.7)
 					_end_line(a)
 		_: return false
 	return true
@@ -319,8 +350,10 @@ func step(_dt: float) -> void:
 			drawn.erase(id)
 
 func asked(a: Actor, what: String, d: Variant) -> bool:
-	if what != "food_cook": return false
-	if d is Array and d.size() == 2 and d[0] is String and d[1] is Dictionary and main.can_act(a): _cook(a, d[0], d[1])
+	if not what in ["food_cook", "food_fuel"]: return false
+	if not d is Array or d.size() != 2 or not main.can_act(a): return true
+	if what == "food_cook" and d[0] is String and d[1] is Dictionary: _cook(a, d[0], d[1])
+	if what == "food_fuel" and d[0] is int and d[1] is String: _fuel(a, d[0], d[1])
 	main.mod.craft._flush()
 	main.tell_stats(a)
 	return true
