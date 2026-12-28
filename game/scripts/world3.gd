@@ -452,7 +452,7 @@ static func _look(x: int, y: int) -> int: return absi(hash(Vector2i(x, y))) % 10
 # ------------------------------------------------------------ what a chunk looks like (on another thread)
 ## Small things that are only there to look at: [picture, how many, biomes, rule]. Rule: 1 dry land, 2 in shallow water, 3 on pools, 4 only in the open
 const DECOR := [
-	["blades", 230, [PLAINS, WOODS, REDWOOD, ALPINE, SWAMP, BAMBOO, SPRINGS, MANGROVE], 1, 3], ["blades", 230, [PLAINS, ALPINE, SWAMP], 1, 3], ["fern", 90, [WOODS, REDWOOD, BAMBOO, SWAMP], 1, 3], ["fern", 90, [REDWOOD, BAMBOO], 1, 3],
+	["blades", 1500, [PLAINS, WOODS, REDWOOD, ALPINE, SWAMP, BAMBOO, SPRINGS, MANGROVE], 1, 3], ["blades", 1500, [PLAINS, ALPINE, SWAMP], 1, 3], ["fern", 150, [WOODS, REDWOOD, BAMBOO, SWAMP], 1, 3], ["fern", 90, [REDWOOD, BAMBOO], 1, 3],
 	["flower", 90, [ALPINE, PLAINS, WOODS], 4, 3], ["flower", 260, [ALPINE], 4, 3], ["dryblade", 110, [BADLANDS, TAR, SALT, BEACH], 1, 2], ["pebble", 70, [BEACH, BADLANDS, ALPINE, VOLCANO, GLACIER, SNOW, SPRINGS, CORAL], 1, 3],
 	["lily", 120, [SWAMP], 3, 2], ["coral", 260, [CORAL], 2, 4], ["cattail", 60, [SWAMP], 3, 2],
 ]
@@ -534,8 +534,8 @@ func decor_of(c: Vector2i, kinds: PackedByteArray, pools: Array[Vector3]) -> Arr
 			spots[v].sort_custom(func(m: Array, n: Array) -> bool: return m[0].y < n[0].y)
 			var list := PackedFloat32Array()
 			for s: Array in spots[v]:
-				var size := rng.randf_range(0.65, 1.15) * (1.25 if s[2] == SWAMP else 1.0)
-				var light := 1.0 - rng.randf() * 0.22
+				var size := rng.randf_range(0.55, 1.15) * (1.25 if s[2] == SWAMP else 1.0) * (0.80 if d[0] == "blades" else 1.0)
+				var light := (1.22 if d[0] == "blades" else 1.0) - rng.randf() * 0.26
 				var dry := smoothstep(-0.12, -0.40, s[1]) if d[0] in ["blades", "fern"] else 0.0
 				var tint := Color(light * (1.0 + 0.5 * dry), light, light * (1.0 - 0.3 * dry), 1.0)
 				if d[0] == "pebble": tint = Thing.STONE.get(s[2], Color.WHITE)

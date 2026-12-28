@@ -39,7 +39,7 @@ void vertex() {
 vec3 soil(sampler2D t, vec2 m) {          // two sizes and angles together, so the repeat does not show
 	vec2 r = vec2(m.x * 0.80 - m.y * 0.60, m.x * 0.60 + m.y * 0.80);
 	float k = smoothstep(0.42, 0.58, texture(noise, m * 0.021).r);
-	return mix(texture(t, m / 9.3).rgb, texture(t, r / 10.9 + 0.37).rgb, k);
+	return mix(texture(t, m / 6.0).rgb, texture(t, r / 7.1 + 0.37).rgb, k);
 }
 
 vec2 on_map(vec2 at) { return ((at + 160.0) / 16.0 + 0.5) / 71.0; }
@@ -101,20 +101,21 @@ void fragment() {
 	float slope = clamp((tl - tr) * 2.4 - (tu - tdown) * 0.5, -1.0, 1.0);
 
 	// ---- every material once
-	vec3 G = soil(grass, m), L = soil(litter, m), S = soil(sand, m), R = soil(rock, m * 0.8);
+	vec3 G = soil(grass, m), L = soil(litter, m), S = soil(sand, m), R = soil(rock, m * 0.9);
+	R = mix(R, R * vec3(0.80, 0.92, 0.62), smoothstep(0.05, 0.22, texture(noise, m * 0.19 + 0.6).r - 0.5) * (cave ? 0.0 : 0.6));      // lichen
 	vec3 V = texture(cells, m / 13.0 + vec2(mid, small) * 0.03).rgb;
 	vec3 V2 = texture(cells, m.yx / 41.0 + vec2(small, mid) * 0.05).rgb;
 	float crack = smoothstep(0.0, 0.10, V.r), crack2 = smoothstep(0.0, 0.08, V.b);
 	float snow_here = smoothstep(0.33, 0.45, cold + mid * 0.22 + small * 0.10 + (b1 == 4 ? 0.10 : 0.0));
 
 	vec3 g = G * (1.02 + big * 0.55 + mid * 0.22);
-	g = mix(g, g * vec3(1.22, 1.06, 0.74), smoothstep(-0.02, 0.25, big + mid * 0.5 + summer * 0.14 - spring * 0.10));           // dry patches
+	g = mix(g, g * vec3(1.15, 1.04, 0.84), smoothstep(-0.02, 0.25, big + mid * 0.5 + summer * 0.14 - spring * 0.10));           // dry patches
 	g *= mix(vec3(1.0), vec3(0.94, 1.12, 0.84), spring);
 	g = mix(g, dot(g, vec3(0.4, 0.5, 0.1)) * vec3(1.42, 1.12, 0.62), autumn * 0.55);
 	g = mix(g, mix(vec3(dot(g, vec3(0.4, 0.5, 0.1))), g, 0.62) * vec3(1.62, 1.36, 0.98), smoothstep(-0.12, -0.42, d.a + mid * 0.12));           // the dry south
 	vec3 w = L * (1.08 + mid * 0.5) * mix(vec3(1.0), vec3(1.55, 0.98, 0.62), autumn * 0.8);
 	w = mix(w, g * 0.74, smoothstep(0.0, 0.20, mid + small * 0.6 + 0.02 - autumn * 0.12));                         // moss and grass between the leaves
-	vec3 s = S * (1.0 + mid * 0.16) * (0.965 + 0.05 * sin(m.y * 5.0 + mid * 16.0 + m.x * 1.2));
+	vec3 s = S * (1.0 + mid * 0.16) * (0.975 + 0.030 * sin(m.y * 6.5 + mid * 22.0 + small * 7.0 + m.x * 1.2));
 	vec3 base = mix(g, w, smoothstep(0.03, 0.17, d.g + mid * 0.20 + small * 0.08));
 	base = mix(s, base, smoothstep(0.070, 0.105, h + small * 0.035));
 
@@ -182,6 +183,8 @@ void fragment() {
 			c = mix(R * vec3(0.50, 0.50, 0.44), G * vec3(0.46, 0.80, 0.52), smoothstep(-0.12, 0.10, mid + small * 0.5));
 			shine += vec3(0.10, 0.42, 0.30) * smoothstep(0.80, 1.0, cell_noise(m * 5.0)) * smoothstep(-0.05, 0.12, mid) * (0.6 + 0.4 * sin(TIME * 0.7 + V.g * 30.0)) * 0.6;
 		} else if (b == 23) c = R * vec3(0.42, 0.44, 0.44);
+		float tame = b == 9 ? 0.62 : b == 6 ? 0.55 : b == 14 ? 0.66 : b == 3 || b == 5 || b == 7 || b == 12 ? 0.74 : 1.0;      // earth and moss are duller than one thinks
+		c = mix(vec3(dot(c, vec3(0.35, 0.50, 0.15))), c, tame) * (b == 9 ? 0.86 : b == 5 ? 0.90 : 1.0);
 		look[i] = c;
 	}
 	vec3 c = mix(look[0], look[1], share > 0.0 ? smoothstep(0.30, 0.50, share + small * 0.16) * 0.5 : 0.0);
@@ -212,6 +215,7 @@ void fragment() {
 		else if (b1 == 10) stone = R * vec3(1.45, 1.36, 1.25);
 		else if (cave) stone = R * vec3(0.64, 0.58, 0.54);
 		else if (b1 == 3 || b1 == 7 || b1 == 12) stone = mix(stone * 0.8, G * vec3(0.6, 0.85, 0.45), smoothstep(0.02, 0.2, col + small * 0.6 + 0.10 - down * 0.2));
+		if (b1 == 9 || b1 == 6) stone = mix(vec3(dot(stone, vec3(0.35, 0.50, 0.15))), stone, b1 == 9 ? 0.62 : 0.50) * 0.90;
 		if (b1 == 21) stone *= vec3(0.75, 0.8, 1.25);
 		float turn = clamp((tl - tr) * 2.0, -0.5, 0.5);      // faces that look west are in the sun
 		float l = 0.80 + turn * 0.55 + ribs * 0.95 + strata * 0.06 + col * 0.35;
@@ -259,7 +263,7 @@ void fragment() {
 				q = q * 1.31 + 5.3;
 			}
 		}
-		vec3 bed = soil(sand, m + tilt * 0.35) * mix(vec3(0.82), vec3(0.40, 0.36, 0.25), fresh);
+		vec3 bed = soil(sand, m + tilt * 0.5) * (0.85 + 0.5 * texture(noise, m * 0.12).r) * mix(vec3(0.82), vec3(0.40, 0.36, 0.25), fresh);
 		if (b1 == 15 && fresh < 0.5) {      // a reef: patches of colour on the bottom
 			vec2 q = m + tilt * 0.4;
 			vec3 v = texture(cells, q / 7.0).rgb;
@@ -267,8 +271,8 @@ void fragment() {
 			vec3 hue = v.g < 0.25 ? vec3(0.86, 0.42, 0.34) : v.g < 0.5 ? vec3(0.80, 0.62, 0.30) : v.g < 0.75 ? vec3(0.55, 0.36, 0.60) : vec3(0.30, 0.55, 0.46);
 			bed = mix(bed, hue * (0.45 + 0.9 * smoothstep(0.0, 0.3, v.r)), reef * 0.85 * smoothstep(0.02, 0.07, deep));
 		}
-		float ca = 1.0 - abs(texture(noise, m * 0.16 + f2 * 1.6).r - texture(noise, m * 0.17 - f1 * 1.5 + 0.4).r) * 5.0;
-		bed *= 1.0 + 0.45 * pow(clamp(ca, 0.0, 1.0), 6.0) * exp(-depth * 1.3) * (1.0 - rain * 0.7);                       // sunlight dancing on the bottom
+		float ca = 1.0 - abs(texture(noise, m * 0.16 + f2 * 1.6).r - texture(noise, m * 0.17 - f1 * 1.5 + 0.4).r) * 4.0;
+		bed *= 1.0 + 0.16 * pow(clamp(ca, 0.0, 1.0), 3.0) * exp(-depth * 1.3) * (1.0 - rain * 0.7);                       // sunlight dancing on the bottom
 		vec3 far = mix(vec3(0.045, 0.165, 0.215), vec3(0.075, 0.125, 0.095), fresh);
 		vec3 dim = mix(vec3(2.6, 0.80, 0.72), vec3(1.9, 1.15, 1.7), fresh);
 		if (b1 == 15) { far = vec3(0.03, 0.30, 0.34); dim = vec3(1.9, 0.38, 0.36); }
@@ -290,17 +294,23 @@ void fragment() {
 		vec3 through = exp(-depth * dim);
 		vec3 water = bed * through + far * (1.0 - through);
 		water *= 1.0 - fish * 0.25;
-		vec3 n = normalize(vec3(-tilt, 1.0));
-		float sky = smoothstep(-0.5, 1.6, tilt.y * 0.8 + tilt.x * 0.4);
-		water = mix(water, mix(vec3(0.56, 0.68, 0.76), vec3(0.42, 0.46, 0.48), rain), sky * (cave ? 0.08 : 0.26) * (1.0 - night * 0.7));
-		water += vec3(1.0, 0.95, 0.82) * pow(clamp(dot(n, normalize(vec3(-0.38, -0.30, 0.87))), 0.0, 1.0), 90.0) * 0.10 * (1.0 - night) * (1.0 - rain) * float(!cave);
+		vec2 r1 = mw * 0.62 + f1 * 7.0, r2 = m * 1.15 - f2 * 8.0;      // small ripples on the larger waves
+		vec2 fine = vec2(texture(noise, r1).r - texture(noise, r1 + vec2(0.02, 0)).r + texture(noise, r2).r - texture(noise, r2 + vec2(0.02, 0)).r,
+			texture(noise, r1).r - texture(noise, r1 + vec2(0, 0.02)).r + texture(noise, r2).r - texture(noise, r2 + vec2(0, 0.02)).r);
+		vec3 n = normalize(vec3(-tilt * 0.8 + fine * 0.75, 1.0));
+		float sky = smoothstep(-0.5, 1.6, tilt.y * 0.8 + tilt.x * 0.4), slope2 = n.y * 0.8 + n.x * 0.5;
+		water *= 1.0 - 0.34 * slope2;
+		water = mix(water, mix(vec3(0.50, 0.62, 0.70), vec3(0.42, 0.46, 0.48), rain), clamp(0.11 - 0.30 * slope2, 0.0, 0.24) * (cave ? 0.3 : 1.0) * (1.0 - night * 0.7));
+		water += vec3(1.0, 0.95, 0.82) * pow(clamp(dot(n, normalize(vec3(-0.40, -0.34, 0.85))), 0.0, 1.0), 70.0) * 0.20 * (1.0 - night) * (1.0 - rain) * float(!cave);
 		float crest = smoothstep(0.62, 0.80, texture(noise, m * vec2(0.05, 0.13) + wind * TIME * 0.03).r + 0.18 * texture(noise, m * 0.5 - f1 * 2.0).r) * smoothstep(0.35, 0.9, length(wind)) * smoothstep(0.08, 0.25, deep);
 		float steep = length(vec2(texture(TEXTURE, UV + vec2(0.02, 0.0)).r - texture(TEXTURE, UV - vec2(0.02, 0.0)).r, texture(TEXTURE, UV + vec2(0.0, 0.02)).r - texture(TEXTURE, UV - vec2(0.0, 0.02)).r)) / 32.0;
 		float edge = deep / clamp(steep / 0.0006, 0.08, 1.3) + small * 0.011 + mid * 0.006;      // foam is as wide on a flat shore as on a steep one
-		float foam = smoothstep(0.012, 0.004, abs(edge - 0.010)) * 0.85;
-		foam += smoothstep(0.008, 0.0, abs(edge - 0.038 - 0.010 * sin(TIME * 0.8 + big * 25.0))) * 0.55;
-		foam *= smoothstep(0.36, 0.58, texture(noise, m * 0.45 + f1 * 3.0).r + 0.12);
-		water = mix(water, vec3(0.93, 0.95, 0.94), clamp(foam + crest * 0.6, 0.0, 1.0) * sea * (b1 == 8 ? 0.3 : 1.0));
+		// a dense line where the wave ends, thinning out into lace behind it
+		float lace = texture(noise, m * 0.55 + f1 * 2.5).r * 0.5 + texture(noise, m * 1.5 - f2 * 3.0).r * 0.32 + texture(noise, m * 3.7 + f1 * 4.0).r * 0.18;
+		float beat = 0.030 + 0.012 * sin(TIME * 0.7 + big * 25.0);
+		float thick = 0.72 * smoothstep(0.010, 0.001, edge) + 0.30 * smoothstep(0.010, 0.0, abs(edge - beat)) + 0.10 * smoothstep(0.060, 0.0, edge);
+		float foam = smoothstep(0.0, 0.16, thick * 0.62 + lace - 0.70) * smoothstep(0.02, 0.25, thick) * 0.92;
+		water = mix(water, vec3(0.88, 0.91, 0.91), clamp(foam + crest * 0.5, 0.0, 1.0) * sea * (b1 == 8 ? 0.3 : 1.0));
 		if (tar) {
 			water = vec3(0.022, 0.020, 0.022) + vec3(0.30, 0.31, 0.34) * smoothstep(0.10, 0.9, tilt.y * 2.0 + tilt.x) * 0.6;
 			vec2 q = m * 0.55, f = fract(q) - 0.5;

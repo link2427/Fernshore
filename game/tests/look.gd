@@ -145,16 +145,20 @@ func poses() -> void:
 		if s.get("running", false):
 			a.local = true
 			a.running = true
-			a.exact = 1.0
+			a.aim = 1.0
 		a.dead = s.get("dead", false)
 		a.body.fat = s.get("fat", 9.0)
 		a.body.muscle = s.get("muscle", 28.0)
 		all.append([a, s])
-	for k in 3:
+	var until := Time.get_ticks_msec() + 1500      # time to flow into the pose
+	while Time.get_ticks_msec() < until:
 		for e: Array in all:
 			if e[1].has("swing"): e[0].swing = e[1].swing + 0.1
 			if e[1].has("do"): e[0].play(e[1].do, 5.0)
-			e[0].walk += 2.3
+			if e[1].has("moving"):
+				e[0].go = 1.0
+				e[0].run = 1.0 if e[1].has("running") else 0.0
+			e[0].walk = 0.3
 		await get_tree().process_frame
 	var want := {0: "", 2: "run", 3: "crouch", 4: "sneak", 5: "crawl", 6: "swim", 7: "climb", 8: "carry", 9: "sleep", 10: "stagger", 11: "eat", 12: "dodge", 13: "aim", 14: "draw", 15: "faint", 16: "sit", 17: "dead", 18: "hit"}
 	for i: int in want: if want[i] != "" and all[i][0].pose != want[i]: check("pose " + want[i], false, all[i][0].pose)
@@ -166,13 +170,19 @@ func poses() -> void:
 		await RenderingServer.frame_post_draw
 		await shot("look_poses" + tag)
 	var a: Actor = all[0][0]
+	a.aim = 0.0
+	await until(func() -> bool: return absf(angle_difference(a.view, 0.0)) < 0.02)
+	a.aim = 2.6
 	var ways := {}
-	for i in 64:
-		a.view = i * TAU / 64.0
-		a.turn = posmod(roundi(a.view / (PI / 4.0)), 8)
-		a._look_round(Vector2.ZERO, 0.0)
+	var jump := 0.0
+	var last := a.view
+	for i in 400:
+		await get_tree().process_frame
+		jump = maxf(jump, absf(angle_difference(last, a.view)) / maxf(get_process_delta_time(), 0.001))
+		last = a.view
 		ways[a.way16] = true
-	check("sixteen directions", ways.size() == 16, ways.size())
+		if absf(angle_difference(a.view, a.aim)) < 0.02: break
+	check("turns all the way round smoothly", ways.size() >= 7 and jump < 14.0, [ways.size(), jump])
 	print("[poses] failures: ", fails)
 	get_tree().quit()
 

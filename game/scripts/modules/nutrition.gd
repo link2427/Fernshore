@@ -86,9 +86,9 @@ func host_step(dt: float) -> void:
 		b.hunger = hunger
 		b.uses = 0.45 if wastes(p) else 0.85 if p.fibre < 8.0 else 1.0
 		var asleep: bool = a.traits.has("sleep")
-		for k: String in STORES: p[k] = maxf(0.0, p[k] - STORES[k][1] / Body.DAY * dt * hunger * (0.6 if asleep else 1.6 if a.running and k in ["carbs", "salt"] else 1.0))
-		if main.dark() < 0.2 and a.position.x < 200000.0 and main.mod.build.shelter(a.position).roof < 0.5: p.d = minf(100.0, p.d + dt * 0.035 * (1.0 - 0.7 * main.mod.sky.rain))      # the sun
-		b.energy = maxf(0.0, b.energy - cost(a, dt) * dt * hunger)
+		for k: String in STORES: p[k] = maxf(0.0, p[k] - STORES[k][1] / main.DAY * dt * hunger * (0.6 if asleep else 1.6 if a.running and k in ["carbs", "salt"] else 1.0))
+		if main.dark() < 0.2 and a.position.x < 200000.0 and main.mod.build.shelter(a.position).roof < 0.5: p.d = minf(100.0, p.d + dt * Body.PACE * 0.035 * (1.0 - 0.7 * main.mod.sky.rain))      # the sun
+		b.energy = maxf(0.0, b.energy - cost(a, dt) * dt * Body.PACE * hunger)
 		if p.c <= 0.0 and not main.mod.medical.of(a).ill.has("scurvy"): main.mod.medical.sicken(a, "scurvy", 0.2)
 
 ## Calories a second on top of what walking costs: a load, a slope, deep snow or water

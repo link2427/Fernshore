@@ -6,7 +6,7 @@ static var chill := 0.0        # what the season adds to the climate
 static var bare := false       # winter: broad-leaved trees have no leaves
 static var burnt := Callable() # (place) -> 0 to 1, how badly it burned here
 static var STONE := {               # what rock looks like in each kind of land
-	World3.BADLANDS: Color(1.35, 0.80, 0.55), World3.VOLCANO: Color(0.42, 0.40, 0.43), World3.GLACIER: Color(0.98, 1.22, 1.45), World3.SALT: Color(1.5, 1.42, 1.32),
+	World3.BADLANDS: Color(1.18, 0.82, 0.64), World3.VOLCANO: Color(0.42, 0.40, 0.43), World3.GLACIER: Color(0.98, 1.22, 1.45), World3.SALT: Color(1.5, 1.42, 1.32),
 	World3.TAR: Color(0.62, 0.56, 0.50), World3.BEACH: Color(1.15, 1.08, 0.95), World3.SPRINGS: Color(1.25, 1.05, 0.80), World3.SWAMP: Color(0.75, 0.85, 0.62),
 	World3.REDWOOD: Color(0.80, 0.88, 0.66), World3.ALPINE: Color(1.10, 1.10, 1.12), World3.CORAL: Color(1.2, 1.0, 0.9),
 }
@@ -22,6 +22,9 @@ var look := 0
 var climate := 0.0             # below 0 is warm and dry, above 0 is cold
 var biome := -1                # a number from World3.NAMES, -1 on the older islands
 var fuel := 0.0
+var sown := false              # came up later, so it is small until it is full-grown
+var dry := 0.0                 # short of water, 0 to 1: see nature.gd
+var own_colour := Color.WHITE
 var flick := 0.0
 var art := Sprite2D.new()
 var shadow := Sprite2D.new()
@@ -58,6 +61,8 @@ static func dressed(family: String, snow: int) -> ShaderMaterial:
 		m.set_shader_parameter("sway", way[0])
 		m.set_shader_parameter("leaves", way[1])
 		m.set_shader_parameter("snow", snow / 3.0)
+		m.set_shader_parameter("noise", load("res://art/noise.png"))
+		m.set_shader_parameter("tremble", {"conifer": 0.0011, "redwood": 0.0008, "leafy": 0.0016, "bush": 0.0022, "acacia": 0.0016, "mangrove": 0.0016, "cypress": 0.0011}.get(family, 0.0))
 		looks[k] = m
 	return looks[k]
 
@@ -69,13 +74,14 @@ func _tree() -> String:
 		if climate > 0.36: sort = "conifer_snow"
 	if left <= 0:
 		match sort:
-			"leafy", "acacia", "mangrove", "cypress": return "leafy_bare"
+			"leafy": return "leafy_bare" if look / 100 % 3 == 1 else "leafy_stem"      # two of the three are tree ferns
+			"acacia", "mangrove", "cypress": return "leafy_bare"
 			"palm": return "palm_bare"
 			"bamboo_tall": return "bamboo_cut"
 			"cactus", "deadtree": return "deadtree2"
 			"redwood": return "redwood_bare"
 		return "conifer_bare"
-	if sort == "leafy" and bare: return "leafy_bare"
+	if sort == "leafy" and bare and look / 100 % 3 == 1: return "leafy_bare"
 	if sort == "bamboo_tall": return "bamboo_tall%d" % (look / 100 % 3)
 	return sort + str(look / 100 % (3 if sort in ["leafy", "conifer", "conifer_snow", "deadtree"] else 2))
 
@@ -99,17 +105,22 @@ func change(n: int) -> void:
 		if kind == "rock": art.modulate = STONE.get(biome, Color.WHITE)
 		if biome in [World3.VOLCANO, World3.TAR] and kind == "tree": art.modulate = Color(0.42, 0.38, 0.38)
 		elif biome == World3.SWAMP and kind != "rock": art.modulate = Color(0.86, 0.95, 0.74)
-		elif biome == World3.BAMBOO and kind != "rock": art.modulate = Color(0.92, 1.08, 0.86)
+		elif biome == World3.BAMBOO and kind != "rock": art.modulate = Color(1.04, 1.0, 0.84)
 		if burnt.is_valid():
 			var b: float = burnt.call(position)
 			if b > 0.05: art.modulate = art.modulate.lerp(Color(0.16, 0.14, 0.14), b * 0.9)
 		art.material = dressed(Art.family(name), cover(climate))
+		own_colour = art.modulate
+		tint()
 	var size := 1.0
 	if kind == "tree": size = (0.82 + (look % 37) / 100.0) * (0.62 if biome == World3.ALPINE else 1.0)
 	elif kind == "rock": size = (0.62 + 0.095 * left) * (0.9 + (look % 23) / 100.0) * (1.35 if biome in [World3.BADLANDS, World3.VOLCANO, World3.GLACIER] and look % 5 == 0 else 1.0)
 	elif kind != "campfire": size = 0.9 + (look % 29) / 100.0
+	if sown and Items.THINGS.has(kind): size *= 0.42 + 0.58 * left / Items.THINGS[kind].left
 	art.scale *= size
 	shadow.scale *= size
+
+func tint() -> void: if dry > 0.0 or art.modulate != own_colour: art.modulate = own_colour * Color.WHITE.lerp(Color(1.25, 0.92, 0.55), dry * (0.4 if kind == "tree" else 0.85))
 
 func _process(dt: float) -> void:
 	flick += dt

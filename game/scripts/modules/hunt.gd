@@ -53,8 +53,7 @@ func begin() -> void:
 		if not had or RANGED[k][1].has("ranged") and not Items.DATA.get(k, {}).has("ranged"): Items.add(k, Items.NAMES.get(k, RANGED[k][0]), RANGED[k][1])
 		if not Items.RECIPES.has(k): Items.recipe(k, RANGED[k][2], {"group": "Hunting"})
 	for k: String in Species.ORDER:      # the pictures are big, so they are fetched on the side
-		for end: String in ["", "_n", "_shadow", "_more", "_more_n", "_more_shadow"]:
-			var f := "res://art/%s%s.png" % [k, end]
+		for f: String in Figure.files(k):
 			if ResourceLoader.exists(f) and not ResourceLoader.has_cached(f): wanted_art.append(f)
 	if main.hosting and king.is_empty() and main.island is World: _crown(true)
 
@@ -153,7 +152,7 @@ func _mine(dt: float) -> void:
 			draw = -1.0
 	if dash_for > 0.0:
 		dash_for -= dt
-		me.position = main.island.slide(me.position, dash * 470.0 * minf(dt, 0.05), 9.0, func(p: Vector2) -> bool: return main.passable(me, p))
+		me.position = main.island.slide(me.position, dash * 300.0 * minf(dt, 0.05), 9.0, func(p: Vector2) -> bool: return main.passable(me, p))
 		me.goal = me.position
 	if shove.length() > 2.0:
 		var go := shove * minf(1.0, dt * 7.0)
@@ -418,6 +417,7 @@ func _nests(t: float) -> void:
 			a.mind.herd = o.data.get("herd", 0)
 			a.mind.mother = o.data.get("mother", 0)
 			a.mind.full = 60.0
+			animals.births += 1
 			if mine != "": main.mod.taming.own(a, mine)
 		animals.fewer(o.data.kind, o.pos, -0.12)
 		main.mod.sound.everywhere("call", o.pos, Species.of(o.data.kind).voice * 2.0, 0.8)
@@ -429,14 +429,15 @@ func _breed() -> void:
 	var animals: Animals = main.animals
 	var spring: bool = main.mod.sky.season == Weather.SPRING
 	for a: Actor in main.actors.values():
-		if a.kind == "player" or a.dead or a.mind.is_empty() or a.mind.male or a.mind.age < Species.GROWN or a.mind.mated > 0.0 or a.mind.panic > 0.0 or a.mind.full < 0.0: continue
+		if a.kind == "player" or a.dead or a.mind.is_empty() or a.mind.male or a.mind.age < Species.GROWN or a.mind.mated > 0.0 or a.mind.panic > 0.0 or a.mind.full < 40.0 or a.mind.wet < 40.0 or a.mind.age > Species.OLD * 0.9: continue
 		var s := Species.of(a.kind)
 		if not s.has("young") or s.temper == "ambush" or animals.rng.randf() > (0.10 if spring else 0.025) * s.get("nests", 1.0): continue
 		var mate := animals.near(a.position, 600.0).filter(func(b: Actor) -> bool: return b.kind == a.kind and not b.dead and b.mind.male and b.mind.age > Species.GROWN and b.mind.tame.get("owner", "") == a.mind.tame.get("owner", ""))
 		if mate.is_empty() or main.mod.objects.near(a.position, 900.0, "nest").size() > 2 or animals.count(a.kind, a.position) > s.around * 1.5 + 2: continue
 		var p: Vector2 = a.position + Vector2.from_angle(animals.rng.randf() * TAU) * (s.wide + 20.0)
 		if not main.island.walkable(p) or not main.island.near(p, 40.0).is_empty(): continue
-		a.mind.mated = main.DAY
+		a.mind.mated = main.DAY * (1.0 if s.eats == "plants" else 2.4)
+		a.mind.full -= 40.0
 		a.mind.home = p
 		var d := {"kind": a.kind, "eggs": animals.rng.randi_range(1, s.young), "left": main.DAY * 0.6, "herd": a.mind.herd, "mother": a.id}
 		if not a.mind.tame.is_empty(): d["owner"] = a.mind.tame.owner
@@ -559,38 +560,11 @@ func _dress(a: Actor, dt: float) -> void:
 		a.over.position.y = -alt / size
 		a.art.z_index = 7 if alt > 30.0 else 0
 		if alt > 6.0: a.moving = true
-	var p: int = t.get("pose", 0) if not a.moving and a.swing <= 0.0 and not a.dead else 0
-	var more: Sprite2D = a.get_meta("more") if a.has_meta("more") else null
-	if p > 0 and more == null:
-		for sh: bool in [true, false]:
-			var n := Sprite2D.new()
-			n.hframes = 3
-			n.vframes = 8
-			n.texture = Art.picture(a.kind + ("_more_shadow" if sh else "_more"))
-			var cell := n.texture.get_width() / 3.0
-			n.scale = Vector2.ONE * s.pic[0] * (s.pic[2] if sh else 1.0) * Art.M / cell
-			n.offset = Vector2(0, (0.5 - s.pic[1]) * cell)
-			if sh: Art.as_shadow(n)
-			else: n.material = a.look
-			a.add_child(n)
-			a.move_child(n, 1 if sh else 2)
-			a.set_meta("more_shadow" if sh else "more", n)
-		more = a.get_meta("more")
-	if more:
-		var sh: Sprite2D = a.get_meta("more_shadow")
-		more.visible = p > 0
-		sh.visible = p > 0
-		if p > 0:
-			more.frame = a.turn * 3 + p - 1
-			sh.frame = more.frame
-			sh.self_modulate = a.shadow.self_modulate
-	a.art.visible = p == 0
-	a.shadow.visible = p == 0 and not t.has("hid")
+	a.shadow.visible = not t.has("hid")
 	var c: Color = TONES[t.get("tone", 0) % TONES.size()]
 	if t.get("scars", 0) > 0: c = c * Color(0.86, 0.80, 0.80)
 	if t.has("hid"): c.a = 0.30
 	a.art.self_modulate = a.art.self_modulate.lerp(c, minf(1.0, dt * 6.0))
-	if more: more.self_modulate = a.art.self_modulate
 	a.art.rotation = sin(a.walk * 0.8) * 0.09 * t.get("limp", 0.0) if a.moving else 0.0
 	var tag: Label = a.get_meta("tag") if a.has_meta("tag") else null
 	var shown: bool = t.has("name") and not a.dead and a.position.distance_to(main.me.position) < 300.0

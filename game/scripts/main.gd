@@ -3,12 +3,13 @@ extends Node2D
 ## Messages: a player asks the host with ask(), the host answers with tell() or tell_all().
 
 const VERSION := "0.5"
-const DAY := 480.0             # seconds in a full day and night
-const WALK := 125.0
-const RUN := 200.0
+const DAY := 900.0             # seconds in a full day and night
+const WALK := Actor.WALK
+const RUN := Actor.RUN
 const USE_WAIT := 0.45
 const SAVE_EVERY := 60.0
-const ZOOM := 1.35
+const ZOOM := 2.3              # how close the camera starts; the wheel changes it
+const ZOOMS := [1.35, 4.2]
 const SEND := 1700.0          # how far away a friend is told about animals
 const MOST_PLAYERS := 8
 
@@ -35,6 +36,8 @@ var entities := Node2D.new()
 var faded := {}
 var tint := CanvasModulate.new()
 var camera := Camera2D.new()
+var zoom := ZOOM
+var zooming := false
 var hud: Hud
 var animals: Animals
 var send_wait := 0.0
@@ -283,12 +286,12 @@ func message(what: String, data: Variant) -> void:
 	_told(what, data)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func moved(at: Vector2, turn: int, moving: bool, running: bool) -> void:
+func moved(at: Vector2, aim: float, moving: bool, running: bool) -> void:
 	if not hosting: return
 	var a: Actor = actors.get(multiplayer.get_remote_sender_id())
 	if a == null or a.dead or not at.is_finite() or not mod.values().all(func(m: Module) -> bool: return m.can_move(a)): return
 	a.goal = at.clamp(Vector2.ONE * -500000.0, Vector2.ONE * 500000.0)
-	a.turn = posmod(turn, 8)
+	if is_finite(aim): a.aim = wrapf(aim, -PI, PI)
 	a.moving = moving
 	a.running = running and moving
 
@@ -305,7 +308,7 @@ func snapshot(time: float, day: int, list: Array, herd := PackedInt32Array(), wh
 		if a == null: a = add_player(id, e[8]) if e[1] == "player" else add_actor(id, e[1], e[2])
 		if not a.local:
 			a.goal = e[2]
-			a.turn = e[3]
+			a.aim = e[3]
 			a.moving = e[4]
 		a.dead = e[5]
 		a.hold = e[6]
@@ -318,11 +321,11 @@ func snapshot(time: float, day: int, list: Array, herd := PackedInt32Array(), wh
 		seen[id] = true
 		var f := herd[i + 3]
 		var a: Actor = actors.get(id)
-		if a == null or a.kind != Species.ORDER[f >> 8]:
+		if a == null or a.kind != Species.ORDER[f >> 8 & 255]:
 			if a: drop_actor(id)
-			a = add_actor(id, Species.ORDER[f >> 8], Vector2(herd[i + 1], herd[i + 2]))
+			a = add_actor(id, Species.ORDER[f >> 8 & 255], Vector2(herd[i + 1], herd[i + 2]))
 		a.goal = Vector2(herd[i + 1], herd[i + 2])
-		a.turn = f & 7
+		a.aim = wrapf((f >> 16 & 255) * TAU / 256.0, -PI, PI)
 		a.moving = f & 8 != 0
 		a.dead = f & 16 != 0
 		a.running = f & 32 != 0
@@ -682,7 +685,7 @@ func _process(dt: float) -> void:
 	if send_wait <= 0.0:
 		send_wait = 0.06
 		if hosting: _send_snapshot()
-		elif not me.dead: moved.rpc_id(1, me.position, me.turn, me.moving, me.running)
+		elif not me.dead: moved.rpc_id(1, me.position, me.aim, me.moving, me.running)
 
 func _send_snapshot() -> void:
 	if multiplayer.get_peers().is_empty(): return
@@ -695,9 +698,9 @@ func _send_snapshot() -> void:
 		for a: Actor in actors.values():
 			if a.kind != "player":
 				if a.position.distance_to(to.goal) < (SEND if whole else 800.0):
-					herd.append_array([a.id, roundi(a.position.x), roundi(a.position.y), a.turn | int(a.moving) << 3 | int(a.dead) << 4 | int(a.running) << 5 | Species.ORDER.find(a.kind) << 8, ceili(a.hp)])
+					herd.append_array([a.id, roundi(a.position.x), roundi(a.position.y), posmod(roundi(a.aim / TAU * 256.0), 256) << 16 | int(a.moving) << 3 | int(a.dead) << 4 | int(a.running) << 5 | Species.ORDER.find(a.kind) << 8, ceili(a.hp)])
 				continue
-			list.append([a.id, a.kind, a.position.round(), a.turn, a.moving, a.dead, a.hold, a.hp, a.title, a.body.fat if a.body else 0.0, a.body.muscle if a.body else 0.0])
+			list.append([a.id, a.kind, a.position.round(), snappedf(a.aim, 0.01), a.moving, a.dead, a.hold, a.hp, a.title, a.body.fat if a.body else 0.0, a.body.muscle if a.body else 0.0])
 		snapshot.rpc_id(to.id, clock, days, list, herd, whole)
 
 func _host_step(dt: float) -> void:
@@ -711,7 +714,7 @@ func _host_step(dt: float) -> void:
 			if a.back <= 0.0: revive(a)
 			continue
 		var b := a.body
-		b.step(dt, a.moving, a.running)
+		b.step(dt * Body.PACE, a.moving, a.running)
 		if b.starving() or b.water <= 0.0: harm(a, dt * 1.0, false, {"kind": "hunger"})
 		elif b.energy > Body.HUNGRY and b.water > 30.0: a.hp = minf(100.0, a.hp + dt * (0.7 if b.protein > 0.0 else 0.25))
 		if tick: tell_stats(a)
@@ -722,7 +725,7 @@ func _host_step(dt: float) -> void:
 		_send_traits()
 		for t: int in island.changed.keys():
 			var e: Array = island.changed[t]
-			if e[0] > 0: continue
+			if e[0] > 0 or mod.nature.tends(t): continue
 			e[1] -= 0.5
 			if e[1] <= 0.0: tell_all("left", [t, Items.THINGS[e[2]].left])
 		for f: int in fires.keys():
@@ -753,6 +756,9 @@ func _my_step(dt: float) -> void:
 	if not can_move(me): way = Vector2.ZERO
 	walk(way, Input.is_physical_key_pressed(KEY_SHIFT), dt)
 	see_through(dt)
+	if zooming:
+		camera.zoom = camera.zoom.lerp(Vector2(zoom, zoom), 1.0 - exp(-9.0 * dt))
+		zooming = absf(camera.zoom.x - zoom) > 0.002
 	camera.position = camera.position.lerp(me.position + Vector2(0, -20), 1.0 - exp(-9.0 * dt))
 	var r := {} if me.dead else in_reach(me)
 	hint = r.get("say", "")
@@ -780,14 +786,20 @@ func walk(way: Vector2, run: bool, dt: float) -> void:
 	me.wind = clampf(me.wind + (-7.0 if me.running else 7.0 if me.moving else 14.0) * dt, 0.0, most)
 	if me.wind <= 0.0: me.winded = true      # out of breath: walk until some is back
 	elif me.wind > most * 0.25: me.winded = false
-	if not me.moving: return
+	if not me.moving and me.speed.length() < 1.0:
+		me.speed = Vector2.ZERO
+		return
 	var speed := (RUN if me.running else WALK) * me.body.speed()
 	if island.ground(me.position) in [Island.SHALLOW, Island.RIVER]: speed *= 0.6
 	for m: Module in mod.values(): speed *= m.speed(me)
 	if speed <= 0.0:      # sitting: something else moves them
 		me.moving = false
+		me.speed = Vector2.ZERO
 		return
-	me.position = island.slide(me.position, way.limit_length(1.0) * speed * minf(dt, 0.05), 9.0, func(p: Vector2) -> bool: return passable(me, p))
+	dt = minf(dt, 0.05)
+	var from := me.position
+	var want := way.limit_length(1.0) * speed if me.moving else Vector2.ZERO
+	me.position = island.slide(me.position, me.push(want, Actor.GRIP, dt) * dt, 9.0, func(p: Vector2) -> bool: return passable(me, p))
 	for o: Dictionary in mod.objects.near(me.position, 90.0):
 		var gap: float = mod.objects.solid(o)
 		var away: Vector2 = me.position - o.pos
@@ -795,11 +807,16 @@ func walk(way: Vector2, run: bool, dt: float) -> void:
 		var out: Vector2 = o.pos + (away.normalized() if away.length() > 0.01 else Vector2.RIGHT) * (gap + 9.0)
 		if passable(me, out): me.position = out
 	me.goal = me.position
+	if me.position.distance_to(from) < me.speed.length() * dt * 0.5: me.speed = (me.position - from) / maxf(dt, 0.001)      # against a wall
 	me.face(way)
 
 func swing_at(aim: Vector2) -> void:
 	me.face(aim)
 	if mod.hunt.swing(): ask("hit", aim)
+
+func zoom_by(k: float) -> void:
+	zoom = clampf(zoom * k, ZOOMS[0], ZOOMS[1])
+	zooming = true
 
 func next_tool() -> void:
 	var have := [""]
@@ -820,11 +837,14 @@ func _unhandled_input(e: InputEvent) -> void:
 		if hud.press(e.physical_keycode): return
 		for m: Module in mod.values():
 			if m.press(e.physical_keycode): return
-	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+	if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: zoom_by(1.12 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.12)
+	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 		if not me.dead: swing_at(get_global_mouse_position() - me.position)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_SPACE: if not me.dead: swing_at(me.ahead() * 30.0)
 			KEY_Q: next_tool()
+			KEY_EQUAL, KEY_KP_ADD: zoom_by(1.2)
+			KEY_MINUS, KEY_KP_SUBTRACT: zoom_by(1.0 / 1.2)
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9: hud.quick(e.physical_keycode - KEY_1)
 			KEY_ESCAPE: hud.toggle_pause()

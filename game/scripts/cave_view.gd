@@ -78,7 +78,7 @@ func _finish(c: Vector2i) -> void:
 	var facts := ImageTexture.create_from_image(r.facts)
 	var set_up := {"facts": facts, "kinds": ImageTexture.create_from_image(r.kinds), "glow": ImageTexture.create_from_image(r.glow), "deep": 1.0 if r.deep else 0.0, "flood": flood,
 		"noise": load("res://art/noise.png")}
-	for k: String in ["sand", "grass", "litter"]: set_up[k] = load("res://art/ground_%s.png" % k)
+	for k: String in ["sand", "grass", "litter"]: set_up[k] = load("res://art/ground_%s.webp" % k)
 	for name: String in ["cave_floor", "cave_glow"]:
 		var s := Sprite2D.new()
 		s.name = name
@@ -104,7 +104,7 @@ func _finish(c: Vector2i) -> void:
 		var mid := Vector2((e.left + e.right) * 0.5, e.y)
 		if not Rect2(n.position, Vector2.ONE * Island.CHUNK).has_point(mid): continue
 		var wall := Sprite2D.new()
-		wall.texture = load("res://art/ground_sand.png")      # any but the noise: one picture cannot repeat and not repeat at once
+		wall.texture = load("res://art/ground_sand.webp")      # any but the noise: one picture cannot repeat and not repeat at once
 		var high: float = e.high * 11.0
 		wall.scale = Vector2(e.right - e.left + 36.0, high) / wall.texture.get_size()
 		wall.position = mid - n.position - Vector2(0, high * 0.5)

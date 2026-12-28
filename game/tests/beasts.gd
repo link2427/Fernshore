@@ -59,8 +59,8 @@ func done() -> void:
 
 func kinds() -> void:
 	await open()
-	check("all kinds are registered", Species.ORDER.all(func(k: String) -> bool: return Actor.FULL.has(k) and Actor.PICTURE.has(k) and Actor.STEPS.has(k)))
-	check("all have pictures", Species.ORDER.all(func(k: String) -> bool: return ["", "_n", "_shadow", "_more", "_more_n", "_more_shadow"].all(func(e: String) -> bool: return ResourceLoader.exists("res://art/%s%s.png" % [k, e]))))
+	check("all kinds are registered", Species.ORDER.all(func(k: String) -> bool: return Actor.FULL.has(k) and Actor.PICTURE.has(k) and (Gait.knows(k) or Actor.STRIDE.has(k)) and ResourceLoader.exists("res://art/models/%s.res" % k)))
+	check("all have models", Species.ORDER.all(func(k: String) -> bool: return Figure.files(k).all(func(f: String) -> bool: return ResourceLoader.exists(f))))
 	check("everything they give is an item", Species.ORDER.all(func(k: String) -> bool: return Species.ALL[k].loot.keys().all(func(i: String) -> bool: return Items.NAMES.has(i))))
 	var i := 0
 	for k: String in Species.ORDER:
@@ -591,6 +591,7 @@ func see1() -> void:
 	var t := put("bellower", Vector2(200, 100))
 	main.mod.taming.own(t, f.title)
 	t.mind.tame.learnt = ["ride"]
+	t.mind.full = 170.0      # a hungry one is fed first
 	main.give(f, "sling", 1)
 	main.give(f, "stone", 3)
 	main.tell_stats(f)
@@ -665,6 +666,7 @@ func gallery() -> void:
 	await open()
 	main.mod.rules.choose("peaceful")
 	main.hud.hide()
+	main.zoom = 1.0
 	main.camera.zoom = Vector2.ONE * 1.0
 	for page in 3:
 		empty()

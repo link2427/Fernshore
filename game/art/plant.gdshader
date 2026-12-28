@@ -6,6 +6,10 @@ uniform float leaves = 0.0;        // 1 turns yellow and red in autumn, 0.35 onl
 uniform float autumn = 0.0;
 uniform float spring = 0.0;
 uniform float snow = 0.0;
+uniform float tremble = 0.0;       // how far leaves move by themselves
+uniform sampler2D noise : repeat_enable, filter_linear;
+varying flat float gust;
+varying flat vec2 where;
 varying float own;                 // a number of its own for every plant
 varying vec4 tint;
 
@@ -13,7 +17,8 @@ void vertex() {
 	vec2 at = MODEL_MATRIX[3].xy;
 	own = fract(sin(dot(floor(at), vec2(12.9898, 78.233))) * 43758.5453);
 	float id = own * 6.28 + float(INSTANCE_ID) * 0.7;
-	float gust = 0.55 + 0.45 * sin(TIME * 0.9 - at.x * 0.004 - at.y * 0.002);
+	where = at;
+	gust = 0.35 + 1.3 * smoothstep(0.35, 0.70, textureLod(noise, at * 0.00042 + vec2(-TIME * 0.035, TIME * 0.008), 0.0).r);
 	float s = length(wind);
 	float move = wind.x * 5.0 * gust + s * 2.4 * sin(TIME * (1.6 + s * 2.4) + id) + 0.5 * sin(TIME * 1.1 + id);
 	float up = 1.0 - UV.y;
@@ -22,8 +27,11 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 c = texture(TEXTURE, UV);
-	vec2 n = texture(NORMAL_TEXTURE, UV).rg - 0.5;
+	vec2 q = UV * 7.0 + where * 0.01;
+	vec2 uv = UV + vec2(sin(TIME * 4.1 + q.y * 5.0 + q.x * 3.0), cos(TIME * 3.3 + q.x * 6.0)) * tremble * (1.0 - UV.y) * gust;
+	vec4 c = texture(TEXTURE, uv);
+	NORMAL_MAP = texture(NORMAL_TEXTURE, uv).rgb;
+	vec2 n = NORMAL_MAP.rg - 0.5;
 	float green = smoothstep(0.0, 0.10, c.g - max(c.r * 0.96, c.b)) * leaves;
 	float light = dot(c.rgb, vec3(0.35, 0.55, 0.10));
 	vec3 fall = mix(mix(vec3(1.75, 1.18, 0.30), vec3(1.85, 0.72, 0.22), smoothstep(0.3, 0.6, own)), vec3(1.55, 0.38, 0.20), smoothstep(0.68, 0.92, own));

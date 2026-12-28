@@ -1,0 +1,382 @@
+class_name Nature extends Module
+## Soil, water and plants. The host works it out; a friend is sent the soil around them.
+## The land is divided into cells of 128 units (5 m). Each has water, plant food and grass, all from 0 to 1.
+## Animals eat the grass (animals.gd), rain and seasons come from sky.gd.
+
+const REACH := 2100.0          # plants live this far around every player
+const ROUND := 5.0             # seconds in which every cell gets its turn
+const WET := 0.35              # with this much water a plant grows at full speed
+const RICH := 0.30
+const DRY := 0.10              # below this plants wither
+const FIRST_SOWN := 1 << 40    # numbers of plants that were not there when the world was made
+const MOST_SOWN := 4000
+const SIDE := 16               # cells along each side of what a friend is sent
+const PLANTS := ["tree", "bush", "tuft", "reed", "bamboo", "mushroom", "coconut"]
+const NAMES := {"tree": "Tree", "bush": "Berry bush", "tuft": "Fibre plant", "reed": "Reed", "bamboo": "Bamboo", "mushroom": "Mushrooms", "coconut": "Coconuts"}
+const GRASS := {"plains": 1.0, "alpine": 0.95, "forest": 0.55, "redwood": 0.45, "swamp": 0.75, "bamboo": 0.45, "mangrove": 0.35, "hot_springs": 0.7, "tar": 0.45, "badlands": 0.25, "snow": 0.35, "volcano": 0.30, "beach": 0.08, "coral": 0.05}      # the most that grows there
+const DAMP := {"swamp": 0.75, "mangrove": 0.75, "bamboo": 0.42, "redwood": 0.38, "forest": 0.24, "alpine": 0.28, "hot_springs": 0.30, "badlands": 0.10, "salt": 0.04, "volcano": 0.14}
+
+var rng := RandomNumberGenerator.new()
+var time := 0.0
+var soil := {}                 # cell -> [water, food, grass, when it was last worked out]
+var fixed := {}                # cell -> what never changes there: [wetness, most grass, climate]
+var active := {}               # cells near a player
+var skies := {}                # chunk -> [rain, warmth], for this round
+var turn: Array = []
+var turn_wait := 0.0
+var due := 0.0
+var next_id := FIRST_SOWN
+var parched := {}              # plants short of water, and for how long
+var send_wait := 0.0
+var ground_near := []          # a friend's piece of soil: [first cell, bytes]
+var look_next := 0
+var card: PanelContainer       # what the thing under the mouse needs
+var bars := []
+var title: Label
+var state: Label
+var asked_at := 0.0
+var seen := {}                 # what the host said about the animal under the mouse
+
+func _init() -> void: rng.randomize()
+
+func begin() -> void:
+	if card == null: _make_card()
+
+func clear() -> void:
+	for d: Dictionary in [soil, fixed, active, skies, parched, seen]: d.clear()
+	turn.clear()
+	ground_near = []
+	time = 0.0
+	turn_wait = 0.0
+	next_id = FIRST_SOWN
+	if card: card.hide()
+
+static func light(dark: float, wet: float) -> float: return (1.0 - dark) * (1.0 - 0.45 * wet)
+static func enough(have: float, need: float) -> float: return clampf(have / need, 0.0, 1.0)
+static func is_plant(kind: String) -> bool: return kind in PLANTS or Medical.HERBS.has(kind)
+## How well things grow at a temperature, 0 to 1
+static func warmth(degrees: float) -> float: return clampf((degrees + 4.0) / 16.0, 0.06, 1.0) * clampf((46.0 - degrees) / 10.0, 0.25, 1.0)
+
+## Trees take light from what grows under them
+static func shade(island: Island, c: Vector2i) -> float:
+	var n := 0
+	for id: int in island.cells.get(c, []):
+		if island.things[id].kind == "tree" and island.things[id].left > 0: n += 1
+	return minf(0.7, n * 0.22)
+
+func middle(c: Vector2i) -> Vector2: return (Vector2(c) + Vector2(0.5, 0.5)) * Island.CELL
+
+## What grows in dry land needs less water
+func modest(c: Vector2i) -> float: return clampf(_facts(c)[0] / 0.22, 0.35, 1.0)
+
+func _facts(c: Vector2i) -> Array:
+	if not fixed.has(c):
+		var i: Island = main.island
+		var p := middle(c)
+		var cold := i.climate(p)
+		var what := i.biome(p)
+		var near := i.wet(p, i.ponds_of(i.chunk_of(p)))      # damp beside rivers and ponds
+		var damp := clampf(DAMP.get(what, 0.21) - 0.20 * maxf(0.0, -cold) + 0.55 * smoothstep(-1.0, 0.0, near), 0.03, 0.85)
+		var most: float = GRASS.get(what, 0.0) if i.ground(p) in [Island.GRASS, Island.FOREST, Island.SAND] else 0.0
+		if what not in ["snow", "alpine"]: most *= 1.0 - smoothstep(0.30, 0.65, cold)
+		fixed[c] = [damp, most, cold]
+	return fixed[c]
+
+## The state of a cell right now
+func cell(c: Vector2i) -> Array:
+	if not soil.has(c):
+		var f := _facts(c)
+		soil[c] = [clampf(f[0] + rng.randf_range(0.10, 0.35), 0.0, 1.0), rng.randf_range(0.55, 0.85), f[1] * rng.randf_range(0.6, 0.9), time]
+	var s: Array = soil[c]
+	if time - s[3] > ROUND * 0.6: _live(c, s, minf(time - s[3], 120.0))
+	return s
+
+func at(p: Vector2) -> Array: return cell(main.island.cell_of(p))
+
+## Does this plant grow by the rules here? Others, far from everybody, just come back after a while
+func tends(id: int) -> bool:
+	var t: Dictionary = main.island.things.get(id, {})
+	return not t.is_empty() and is_plant(t.kind) and active.has(main.island.cell_of(t.pos))
+
+func _sky(p: Vector2) -> Array:
+	var c: Vector2i = main.island.chunk_of(p)
+	if not skies.has(c):
+		var w: Dictionary = main.mod.sky.weather_at(p)
+		skies[c] = [w.rain + 0.3 * w.snow, warmth(main.mod.sky.temperature(p))]
+	return skies[c]
+
+func host_step(dt: float) -> void:
+	time += dt
+	turn_wait -= dt
+	if turn_wait <= 0.0: _round()
+	due += turn.size() * dt / ROUND * 1.3
+	while due >= 1.0 and not turn.is_empty():
+		due -= 1.0
+		cell(turn.pop_back())
+	send_wait -= dt
+	if send_wait <= 0.0:
+		send_wait = 2.0
+		for a: Actor in main.players():
+			if a != main.me: main.tell(a.id, "soil", around(a.position))
+
+func _round() -> void:
+	turn_wait = ROUND
+	turn.clear()
+	active.clear()
+	skies.clear()
+	due = 0.0
+	var r := int(REACH / Island.CELL)
+	for a: Actor in main.players():
+		if World3.in_cave(a.position): continue
+		var mid: Vector2i = main.island.cell_of(a.position)
+		for x in range(-r, r + 1):
+			for y in range(-r, r + 1):
+				var c := mid + Vector2i(x, y)
+				if x * x + y * y > r * r or active.has(c) or not main.island.is_known(main.island.chunk_of(middle(c))): continue
+				active[c] = true
+				turn.append(c)
+	if soil.size() > 9000: _forget()
+
+func _forget() -> void:
+	var people: Array = main.players().map(func(a: Actor) -> Vector2i: return main.island.cell_of(a.position))
+	for c: Vector2i in soil.keys():
+		if not people.any(func(p: Vector2i) -> bool: return p.distance_to(c) < 40.0):
+			soil.erase(c)
+			fixed.erase(c)
+
+## What `dt` seconds do to the soil, grass and plants of a cell
+func _live(c: Vector2i, s: Array, dt: float) -> void:
+	s[3] = time
+	var f := _facts(c)
+	var sky := _sky(middle(c))
+	var sun := light(main.dark(), sky[0])
+	# rain fills the soil, sun and heat dry it, and near open water it stays damp
+	s[0] += dt * (sky[0] * 0.0050 * (1.0 - s[0]) - s[0] * 0.0019 * (0.30 + sun) * (1.0 + 1.4 * maxf(0.0, -f[2])) + maxf(0.0, f[0] - s[0]) * 0.0030)
+	s[1] += dt * (1.0 - s[1]) * 0.00035
+	var low := sun * (1.0 - shade(main.island, c))
+	var faster: float = main.mod.rules.set_to.get("growth", 1.0)
+	var hardy := modest(c)
+	if f[1] > 0.0:
+		var grown: float = 0.0062 * low * sky[1] * enough(s[0], WET * hardy) * enough(s[1], RICH) * (s[2] + 0.02) * maxf(0.0, 1.0 - s[2] / f[1]) * dt * faster
+		s[2] = clampf(s[2] + grown - (0.0007 * dt if s[0] < DRY * hardy else 0.0), 0.0, 1.0)
+		s[0] -= grown * 0.10
+		s[1] -= grown * 0.12
+	for id: int in main.island.cells.get(c, []).duplicate(): _plant(id, s, sun * sky[1] * faster, low * sky[1] * faster, dt, hardy)
+	s[0] = clampf(s[0], 0.0, 1.0)
+	s[1] = clampf(s[1], 0.0, 1.0)
+
+func _each(kind: String) -> float: return Items.THINGS[kind].back / Items.THINGS[kind].left      # seconds for one more stick, berry or fibre in good conditions
+
+func _plant(id: int, s: Array, sun: float, low: float, dt: float, hardy := 1.0) -> void:
+	var t: Dictionary = main.island.things[id]
+	if not is_plant(t.kind): return
+	var most: int = Items.THINGS[t.kind].left
+	var e: Array = main.island.changed.get(id, [])
+	var well: float = (sun if t.kind in ["tree", "coconut"] else maxf(low, 0.35 * sun) if t.kind == "mushroom" else low) * enough(s[0], WET * hardy) * enough(s[1], RICH)
+	if s[0] < DRY * hardy and t.kind != "tree":      # the roots of trees reach deeper water
+		parched[id] = parched.get(id, 0.0) + dt
+		if parched[id] > 260.0:
+			parched[id] = 0.0
+			if t.left > 0: _leave(id, t.left - 1)
+			elif id >= FIRST_SOWN:
+				main.tell_all("unsow", id)
+				return
+	elif parched.has(id): parched.erase(id)
+	if t.left < most and not e.is_empty():
+		e[1] -= dt * well * 2.0
+		if e[1] <= 0.0:
+			_leave(id, t.left + 1)
+			s[0] -= 0.012
+			s[1] -= 0.015
+	elif rng.randf() < dt * well * 0.00011: _spread(t)
+
+func _leave(id: int, n: int) -> void:
+	main.tell_all("left", [id, n])
+	if main.island.changed.has(id): main.island.changed[id][1] = _each(main.island.things[id].kind)
+
+func gathered(_a: Actor, t: Dictionary) -> void:      # what was picked takes its time to come back
+	for id: int in main.island.near(t.pos, 1.0):
+		if is_plant(t.kind) and main.island.changed.has(id): main.island.changed[id][1] = _each(t.kind)
+
+## A full-grown plant drops a seed. It only comes up where there is room, water and food.
+func _spread(t: Dictionary) -> void:
+	var p: Vector2 = t.pos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(45.0, 380.0)
+	var i: Island = main.island
+	if t.kind == "coconut" or i.sown.size() >= MOST_SOWN or i.ground(p) not in [Island.GRASS, Island.FOREST] or i.biome(p) != i.biome(t.pos) or i.cliff(p) != 0 or p.distance_to(i.start) < 60.0: return
+	if i.wet(p, i.ponds_of(i.chunk_of(p))) > (-0.45 if t.kind != "reed" else -0.05) or i.near(p, 38.0).size() > 0 or i.near(p, 130.0).size() > 9: return
+	var c := i.cell_of(p)
+	if not soil.has(c) or soil[c][0] < 0.2 * modest(c) or soil[c][1] < 0.3: return
+	if t.kind != "tree" and shade(i, c) > 0.4: return
+	for f: Thing in main.fires.values():
+		if f.position.distance_to(p) < 80.0: return
+	if not main.mod.objects.near(p, 110.0).is_empty(): return      # not in somebody's house
+	main.tell_all("sow", [next_id, t.kind, p.round(), t.climate, t.get("biome", -1)])
+	next_id += 1
+
+## An animal bites grass here; returns how much it got
+func graze(p: Vector2, want: float) -> float:
+	var s := at(p)
+	var got := minf(want, maxf(0.0, s[2] - 0.04))
+	s[2] -= got
+	return got
+
+func feed(p: Vector2, n: float) -> void:      # droppings and remains
+	if World3.in_cave(p): return
+	var s := at(p)
+	s[1] = minf(1.0, s[1] + n)
+
+# ------------------------------------------------------------ friends and saving
+func around(p: Vector2) -> Array:
+	var from: Vector2i = main.island.cell_of(p) - Vector2i(SIDE, SIDE) / 2
+	var out := PackedByteArray()
+	for y in SIDE:
+		for x in SIDE:
+			var s: Array = soil.get(from + Vector2i(x, y), [0.5, 0.5, 0.5, 0.0])
+			for k in 3: out.append(int(s[k] * 255.0))
+	return [from, out]
+
+## Water, food and grass of the soil at a spot, on either computer
+func soil_at(p: Vector2) -> Array:
+	var c: Vector2i = main.island.cell_of(p)
+	if main.hosting: return soil.get(c, [0.5, 0.5, 0.5])
+	if ground_near.is_empty(): return [0.5, 0.5, 0.5]
+	var o: Vector2i = c - ground_near[0]
+	if o.x < 0 or o.y < 0 or o.x >= SIDE or o.y >= SIDE: return [0.5, 0.5, 0.5]
+	var i := (o.y * SIDE + o.x) * 3
+	return [ground_near[1][i] / 255.0, ground_near[1][i + 1] / 255.0, ground_near[1][i + 2] / 255.0]
+
+func told(what: String, d: Variant) -> bool:
+	match what:
+		"soil": ground_near = d
+		"sow":
+			main.island.sow(d[0], d[1], d[2], d[3], d[4])
+			if main.scenery.shown.has(main.island.chunk_of(d[2])): main.scenery.waiting.append(d[0])
+		"unsow":
+			main.island.unsow(d)
+			if main.spots.has(d):
+				main.spots[d].queue_free()
+				main.spots.erase(d)
+				main.faded.erase(d)
+		"needs": seen = d
+		_: return false
+	return true
+
+func asked(a: Actor, what: String, d: Variant) -> bool:
+	if what != "needs": return false
+	var b: Actor = main.actors.get(d) if d is int else null
+	if b and b.kind != "player" and not b.dead and b.position.distance_to(a.position) < 1500.0: main.tell(a.id, "needs", needs_of(b))
+	return true
+
+func needs_of(b: Actor) -> Dictionary:
+	var m := b.mind
+	if m.is_empty(): return {}
+	return {"id": b.id, "food": clampf((m.full + 120.0) / 3.0, 0.0, 100.0), "water": clampf(m.wet, 0.0, 100.0), "rest": m.rest, "wind": m.wind, "do": m.do, "young": m.age < Species.GROWN}
+
+func world_for(_a: Actor) -> Variant: return main.island.sown
+func world_got(d: Variant) -> void:
+	for id: int in d: main.island.sow(id, d[id][0], d[id][1], d[id][2], d[id][3])
+
+func save_world() -> Variant:
+	var cells := []
+	var n := PackedFloat32Array()
+	for c: Vector2i in soil:
+		cells.append(c)
+		n.append_array([soil[c][0], soil[c][1], soil[c][2]])
+	return {"cells": cells, "soil": n, "next": next_id, "sown": main.island.sown.duplicate(true)}
+
+func load_world(d: Variant) -> void:
+	for i in d.cells.size(): soil[d.cells[i]] = [d.soil[i * 3], d.soil[i * 3 + 1], d.soil[i * 3 + 2], time]
+	next_id = d.next
+	world_got(d.sown)
+
+# ------------------------------------------------------------ on screen
+func step(dt: float) -> void:
+	var ids: Array = main.spots.keys()
+	for i in mini(6, ids.size()):      # plants short of water turn brown
+		look_next = (look_next + 1) % ids.size()
+		var t: Thing = main.spots[ids[look_next]]
+		if not is_plant(t.kind): continue
+		var hardy := modest(main.island.cell_of(t.position))
+		var d := snappedf(1.0 - smoothstep(0.04 * hardy, 0.17 * hardy, soil_at(t.position)[0]), 0.1)
+		if d != t.dry:
+			t.dry = d
+			t.tint()
+	if card: _show_card(dt)
+
+func _make_card() -> void:
+	title = UI.text("", "heading")
+	state = UI.text("", "small", UI.QUIET)
+	var kids := [title, state]
+	for i in 4:
+		var l := UI.text("", "small")
+		l.custom_minimum_size.x = 58.0
+		var b := UI.bar(0.0, 100.0)
+		b.custom_minimum_size = Vector2(96, 8)
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bars.append([UI.row([l, b]), l, b])
+		kids.append(bars[i][0])
+	card = UI.card(UI.column(kids, 3))
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main.hud.game.add_child(card)
+	card.hide()
+
+const TONES := {"Food": Color(0.85, 0.62, 0.27), "Water": Color(0.32, 0.60, 0.80), "Rest": Color(0.62, 0.55, 0.80), "Breath": Color(0.55, 0.72, 0.36), "Sun": Color(0.95, 0.82, 0.36), "Soil": Color(0.62, 0.45, 0.30)}
+func fill_card(name_of: String, about: String, values: Array) -> void:
+	title.text = name_of
+	state.text = about
+	for i in 4:
+		bars[i][0].visible = i < values.size()
+		if i >= values.size(): continue
+		bars[i][1].text = values[i][0]
+		bars[i][2].add_theme_stylebox_override("fill", UI.fill(TONES[values[i][0]]))
+		bars[i][2].value = values[i][1]
+	card.reset_size()
+	card.show()
+
+## The living animal under the mouse
+func creature(p: Vector2) -> Actor:
+	var best: Actor = null
+	var near := INF
+	for a: Actor in main.actors.values():
+		if a.kind == "player" or a.dead or a.traits.get("hid", false): continue
+		var d := p.distance_to(a.position + Vector2(0, -14 - 46 * a.traits.get("alt", 0)))
+		if d < near and d < 26.0 + Species.of(a.kind).wide * a.traits.get("size", 1.0):
+			near = d
+			best = a
+	return best
+
+func _show_card(dt: float) -> void:
+	card.hide()
+	if main.me == null or main.me.dead or main.hud.open != "" or main.hud.typing() or not main.hud.game.visible: return
+	var p: Vector2 = main.get_global_mouse_position()
+	var a := creature(p)
+	if a:
+		asked_at -= dt
+		if main.hosting: seen = needs_of(a)
+		elif asked_at <= 0.0:
+			asked_at = 0.5
+			main.ask("needs", a.id)
+		if seen.get("id", 0) != a.id: return
+		var n := seen
+		var about := "Asleep" if n.do == "sleep" else "Eating" if n.do in ["graze", "eat"] else "Drinking" if n.do == "drink" else "Out of breath" if n.wind < 15.0 else "Starving" if n.food < 4.0 else "Thirsty" if n.water < 30.0 else "Hungry" if n.food < 40.0 else "Tired" if n.rest < 20.0 else "Content"
+		var called: String = a.traits.get("name", "")
+		fill_card(called if called != "" else ("Young " + Species.of(a.kind).name.to_lower()) if n.young else Species.of(a.kind).name, about, [["Food", n.food], ["Water", n.water], ["Rest", n.rest], ["Breath", n.wind]])
+	else:
+		var best := {}
+		var near := 34.0
+		for id: int in main.island.near(p, 60.0):
+			var t: Dictionary = main.island.things[id]
+			var d := p.distance_to(t.pos + Vector2(0, -12))
+			if is_plant(t.kind) and d < near and t.pos.distance_to(main.me.position) < 420.0:
+				near = d
+				best = t
+		if best.is_empty(): return
+		var s := soil_at(best.pos)
+		var hardy := modest(main.island.cell_of(best.pos))
+		var sun := light(main.dark(), main.mod.sky.rain) * (1.0 if best.kind == "tree" else 1.0 - shade(main.island, main.island.cell_of(best.pos)))
+		var warm := warmth(main.mod.sky.temperature(best.pos))
+		var about := "Withering" if s[0] < DRY * hardy and best.kind != "tree" else "Full-grown" if best.left >= Items.THINGS[best.kind].left else "Resting" if sun < 0.1 else "Too cold" if warm < 0.4 else "Too dry" if s[0] < WET * hardy * 0.7 else "Poor soil" if s[1] < RICH * 0.7 else "Growing"
+		fill_card(NAMES.get(best.kind, Items.NAMES.get(best.kind, "Plant")), about, [["Sun", sun * 100.0], ["Water", s[0] * 100.0], ["Soil", s[1] * 100.0]])
+	var m: Vector2 = main.hud.game.get_local_mouse_position() + Vector2(22, 18)
+	if m.x + card.size.x > main.hud.game.size.x - 8.0: m.x -= card.size.x + 44.0
+	card.position = Vector2(m.x, minf(m.y, main.hud.game.size.y - card.size.y - 8.0))

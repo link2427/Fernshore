@@ -19,6 +19,7 @@ var things := {}              # everything that can be gathered in the pieces kn
 var cells := {}
 var in_chunk := {}            # ids of the things in every known chunk
 var changed := {}             # things that are not whole: id -> [left, seconds until it grows back, kind]
+var sown := {}                # plants that came up since the world was made: id -> [kind, place, climate, biome]
 var edge := 2400.0            # nobody gets further from the middle than this
 var start := Vector2.ZERO
 
@@ -115,7 +116,29 @@ func set_left(id: int, n: int, wait := 0.0) -> void:
 		things[id].left = n
 		e[2] = things[id].kind
 	changed[id] = e
-	if e[2] != "" and n >= Items.THINGS[e[2]].left: changed.erase(id)
+	if e[2] != "" and n >= Items.THINGS[e[2]].left and not sown.has(id): changed.erase(id)
+
+func is_known(_c: Vector2i) -> bool: return true
+
+## A new plant comes up. It starts small, with one of what it gives.
+func sow(id: int, kind: String, at: Vector2, cold: float, land_kind := -1) -> void:
+	sown[id] = [kind, at, cold, land_kind]
+	if not changed.has(id): changed[id] = [1, Items.THINGS[kind].back / Items.THINGS[kind].left, kind]
+	if not is_known(chunk_of(at)) or things.has(id): return
+	var t := {"kind": kind, "pos": at, "left": Items.THINGS[kind].left, "climate": cold, "sown": true}
+	if land_kind >= 0:
+		t["biome"] = land_kind
+		t["look"] = absi(hash(id)) % 1000000
+		if kind == "tree" and land_kind == World3.REDWOOD and World3.tree_of(land_kind, t.look, cold) == "redwood": t["solid"] = 26.0
+	remember(id, t)
+
+func unsow(id: int) -> void:
+	if things.has(id):
+		cells[cell_of(things[id].pos)].erase(id)
+		in_chunk[chunk_of(things[id].pos)].erase(id)
+		things.erase(id)
+	sown.erase(id)
+	changed.erase(id)
 
 ## Forgets pieces that are far from everybody. What was gathered there stays in `changed`.
 func forget(_people: Array) -> void: pass

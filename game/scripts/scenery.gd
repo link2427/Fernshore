@@ -21,9 +21,9 @@ func _init(m: Node2D) -> void:
 	look.shader = load("res://art/ground.gdshader")
 	fine.shader = load("res://art/ground3.gdshader")
 	for m2: ShaderMaterial in [look, fine]:
-		for k: String in ["grass", "litter", "sand"]: m2.set_shader_parameter(k, load("res://art/ground_%s.png" % k))
+		for k: String in ["grass", "litter", "sand", "rock"]: m2.set_shader_parameter(k, load("res://art/ground_%s.webp" % k))
 		m2.set_shader_parameter("noise", load("res://art/noise.png"))
-	for k: String in ["rock", "cells"]: fine.set_shader_parameter(k, load("res://art/ground_%s.png" % k))
+	fine.set_shader_parameter("cells", load("res://art/ground_cells.png"))
 	var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 1))
 	blank = ImageTexture.create_from_image(img)
@@ -182,6 +182,7 @@ func _place(id: int) -> void:
 	var t: Dictionary = main.island.things.get(id, {})
 	if t.is_empty() or main.spots.has(id): return
 	var n := Thing.new()
+	n.sown = t.has("sown")
 	n.setup(t.kind, t.pos, t.left, id, t.climate, t.get("biome", -1), t.get("look", -1))
 	main.entities.add_child(n)
 	main.spots[id] = n

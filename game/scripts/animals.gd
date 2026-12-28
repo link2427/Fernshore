@@ -6,11 +6,14 @@ const AROUND := 2200.0
 const GONE := 3300.0
 const FIRE_FEAR := 140.0
 const REGION := 4800.0         # populations are remembered for squares of this size
+const SQUARE := 800.0
+const EATS := {"plants": 0.25, "meat": 0.15}      # how much `full` goes down a second; it runs from -120, starving, to 180
+const GRASS_FOOD := 126.0      # what a cell full of grass is worth to an animal of 2
 const THINKERS := 14           # how many may think in one frame
 const MIND := {"do": "idle", "way": Vector2.ZERO, "to": Vector2.INF, "for": 0.0, "wait": 0.0, "acc": 0.0, "pace": 0.0, "panic": 0.0, "bite": 0.0, "prey": 0, "full": 90.0, "wet": 100.0, "sleepy": 0.0,
 	"chase": 0.0, "tired": 0.0, "age": 5.0, "male": false, "herd": 0, "home": Vector2.INF, "near": 0.0, "mad": 0.0, "bluffed": false, "limp": 0.0, "eyes": 3, "blood": 0.0, "stuck": 0.0, "poison": 0.0,
-	"strike": {}, "heard": Vector2.INF, "heard_for": 0.0, "slot": 0.0, "scars": 0, "name": "", "known": {}, "bold": 0.0, "tame": {}, "mother": 0, "loot": {}, "arrows": {}, "look": 0.0, "fled": 0.0, "by": "", "carry": "", "trust": {}, "mated": 0.0, "peak": 0.0}
-const KEPT := ["wet", "age", "male", "herd", "home", "limp", "eyes", "blood", "scars", "name", "known", "bold", "tame", "loot", "arrows", "carry", "trust", "mated"]      # what a save remembers of a mind
+	"strike": {}, "heard": Vector2.INF, "heard_for": 0.0, "slot": 0.0, "scars": 0, "name": "", "known": {}, "bold": 0.0, "tame": {}, "mother": 0, "loot": {}, "arrows": {}, "look": 0.0, "fled": 0.0, "by": "", "carry": "", "trust": {}, "rest": 80.0, "wind": 100.0, "winded": false, "mated": 0.0, "peak": 0.0}
+const KEPT := ["wet", "rest", "wind", "age", "male", "herd", "home", "limp", "eyes", "blood", "scars", "name", "known", "bold", "tame", "loot", "arrows", "carry", "trust", "mated"]      # what a save remembers of a mind
 
 var main: Node2D
 var rng := RandomNumberGenerator.new()
@@ -25,6 +28,10 @@ var population := {}           # region -> {kind: 0 empty to 1 as it was}
 var to_settle := []
 var stored := {}               # region -> animals waiting for somebody to come back: [day, pack]
 var next_herd := 1
+var visited := {}              # squares that had their first animals; afterwards their numbers follow from births and deaths
+var coming := {}               # kind -> seconds until a few may wander in where hardly any are left
+var births := 0
+var deaths := {}
 var thinking := 0
 var fires := []                # burning ones: [where, how far they are feared]
 
@@ -56,6 +63,18 @@ func settle(at: Vector2, first := false) -> void:
 	for r: Vector2i in stored.keys():
 		if stored[r].is_empty(): stored.erase(r)
 		elif ((Vector2(r) + Vector2(0.5, 0.5)) * REGION).distance_to(at) < REGION * 1.3: _wake(r, at)
+	var fresh := []      # squares nobody has been near yet
+	var from := Vector2i(((at - Vector2(AROUND, AROUND)) / SQUARE).floor())
+	var to := Vector2i(((at + Vector2(AROUND, AROUND)) / SQUARE).floor())
+	var whole := 0
+	for x in range(from.x, to.x + 1):
+		for y in range(from.y, to.y + 1):
+			if ((Vector2(x, y) + Vector2(0.5, 0.5)) * SQUARE).distance_to(at) > AROUND: continue
+			whole += 1
+			if visited.has(Vector2i(x, y)): continue
+			visited[Vector2i(x, y)] = true
+			fresh.append(Vector2i(x, y))
+	var share := float(fresh.size()) / maxi(1, whole)
 	var places := {}
 	for o: Vector2 in [Vector2.ZERO, Vector2(900, 0), Vector2(-900, 0), Vector2(0, 900), Vector2(0, -900)]:
 		var b := Species.biome(main.island, at + o)
@@ -64,9 +83,9 @@ func settle(at: Vector2, first := false) -> void:
 	var cold: float = main.island.climate(at)
 	for k: String in Species.ORDER:
 		if first: _settle(k, at, places, winter, cold, true)
-		else: to_settle.append([k, at, places, winter, cold])      # one a frame, so nobody feels it
+		else: to_settle.append([k, at, places, winter, cold, fresh, share])      # one a frame, so nobody feels it
 
-func _settle(k: String, at: Vector2, places: Dictionary, winter: bool, cold: float, first := false) -> void:
+func _settle(k: String, at: Vector2, places: Dictionary, winter: bool, cold: float, first := false, fresh := [], share := 0.0) -> void:
 	var s: Dictionary = Species.ALL[k]
 	if s.around == 0: return
 	var fit := 0.0
@@ -78,7 +97,20 @@ func _settle(k: String, at: Vector2, places: Dictionary, winter: bool, cold: flo
 	var gentle: bool = s.temper in ["flee"] or k == "longshade"
 	if not gentle and main.days <= 1 and at.distance_to(main.island.start) < 2600.0 and k != "duskrunner": fit *= 0.4
 	var want := roundi(s.around * fit * lerpf(0.0, 1.0, people_of(k, at)))
-	var missing := want - count(k, at)
+	var there := count(k, at)
+	if not first:
+		if share > 0.0:      # land they have not been seen in: as many as belong there
+			var some: float = s.around * fit * share * people_of(k, at) / ((s.group[0] + s.group[1]) * 0.5)
+			while rng.randf() < some and there < want + s.group[1]:
+				some -= 1.0
+				herd(k, at, 1000.0, rng.randi_range(s.group[0], s.group[1]), fresh)
+		if there < want * 0.35 and people_of(k, at) > 0.05:      # hardly any left: newcomers find their way here
+			coming[k] = coming.get(k, main.DAY * 0.3) - 3.0
+			if coming[k] <= 0.0:
+				coming[k] = main.DAY * (0.3 if s.eats == "plants" else 0.8)
+				herd(k, at, 1100.0, s.group[0])
+		return
+	var missing := want - there
 	if missing <= 0 or (missing < s.group[0] and want > s.group[0] and missing * 2 < want): return
 	var n: int = clampi(missing, 1, maxi(s.group[1], 1))
 	if first and k == "fernback":      # everywhere around on the first day
@@ -95,10 +127,11 @@ func count(kind: String, at: Vector2) -> int:
 	return n
 
 ## A place where this kind could live, or INF
-func spot(kind: String, at: Vector2, least: float, most: float) -> Vector2:
+func spot(kind: String, at: Vector2, least: float, most: float, squares := []) -> Vector2:
 	var s := Species.of(kind)
 	for i in 60:
 		var p := at + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf_range(least * least / (most * most), 1.0)) * most
+		if not squares.is_empty(): p = (Vector2(squares[rng.randi() % squares.size()]) + Vector2(rng.randf(), rng.randf())) * SQUARE
 		if main.players().any(func(a: Actor) -> bool: return a.position.distance_to(p) < least): continue
 		var g: int = main.island.ground(p)
 		if s.temper == "ambush":
@@ -109,8 +142,8 @@ func spot(kind: String, at: Vector2, least: float, most: float) -> Vector2:
 		return p
 	return Vector2.INF
 
-func herd(kind: String, at: Vector2, away: float, n: int) -> bool:
-	var p := spot(kind, at, away, AROUND * 0.95)
+func herd(kind: String, at: Vector2, away: float, n: int, squares := []) -> bool:
+	var p := spot(kind, at, away, AROUND * 0.95, squares)
 	if p == Vector2.INF: return false
 	var h := next_herd
 	next_herd += 1
@@ -209,9 +242,12 @@ func _wake(r: Vector2i, at: Vector2) -> void:
 		var more: Dictionary = e[1][7]
 		var kept: bool = more.has("tame") or more.has("name")
 		if e[1][1].distance_to(at) > GONE - 200.0: left.append(e)
-		elif kept or now - e[0] < 2.0:
-			if more.has("age"): more.age += now - e[0]
-			e[1][6] = maxf(-60.0, e[1][6] - (now - e[0]) * main.DAY * 0.3)
+		else:      # they looked after themselves meanwhile; the old ones have children there
+			more["age"] = more.get("age", 5.0) + now - e[0]
+			if more.age > Species.OLD and not kept: more.age = rng.randf_range(Species.GROWN, 9.0)
+			if now - e[0] > 0.1: e[1][6] = rng.randf_range(20.0, 120.0)
+			more["wet"] = rng.randf_range(50.0, 95.0)
+			more["rest"] = rng.randf_range(50.0, 95.0)
 			put_back(e[1])
 	stored[r] = left
 
@@ -453,7 +489,7 @@ func step(dt: float) -> void:
 		_traps()
 	if not to_settle.is_empty():
 		var j: Array = to_settle.pop_front()
-		_settle(j[0], j[1], j[2], j[3], j[4])
+		_settle(j[0], j[1], j[2], j[3], j[4], false, j[5], j[6])
 	if refill <= 0.0:      # animals stay behind as you travel, and new ones live further on
 		refill = 3.0
 		var people: Array = main.players()
@@ -467,7 +503,9 @@ func step(dt: float) -> void:
 		if a.mind.loot.is_empty() and not a.dead: ready(a)
 		if a.dead:
 			a.back -= dt
-			if a.back <= 0.0: gone(a)
+			if a.back <= 0.0:      # what is left goes back into the soil
+				main.mod.nature.feed(a.position, 0.05 * a.meat)
+				gone(a)
 			continue
 		var m := a.mind
 		m.acc += dt
@@ -492,8 +530,18 @@ func _live(a: Actor, t: float) -> void:
 	var s := Species.of(a.kind)
 	m.near = INF
 	for p: Actor in main.players(): m.near = minf(m.near, p.position.distance_to(a.position))
-	m.full -= t * (1.0 + (hunger_of(a.position) if s.has("hunts") else 0.0))
-	m.wet -= t * 0.35
+	var hard := (0.45 if m.do == "sleep" else 1.8 if a.running and a.moving else 1.0) * t
+	m.full = maxf(-125.0, m.full - hard * EATS.get(s.eats, 0.15) * (1.0 + (hunger_of(a.position) if s.has("hunts") else 0.0)))
+	m.wet = maxf(0.0, m.wet - hard * 0.11) if s.temper != "ambush" else 100.0
+	if not m.tame.is_empty(): m.wet = 100.0 if main.island.can_drink(a.position) else maxf(m.wet, 25.0)      # its people see to it
+	m.rest = minf(100.0, m.rest + 0.36 * t) if m.do == "sleep" else maxf(0.0, m.rest - 0.13 * t)
+	if a.running and a.moving: m.wind = maxf(0.0, m.wind - t * 6.5)
+	else: m.wind = minf(100.0, m.wind + t * (4.5 if a.moving else 7.0))
+	if m.wind <= 0.0: m.winded = true
+	elif m.wind > 45.0: m.winded = false
+	if m.tame.is_empty() and (m.full <= -120.0 or m.wet <= 0.0):      # starving, or dying of thirst
+		a.hp -= t * 0.0036 * s.hp
+		m["why"] = "hunger" if m.full <= -120.0 else "thirst"
 	m.panic = maxf(0.0, m.panic - t)
 	m.mad = maxf(0.0, m.mad - t * 0.8)
 	m.heard_for -= t
@@ -510,12 +558,16 @@ func _live(a: Actor, t: float) -> void:
 	if m.blood > 0.02:
 		a.hp -= m.blood * s.hp * 0.007 * t
 		m.blood = maxf(0.0, m.blood - t * 0.006 * (1.0 if a.moving else 2.2))
-	elif a.hp < s.hp and m.full > 0.0: a.hp = minf(s.hp, a.hp + t * s.hp * 0.0022)
+	elif a.hp < s.hp and m.full > -60.0 and m.wet > 20.0: a.hp = minf(s.hp, a.hp + t * s.hp * 0.0022)
 	show(a, "blood", snappedf(m.blood, 0.2), 0.0)
 	if a.hp <= 0.0:
+		deaths[a.kind + " " + m.get("why", "wounds")] = deaths.get(a.kind + " " + m.get("why", "wounds"), 0) + 1
 		_die(a, players_named(m.by))
 		return
-	if m.age > Species.OLD and m.tame.is_empty() and rng.randf() < t * 0.002: _die(a, null)
+	if m.age > Species.OLD and m.tame.is_empty() and rng.randf() < t * 0.002:
+		deaths[a.kind + " age"] = deaths.get(a.kind + " age", 0) + 1
+		_die(a, null)
+		return
 	if m.fled > 0.0:      # it got away from somebody: it will be remembered
 		m.fled -= t
 		var by := players_named(m.by)
@@ -560,6 +612,8 @@ func _think(a: Actor, t: float) -> void:
 	if m.panic > 0.0:
 		m.do = "flee"
 		return
+	if m.wet < 22.0 and s.temper in ["hunt", "scavenge", "thief"] and m.prey == 0:
+		if m.do == "drink" and m["for"] > 0.0 or _drink(a): return
 	match s.temper:
 		"hunt": if _hunt(a, t): return
 		"ambush":
@@ -1029,11 +1083,11 @@ func _needs(a: Actor, t: float) -> void:
 	var up: bool = s.awake == "any" or (s.awake == "day" and night < 0.5) or (s.awake == "night" and night > 0.2) or (s.awake == "dusk" and night > 0.05 or main.clock < 0.42)
 	if m.do == "sleep":
 		m.sleepy -= t
-		if up and m.sleepy <= 0.0: wake(a)
+		if up and m.sleepy <= 0.0 and m.rest > 60.0: wake(a)
 		return
 	if m["for"] > 0.0: return
 	var watch: bool = s.temper == "flee" and m.herd != 0 and _sentry(a)
-	if not up and not watch and m.full > -60.0 and rng.randf() < 0.5:
+	if (not up and not watch and m.full > -60.0 and rng.randf() < 0.5 or m.rest < 12.0) and m.wet > 12.0:
 		m.do = "sleep"
 		m.sleepy = rng.randf_range(20.0, 60.0)
 		pose(a, 1)
@@ -1069,12 +1123,8 @@ func _needs(a: Actor, t: float) -> void:
 		a.face(Vector2.from_angle(rng.randf() * TAU))
 		return
 	var roll := rng.randf()
-	if s.eats == "plants" and roll < 0.45:
-		m.do = "graze"
-		m["for"] = rng.randf_range(3.0, 8.0)
-		m.full = minf(180.0, m.full + 40.0)
-		pose(a, 3)
-		return
+	if s.eats == "plants" and (m.full < 60.0 or m.full < 165.0 and roll < 0.6) and _graze(a, from, loose): return
+	if s.eats == "eggs" and roll < 0.4: m.full = minf(120.0, m.full + 12.0)      # beetles and worms
 	if roll < 0.65 and not s.has("flies"):
 		m.do = "idle"
 		m["for"] = rng.randf_range(1.5, 4.0)
@@ -1083,6 +1133,51 @@ func _needs(a: Actor, t: float) -> void:
 	m["for"] = rng.randf_range(1.5, 5.0)
 	m.way = Vector2.from_angle(rng.randf() * TAU)
 	m.pace = s.walk
+
+## Eats the grass where it stands, or walks to where there is more. Big ones and leaf eaters also take leaves from trees
+func _graze(a: Actor, from: Vector2, loose: float) -> bool:
+	var m := a.mind
+	var s := Species.of(a.kind)
+	var here: float = main.mod.nature.at(a.position)[2]
+	if here > 0.30 or here > 0.10 and m.do == "graze" or _leaves(a) > 0:
+		m.do = "graze"
+		m["for"] = rng.randf_range(4.0, 8.0)
+		bite(a, m["for"])
+		pose(a, 3)
+		return true
+	var best := maxf(0.10, here - 0.05)
+	var to := Vector2.INF
+	var far := loose if m.full > -30.0 else 1100.0      # a hungry one leaves its herd for it
+	for i in 14:
+		var q := (from if m.full > -30.0 else a.position) + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * far
+		if not main.island.walkable(q): continue
+		var good: float = main.mod.nature.at(q)[2] - a.position.distance_to(q) * 0.0004
+		if good > best:
+			best = good
+			to = q
+	if to == Vector2.INF: return false
+	m.do = "go"
+	m.to = to
+	m.pace = s.walk
+	m["for"] = clampf(a.position.distance_to(to) / s.walk, 1.5, 9.0)
+	if m.full <= -30.0: m.home = to
+	return true
+
+func _leaves(a: Actor) -> int:      # a tree or bush it can reach, 0 for none
+	var s := Species.of(a.kind)
+	if not s.get("leaves", false) and s.mass < 5.0: return 0
+	for id: int in main.island.near(a.position, 60.0 + s.wide):
+		if main.island.things[id].kind in ["tree", "bush", "bamboo"] and main.island.things[id].left > 0: return id
+	return 0
+
+## So many seconds of eating plants. `full` goes up by what it got
+func bite(a: Actor, secs: float) -> void:
+	var m := a.mind
+	var big: float = sqrt(Species.of(a.kind).mass / 2.0) * a.traits.get("size", 1.0)
+	var got: float = main.mod.nature.graze(a.position, 0.024 * secs * big)
+	if got < 0.012 * secs * big and _leaves(a) != 0: got = maxf(got, 0.016 * secs * big)
+	m.full = minf(180.0, m.full + got * GRASS_FOOD / big)
+	if rng.randf() < 0.4: main.mod.nature.feed(a.position, 0.010 * big)
 
 func _leader(a: Actor) -> Actor:
 	if a.mind.herd == 0: return null
@@ -1102,6 +1197,8 @@ func _drink(a: Actor) -> bool:
 	var m := a.mind
 	if main.island.can_drink(a.position):
 		m.wet = 100.0
+		m.erase("well")
+		m.erase("well_far")
 		m.do = "drink"
 		m["for"] = 5.0
 		pose(a, 3)
@@ -1113,6 +1210,13 @@ func _drink(a: Actor) -> bool:
 		for i in 16:
 			var p := a.position + Vector2.from_angle(TAU * i / 16.0) * 650.0
 			if main.island.can_drink(p) and (best == Vector2.INF or a.position.distance_to(best) > 650.0): best = p
+		var was: Vector2 = m.get("well", Vector2.INF)
+		if was != Vector2.INF and a.position.distance_to(was) > m.get("well_far", INF) - 60.0:      # it did not come closer, something is in the way: another one
+			best = Vector2.INF
+			for i in 40:
+				var p := a.position + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(100.0, 1500.0)
+				if main.island.can_drink(p) and main.island.walkable(p) and (best == Vector2.INF or a.position.distance_to(p) < a.position.distance_to(best) or rng.randf() < 0.3): best = p
+		m["well_far"] = a.position.distance_to(best) if best != Vector2.INF else INF
 		m["well"] = best
 		m["well_for"] = 30.0
 		if best == Vector2.INF: m.wet = 60.0      # none near: dew will have to do
@@ -1291,6 +1395,7 @@ func go(a: Actor, way: Vector2, speed: float, t: float, straight := false) -> bo
 	way = way.normalized() if way.length() > 0.01 else Vector2.RIGHT
 	speed *= (1.0 - 0.6 * m.limp) * (0.5 if m.poison > 0.0 else 1.0) * lerpf(0.75, 1.0, clampf(m.age / Species.GROWN, 0.0, 1.0))
 	a.running = speed > s.walk * 2.0
+	if a.running and m.winded: speed = maxf(s.walk * 1.6, speed * 0.62)      # out of breath
 	var far := speed * minf(t, 0.05 if m.near < 900.0 else 0.26)
 	if s.has("flies") and a.traits.get("alt", 0) > 0:
 		a.position += way * far
@@ -1362,10 +1467,12 @@ func danger_near(p: Vector2) -> float: return main.mod.hunt.danger_near(p)
 func bare(a: Actor) -> bool:
 	return not a.mind.loot.keys().any(func(k: String) -> bool: return k in Hunt.BY_HAND)
 
-func save() -> Dictionary: return {"population": population, "stored": stored, "herd": next_herd}
+func save() -> Dictionary: return {"population": population, "stored": stored, "herd": next_herd, "visited": visited.keys(), "coming": coming}
 func load_from(d: Dictionary) -> void:
 	population = d.get("population", {})
 	stored = d.get("stored", {})
+	coming = d.get("coming", {})
+	for q: Vector2i in d.get("visited", []): visited[q] = true
 	next_herd = maxi(next_herd, d.get("herd", 1))
 
 ## Once a day or so numbers recover, if there is anything left to recover from
