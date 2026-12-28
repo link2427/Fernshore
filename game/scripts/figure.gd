@@ -6,6 +6,7 @@ class_name Figure extends Node
 const ELEV := 0.87             # how steeply the camera looks down, as in the pictures of plants and rocks
 const SHIFT := 0.12            # the shadow falls to the right: part of the width
 const PUFF := {"person_heavy": 0.050, "person_strong": 0.020}
+const AnimalMotion := preload("res://scripts/animal_motion.gd")
 
 static var meshes := {}
 static var rests := {}
@@ -33,6 +34,10 @@ var cell := 3.3
 var unit := 1.0                # metres in the game for a metre of the sculpture
 var foot := 0.7
 var at := Transform3D()
+var motion: AnimalMotion
+var muzzle := Vector3.ZERO      # mouth in sculpture units before turning the whole body
+var head_bone := 2
+var snout := Vector4.ZERO
 
 func setup(k: String, look: ShaderMaterial, art_sprite: Sprite2D, shadow_sprite: Sprite2D, playing := false) -> void:
 	kind = k
@@ -41,10 +46,16 @@ func setup(k: String, look: ShaderMaterial, art_sprite: Sprite2D, shadow_sprite:
 	shadow = shadow_sprite
 	foot = 0.72
 	if k != "player":
+		motion = AnimalMotion.new()
 		var info := Species.of(k)
 		rig = info.rig
 		var model := DinoMesh.model(k)
 		bounds = model.bounds
+		# Species on one rig can have very different bill and snout lengths.
+		head_bone = 2 if Gait.FOUR.has(rig) and not Gait.FOUR[rig].has("neck") else 3
+		var face: Vector3 = rest(rig)[head_bone][0]
+		var tip := minf(face.z + 0.48, bounds.end.z) if rig == "mirehorn" else bounds.end.z
+		snout = Vector4(0, face.y - 0.035, tip, 1.0)
 		proportions = model.proportions
 		body.mesh = model.shape
 		body_shadow.mesh = model.shadow
@@ -71,6 +82,7 @@ func setup(k: String, look: ShaderMaterial, art_sprite: Sprite2D, shadow_sprite:
 		paint.shader = preload("res://art/dinosaur.gdshader")
 		DinoMesh.colour(paint, k)
 	dark.shader = load("res://art/figure_shadow.gdshader")
+	dark.set_shader_parameter("cell", cell)
 	body.material_override = paint
 	body_shadow.material_override = dark
 	turn3.add_child(body)
@@ -78,6 +90,7 @@ func setup(k: String, look: ShaderMaterial, art_sprite: Sprite2D, shadow_sprite:
 	view.add_child(turn3)
 	view.add_child(aside)
 	soft.shader = load("res://art/shadow.gdshader")
+	for mat: ShaderMaterial in [look, paint, dark, soft]: mat.set_shader_parameter("in_world", in_world)
 	for s: Sprite2D in [shadow, art]:
 		s.texture = view.get_texture()
 		s.region_enabled = true
@@ -124,11 +137,14 @@ func wear(place: String, name: String, tint := Color.WHITE) -> void:
 	if not on.has(place):
 		var p := ShaderMaterial.new()
 		p.shader = load("res://art/figure3d.gdshader")
+		p.set_shader_parameter("in_world", in_world)
 		p.set_shader_parameter("mode", 2)
 		var d := dark
 		if place == "held":
 			d = ShaderMaterial.new()
 			d.shader = dark.shader
+			d.set_shader_parameter("in_world", in_world)
+			d.set_shader_parameter("cell", cell)
 			for m: ShaderMaterial in [p, d]: m.set_shader_parameter("bones", still)
 		on[place] = [MeshInstance3D.new(), MeshInstance3D.new(), p, Color(0, 0, 0, 0)]
 		on[place][0].material_override = p
@@ -155,6 +171,12 @@ func pose(p: Dictionary, heading: float, lean: float, fall: float) -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	if rig == "longshade": Quadrupeds.adjust(kind, p)
 	var m := Pose.moves(rest(rig), Pose.bones(rig, p))
+	if kind == "player":
+		muzzle = p.j[2] + Basis(p.head as Quaternion) * Vector3(0, -0.04, 0.12)
+	else:
+		# Follow the same head transform as the visible mesh, including grazing.
+		var row := head_bone * 3
+		muzzle = Vector3(m[row].dot(snout), m[row + 1].dot(snout), m[row + 2].dot(snout))
 	paint.set_shader_parameter("bones", m)
 	dark.set_shader_parameter("bones", m)
 	for k: String in on: if k != "held" and on[k][0].visible: on[k][2].set_shader_parameter("bones", m)

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
+#include "res://art/figure_light.gdshaderinc"
 
 // Pose.moves supplies three affine rows per bone. Mesh coordinates stay in bind space for
 // textile grain, facial features and pigment, so they sit still when the player bends.
@@ -164,14 +165,19 @@ void fragment() {
 	c *= (1.0 - 0.25 * wet) * UV.y;
 	gloss += 0.40 * wet;
 	vec3 view = portrait ? vec3(0, 0.1, 0.995) : vec3(0, 0.7643, 0.6448);
-	vec3 key = normalize(portrait ? vec3(-0.53, 0.67, 0.86) : vec3(-0.50, 0.98, 0.34));
-	vec3 half_way = normalize(key + view);
 	float ao = mix(0.55, 1.0, smoothstep(-0.03, 0.30, world.y));
-	float wrap = clamp(dot(n, key) * 0.76 + 0.24, 0.0, 1.0);
-	float edge = pow(max(0.0, 1.0 - abs(dot(view, n))), 3.2);
-	vec3 light = vec3(1.32, 1.17, 1.01) * wrap + vec3(0.32, 0.37, 0.46) * (0.92 + 0.32 * n.y);
-	light += vec3(0.32, 0.38, 0.40) * max(0.0, n.x * 0.85 - n.z * 0.35);
-	c = pow(c, vec3(2.2)) * light * ao + gloss * pow(max(0.0, dot(n, half_way)), 48.0) * wrap;
-	c += edge * (portrait ? 0.15 : 0.07) * max(0.0, n.x * 0.8 + n.y * 0.6);
+	c = pow(c, vec3(2.2));
+	if (in_world) {
+		c = fs_figure(c, n, view, ao, ao, gloss, 48.0);
+	} else {
+		vec3 key = normalize(portrait ? vec3(-0.53, 0.67, 0.86) : vec3(-0.50, 0.98, 0.34));
+		vec3 half_way = normalize(key + view);
+		float wrap = clamp(dot(n, key) * 0.76 + 0.24, 0.0, 1.0);
+		float edge = pow(max(0.0, 1.0 - abs(dot(view, n))), 3.2);
+		vec3 light = vec3(1.32, 1.17, 1.01) * wrap + vec3(0.32, 0.37, 0.46) * (0.92 + 0.32 * n.y);
+		light += vec3(0.32, 0.38, 0.40) * max(0.0, n.x * 0.85 - n.z * 0.35);
+		c = c * light * ao + gloss * pow(max(0.0, dot(n, half_way)), 48.0) * wrap;
+		c += edge * (portrait ? 0.15 : 0.07) * max(0.0, n.x * 0.8 + n.y * 0.6);
+	}
 	ALBEDO = pow(max(c * (1.0 + c * 0.09) / (1.0 + c * 0.40), vec3(0)), vec3(1.0 / 2.2));
 }

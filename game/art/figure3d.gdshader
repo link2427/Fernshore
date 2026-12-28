@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
+#include "res://art/figure_light.gdshaderinc"
 // People and animals in the game, their clothes and tools: bends the model to the pose, then lights it. The colours are painted
 // on the model by bake/model.gd, with the gloss in the alpha. UV.x is the material (50 more on hair, fur and feathers),
 // UV.y says how open to the sky a point is.
@@ -31,7 +32,6 @@ varying vec3 turned;
 varying float high;
 varying vec3 still;
 
-const vec3 SUN = vec3(-0.50, 0.98, 0.34);
 const vec3 LOOKS = vec3(0.0, -0.7643, -0.6448);      // the way the camera looks
 const vec3 G = vec3(2.2);
 
@@ -61,7 +61,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 n = normalize(turned), S = normalize(SUN);
+	vec3 n = normalize(turned);
 	vec3 c = colour;
 	float open = UV.y, shine = gl;
 	if (painted && sort < 49.5) {
@@ -89,10 +89,16 @@ void fragment() {
 	c *= 1.0 - wet * 0.42;
 	shine += wet * 0.55;
 	float ao = open * mix(0.55, 1.0, smoothstep(-0.02, 0.35, high));
-	float dif = clamp(dot(n, S), 0.0, 1.0), sh = mix(0.25, 1.0, smoothstep(0.20, 0.62, open));
-	vec3 lit = vec3(2.25, 1.98, 1.60) * dif * sh + vec3(0.40, 0.48, 0.62) * ao * (0.55 + 0.45 * n.y) + vec3(0.28, 0.30, 0.16) * ao * clamp(-n.y * 0.6 + 0.4, 0.0, 1.0);
-	vec3 H = normalize(S - LOOKS);
-	c = c * lit + shine * (pow(clamp(dot(n, H), 0.0, 1.0), 26.0) * dif * sh * 0.9 + 0.06 * ao * pow(1.0 - clamp(dot(n, -LOOKS), 0.0, 1.0), 3.0));
+	float sh = mix(0.25, 1.0, smoothstep(0.20, 0.62, open));
+	if (in_world) {
+		c = fs_figure(c, n, -LOOKS, ao, sh, shine, 26.0);
+	} else {
+		vec3 S = normalize(vec3(-0.50, 0.98, 0.34));
+		float dif = clamp(dot(n, S), 0.0, 1.0);
+		vec3 lit = vec3(2.25, 1.98, 1.60) * dif * sh + vec3(0.40, 0.48, 0.62) * ao * (0.55 + 0.45 * n.y) + vec3(0.28, 0.30, 0.16) * ao * clamp(-n.y * 0.6 + 0.4, 0.0, 1.0);
+		vec3 H = normalize(S - LOOKS);
+		c = c * lit + shine * (pow(clamp(dot(n, H), 0.0, 1.0), 26.0) * dif * sh * 0.9 + 0.06 * ao * pow(1.0 - clamp(dot(n, -LOOKS), 0.0, 1.0), 3.0));
+	}
 	c = c * (1.0 + c * 0.12) / (1.0 + c * 0.62);
 	ALBEDO = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));      // the picture is used as it is, so this makes it ready for the screen
 }

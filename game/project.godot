@@ -19,3 +19,14 @@ textures/canvas_textures/default_texture_filter=2
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.09, 0.24, 0.33, 1)
+
+[shader_globals]
+
+fs_sun={
+"type": "vec3",
+"value": Vector3(-0.44, 0.3, 0.85)
+}
+fs_gold={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}

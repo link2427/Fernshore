@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
+#include "res://art/figure_light.gdshaderinc"
 
 // Material IDs on the lofts keep colour boundaries attached to the animal as it moves.
 uniform vec4 bones[60];
@@ -128,15 +129,20 @@ void fragment() {
 		n = normalize(n - 0.24 * (normalize(INV_VIEW_MATRIX[0].xyz) * dFdx(relief) - normalize(INV_VIEW_MATRIX[1].xyz) * dFdy(relief)));
 		if (sheen) { col += vec3(0.06,0.15,0.23) * edge; gloss = 0.33; }
 	}
-	vec3 sun = normalize(vec3(-0.50,0.98,0.34));
-	float diffuse = max(0.0, dot(n, sun));
 	float ao = mix(0.40, 1.0, smoothstep(-0.02, 0.27, height)) * occlusion;
-	vec3 light = vec3(0.40,0.48,0.60) * (0.67 + n.y * 0.33) + vec3(0.24,0.20,0.14) * max(-n.y,0.0);
-	float rim = max(0.0, dot(n, normalize(vec3(0.62, 0.46, -0.64))));
-	light = light * ao + vec3(2.13,1.91,1.60) * diffuse * occlusion;
-	light += vec3(0.54,0.60,0.68) * rim * edge * ao;
-	float spec = pow(max(dot(n, normalize(v + sun)), 0.0), mat >= 11 ? 48.0 : 25.0);
-	vec3 c = pow(col, vec3(2.2)) * light + gloss * (spec * diffuse + 0.095 * edge * edge * edge);
+	vec3 c = pow(col, vec3(2.2));
+	if (in_world) {
+		c = fs_figure(c, n, v, ao, occlusion, gloss, mat >= 11 ? 48.0 : 25.0);
+	} else {
+		vec3 sun = normalize(vec3(-0.50,0.98,0.34));
+		float diffuse = max(0.0, dot(n, sun));
+		vec3 light = vec3(0.40,0.48,0.60) * (0.67 + n.y * 0.33) + vec3(0.24,0.20,0.14) * max(-n.y,0.0);
+		float rim = max(0.0, dot(n, normalize(vec3(0.62, 0.46, -0.64))));
+		light = light * ao + vec3(2.13,1.91,1.60) * diffuse * occlusion;
+		light += vec3(0.54,0.60,0.68) * rim * edge * ao;
+		float spec = pow(max(dot(n, normalize(v + sun)), 0.0), mat >= 11 ? 48.0 : 25.0);
+		c = c * light + gloss * (spec * diffuse + 0.095 * edge * edge * edge);
+	}
 	c = c * (1.0 + c * 0.12) / (1.0 + c * 0.62);
 	ALBEDO = mat == 13 ? vec3(1.0) : pow(max(c, vec3(0.0)), vec3(0.455));
 }

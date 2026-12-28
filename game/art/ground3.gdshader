@@ -1,4 +1,5 @@
 shader_type canvas_item;
+#include "res://art/daylight.gdshaderinc"
 // The ground of the archipelago in one picture, for one chunk.
 //   TEXTURE                      height, how wooded, how far into a pond or river, climate        (101 x 101, edge to edge)
 //   NORMAL_TEXTURE               relief in levels, distance from a way up, BIOME NUMBER, lava     (71 x 71, 160 units wider on every side)
@@ -10,13 +11,19 @@ uniform sampler2D litter : repeat_enable, filter_linear_mipmap;
 uniform sampler2D sand : repeat_enable, filter_linear_mipmap;
 uniform sampler2D rock : repeat_enable, filter_linear_mipmap;
 uniform sampler2D cells : repeat_enable, filter_linear_mipmap;      // red: distance to the edge of a cell, green: the cell's own number, blue: the same edges, smaller
-uniform sampler2D noise : repeat_enable, filter_linear;
+uniform sampler2D fs_contact : filter_linear, repeat_disable;
+uniform vec4 fs_region = vec4(0.0, 0.0, 1.0, 1.0);                // contact.gd: top left and size in island units
 uniform float night = 0.0;
 uniform float chill = 0.0;         // what the season adds to the climate
 uniform float spring = 0.0;
 uniform float summer = 0.0;
 uniform float autumn = 0.0;
 uniform float tide = 0.0;
+// Reflected sprites in a world-space window, updated by reflections.gd.
+uniform sampler2D water_mirror : filter_linear, repeat_disable, hint_default_black;
+uniform vec4 water_window = vec4(0.0, 0.0, 1.0, 1.0);
+uniform vec2 water_drift = vec2(0.0);
+uniform vec4 water_fire[4]; // reflected position and radius of flames on the shore
 uniform float flood = 0.0;
 uniform float lava_rise = 0.0;
 uniform float rain = 0.0;
@@ -45,6 +52,37 @@ vec3 soil(sampler2D t, vec2 m) {          // two sizes and angles together, so t
 vec2 on_map(vec2 at) { return ((at + 160.0) / 16.0 + 0.5) / 71.0; }
 
 float cell_noise(vec2 p) { return fract(sin(dot(floor(p), vec2(12.9898, 78.233))) * 43758.5453); }
+
+// The wave slope bends reflections and light. Its height stirs the shallows.
+vec3 water_contact(vec2 p) {
+	vec2 q = (p - fs_region.xy) / fs_region.zw;
+	if (fs_region.z < 2.0 || any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) return vec3(0.0);
+	vec2 px = 1.0 / vec2(textureSize(fs_contact, 0));
+	float dx = texture(fs_contact, q + vec2(px.x, 0.0)).a - texture(fs_contact, q - vec2(px.x, 0.0)).a;
+	float dy = texture(fs_contact, q + vec2(0.0, px.y)).a - texture(fs_contact, q - vec2(0.0, px.y)).a;
+	return vec3(dx, dy, texture(fs_contact, q).a - 128.0 / 255.0);
+}
+
+// Two overlapping passes let water keep moving along a bend without stretching the noise forever.
+float current_at(vec2 at, vec2 direction) {
+	float phase = fract(TIME * 0.24);
+	float first = texture(noise, at - direction * (phase - 0.5)).r;
+	float next = texture(noise, at - direction * (fract(phase + 0.5) - 0.5) + 0.37).r;
+	return mix(first, next, abs(phase - 0.5) * 2.0);
+}
+
+float water_grass(vec2 p, float ripple) {
+	// Small fans of ribbon weed below the waterline. One tuft per occupied patch.
+	vec2 tile = p * vec2(0.85, 1.20);
+	float id = cell_noise(tile);
+	vec2 q = fract(tile) - vec2(0.5, 0.88);
+	q.x += (id - 0.5) * 0.23;
+	float height = -q.y * (1.35 + 0.44 * id);
+	q.x += (0.08 * sin(1.4 * TIME + id * 112.0) + ripple + id * 0.12) * height * height;
+	float blade = min(abs(q.x), abs(abs(q.x) - 0.19 * height));
+	float width = 0.036 * (1.0 - height * height);
+	return (1.0 - smoothstep(width, width + 0.032, blade)) * smoothstep(0.0, 0.19, height) * (1.0 - smoothstep(0.68, 0.96, height)) * step(0.25, id);
+}
 
 void fragment() {
 	vec2 m = world;
@@ -91,14 +129,15 @@ void fragment() {
 	float tl = texture(NORMAL_TEXTURE, on_map(inside - vec2(7.0, 0.0))).r + wob, tr = texture(NORMAL_TEXTURE, on_map(inside + vec2(7.0, 0.0))).r + wob;
 	float tu = texture(NORMAL_TEXTURE, on_map(inside - vec2(0.0, 9.0))).r + wob;
 	float rim = way_up ? 0.0 : max(max(float(floor(tl) != lev), float(floor(tr) != lev)), float(floor(tu) != lev));
-	float shade = 0.0;      // the sun stands low in the south-west
+	float shade = 0.0;
+	vec2 toward = cave ? vec2(-0.86, 0.5) : normalize(fs_sun.xy);
 	for (int i = 1; i <= 4; i++) {
-		vec2 to = vec2(-52.0, 27.0) * slant * float(i) / 4.0;
+		vec2 to = toward * 58.0 * slant * float(i) / 4.0;
 		vec4 s = texture(NORMAL_TEXTURE, on_map(inside + clamp(to, vec2(-150.0), vec2(150.0))));
 		shade += smoothstep(0.10, 0.22, floor(s.r + wob) - lev - float(i) * 0.02) * (s.g < WAY_UP ? 0.35 : 1.0);
 	}
 	shade = min(shade / 2.5, 1.0) * (1.0 - face);
-	float slope = clamp((tl - tr) * 2.4 - (tu - tdown) * 0.5, -1.0, 1.0);
+	float slope = clamp(dot(vec2(tr - tl, (tdown - tu) * 0.4), toward) * 2.65, -1.0, 1.0);
 
 	// ---- every material once
 	vec3 G = soil(grass, m), L = soil(litter, m), S = soil(sand, m), R = soil(rock, m * 0.9);
@@ -203,6 +242,29 @@ void fragment() {
 	c = mix(c, vec3(0.80, 0.85, 0.92) * (0.96 + mid * 0.22 + small * 0.16 + grain * 0.05), snow * 0.95);
 	if (!cave) c = mix(c, fallen * (0.95 + mid * 0.2), clamp(dusting * 1.3 - 0.3 + mid * 0.9 + small * 0.5, 0.0, 1.0) * dusting * 0.75 * dry_land);
 
+	// The rim catches sunlight, the side nearest the sun falls into shade.
+	// Use the same impressions for crushed meadow, scooped snow and pools in mud.
+	vec2 mark_uv = (world * 26.0 - fs_region.xy) / fs_region.zw;
+	if (fs_region.z > 1.0 && !cave && face == 0.0 && all(greaterThan(mark_uv, vec2(0.0))) && all(lessThan(mark_uv, vec2(1.0)))) {
+		vec3 mark = texture(fs_contact, mark_uv).rgb;
+		float pressed = clamp(mark.g + (grain + small) * mark.g * 0.32, 0.0, 1.0);
+		float cover = max(snow, snow_here * dusting * dry_land);
+		float soft = max(cover, max(1.0 - smoothstep(0.035, 0.13, h), smoothstep(-0.60, -0.04, pond)));
+		float damp = max(rain, mark.b);
+		c *= 1.0 - mark.r * 0.055;
+		if (pressed > 0.003) {
+			vec2 shift = fs_sun.xy * 1.85 / fs_region.zw;
+			float edge = texture(fs_contact, mark_uv + shift).g - texture(fs_contact, mark_uv - shift).g;
+			vec3 earth = mix(c * vec3(0.84, 0.78, 0.74), vec3(0.205, 0.145, 0.09) * (1.0 + small), 0.55 * damp);
+			c = mix(c, mix(earth, vec3(0.37, 0.49, 0.61) * (1.0 + small * 0.5), cover), pressed * (0.68 + soft * 0.25));
+			float pool = smoothstep(0.35, 0.75, pressed + grain * 0.15) * damp * (1.0 - cover);
+			c = mix(c, vec3(0.26, 0.36, 0.40) + vec3(0.18) * smoothstep(0.05, 0.3, mid + grain * 0.23), 0.74 * pool);
+			c *= 1.0 + edge * (0.28 + soft * 0.39) * (1.0 - 0.65 * night);
+		}
+		float stain = max(0.0, mark.b - mark.g) * (1.0 - rain * 0.55);
+		c = mix(c, c * vec3(0.68, 0.19, 0.12) + vec3(0.088, 0.0, 0.0), stain * clamp(0.72 + grain * 0.4, 0.0, 1.0));
+	}
+
 	// ---- relief: light on slopes, faces, rims, shadows
 	c *= 1.0 + 0.15 * slope + 0.030 * min(lev, 5.0);
 	if (face > 0.0) {
@@ -217,7 +279,7 @@ void fragment() {
 		else if (b1 == 3 || b1 == 7 || b1 == 12) stone = mix(stone * 0.8, G * vec3(0.6, 0.85, 0.45), smoothstep(0.02, 0.2, col + small * 0.6 + 0.10 - down * 0.2));
 		if (b1 == 9 || b1 == 6) stone = mix(vec3(dot(stone, vec3(0.35, 0.50, 0.15))), stone, b1 == 9 ? 0.62 : 0.50) * 0.90;
 		if (b1 == 21) stone *= vec3(0.75, 0.8, 1.25);
-		float turn = clamp((tl - tr) * 2.0, -0.5, 0.5);      // faces that look west are in the sun
+		float turn = clamp((tr - tl) * toward.x * 2.2, -0.5, 0.5);
 		float l = 0.80 + turn * 0.55 + ribs * 0.95 + strata * 0.06 + col * 0.35;
 		l *= mix(1.12, 0.62, smoothstep(0.1, 1.0, down));
 		stone *= max(l, 0.12);
@@ -227,7 +289,7 @@ void fragment() {
 		if (cave) c *= mix(0.75, 1.05, smoothstep(0.0, 0.15, down));
 		c = mix(c, c * 0.45, smoothstep(0.90, 1.0, down));
 	} else if (rim > 0.0) c *= mix(0.60, 0.86, step(lev, floor(min(tl, min(tr, tu)))));
-	c *= 1.0 - 0.52 * shade * float(!cave) * (1.0 - night * 0.7) - 0.30 * shade * float(cave);
+	c *= 1.0 - 0.44 * shade * float(!cave) * (1.0 - night * 0.7) * (1.0 - fs_gold.z * 0.65) - 0.30 * shade * float(cave);
 	c = mix(c, c * mix(vec3(0.62), vec3(0.74, 0.76, 0.80), 0.5), rain * 0.62 * (1.0 - snow));        // rain darkens the ground
 	float puddle = rain * smoothstep(0.13, 0.20, mid + small * 0.25 + rain * 0.06) * (1.0 - face) * dry_land * (1.0 - snow) * float(!cave);
 	c *= mix(0.56, 1.0, smoothstep(-0.004, 0.024 + 0.006 * sin(TIME * 0.7 + mid * 9.0), h));        // wet sand
@@ -236,7 +298,15 @@ void fragment() {
 	float swell = 0.0045 * sin(TIME * 0.9 + mid * 14.0) + 0.0025 * sin(TIME * 0.53 + big * 20.0);
 	float deep = max(swell - h, 0.0);
 	float spill = flood * 0.35;
-	float in_pond = smoothstep(-0.03, 0.03, pond + spill * step(-0.95, d.b)) * step(0.0, h) * (b1 == 17 ? 0.0 : 1.0);
+	float shore = pond + spill * step(-0.95, d.b);
+	float in_pond = smoothstep(-0.10, 0.075, shore + 0.065 * grain) * step(0.0, h) * (b1 == 17 ? 0.0 : 1.0);
+	if (!cave && h > 0.03 && (b1 <= 5 || b1 == 9 || b1 == 12)) {
+		// A ragged shelf of silt, pale stones and moss at the water's edge.
+		float fringe = smoothstep(-0.51, -0.14, shore + 0.19 * small + 0.12 * grain) * (1.0 - snow) * (1.0 - face);
+		vec3 alluvium = mix(s * vec3(0.65, 0.62, 0.57), R * 0.87, smoothstep(0.16, 0.29, V.b) * smoothstep(-0.04, 0.14, small));
+		alluvium = mix(alluvium, g * 0.88, smoothstep(-0.02, 0.19, mid - small * 0.34 - shore * 0.33));
+		c = mix(c, alluvium * (1.0 - 0.21 * rain - 0.32 * shade), fringe * 0.75);
+	}
 	float sea = cave ? 0.0 : smoothstep(0.0, 0.006, deep);
 	float wet = max(sea, in_pond);
 	float ice = wet * smoothstep(0.40, 0.44, cold + small * 0.05) * float(b1 != 14 && b1 != 11 && !cave) * ((b1 == 16 || b1 == 15 || b1 == 0) && sea > 0.5 ? smoothstep(0.98, 1.02, cold) : 1.0);
@@ -244,14 +314,27 @@ void fragment() {
 	NORMAL = normalize(vec3(small * 0.5 - (tl - tr) * 0.6, mid * 0.4, 1.0));
 	if (wet > 0.0 || puddle > 0.0) {
 		float fresh = in_pond * (1.0 - sea);
+		// Follow the bank downhill. Finite differences keep the half-float terrain
+		// from breaking into speckles as it approaches a flat patch.
+		vec2 slope_x = texture(TEXTURE, UV + vec2(0.02, 0.0)).rb - texture(TEXTURE, UV - vec2(0.02, 0.0)).rb;
+		vec2 slope_y = texture(TEXTURE, UV + vec2(0.0, 0.02)).rb - texture(TEXTURE, UV - vec2(0.0, 0.02)).rb;
+		vec2 downhill = -vec2(slope_x.x, slope_y.x);
+		vec2 bank = vec2(slope_x.y, slope_y.y);
+		vec2 along = downhill - bank * dot(bank, downhill) / max(dot(bank, bank), 0.003);
+		vec2 river_flow = along / max(length(along), 0.003);
 		float depth = mix(deep * 9.0, max(pond + spill, 0.0) * 1.7 + 0.25, fresh);
 		float fast = face * fresh;
-		vec2 f1 = vec2(TIME * 0.022, TIME * 0.013) * (1.0 + length(wind)), f2 = vec2(-TIME * 0.017, TIME * 0.021);
-		vec2 mw = m + wind * TIME * 0.12;
+		float sun = fs_gold.y * (1.0 - fs_gold.z * 0.85) * (1.0 - shade * 0.75) * float(!cave);
+		vec3 wave = water_contact(m * 26.0) * (1.0 - ice);
+		float agitation = min(1.0, length(wave.xy) * 1.8 + abs(wave.z) * 2.2);
+		vec2 motion = mix(water_drift, river_flow * float(b1 != 24 && b1 != 7 && !cave), fresh);
+		vec2 f1 = vec2(TIME * 0.022, TIME * 0.013), f2 = vec2(-TIME * 0.017, TIME * 0.021);
+		float flow = current_at(m * 0.24 + mid * 0.18, motion * 0.68 + wind * 0.16);
+		vec2 mw = m + motion * (flow - 0.5) * 0.38;
 		float a0 = texture(noise, mw * 0.085 + f1).r + 0.35 * texture(noise, m * 0.24 + f2).r;
 		float ax = texture(noise, (mw + vec2(0.45, 0)) * 0.085 + f1).r + 0.35 * texture(noise, (m + vec2(0.45, 0)) * 0.24 + f2).r;
 		float ay = texture(noise, (mw + vec2(0, 0.45)) * 0.085 + f1).r + 0.35 * texture(noise, (m + vec2(0, 0.45)) * 0.24 + f2).r;
-		vec2 tilt = vec2(ax - a0, ay - a0) * (1.5 + length(wind) * 1.2 * sea);
+		vec2 tilt = vec2(ax - a0, ay - a0) * (1.10 + length(wind) * (0.45 + 0.85 * sea)) + wave.xy * 0.95;
 		if (rain > 0.02) {      // rings where drops fall
 			vec2 q = m * 1.7;
 			for (int i = 0; i < 2; i++) {
@@ -263,7 +346,13 @@ void fragment() {
 				q = q * 1.31 + 5.3;
 			}
 		}
-		vec3 bed = soil(sand, m + tilt * 0.5) * (0.85 + 0.5 * texture(noise, m * 0.12).r) * mix(vec3(0.82), vec3(0.40, 0.36, 0.25), fresh);
+		vec2 bottom = m + tilt * min(depth * 0.4, 0.24);
+		float shoal = texture(noise, bottom * 0.12).r;
+		vec3 bed = soil(sand, bottom) * (0.85 + 0.5 * shoal) * mix(vec3(0.94, 1.04, 1.10), vec3(0.63, 0.79, 0.65), fresh);
+		if (depth < 1.35 && shoal > 0.49 && !tar && !cave && b1 != 14) {
+			float weed = water_grass(bottom, (flow - 0.5) * 0.15);
+			bed = mix(bed, vec3(0.15, 0.33, 0.18), weed * smoothstep(0.49, 0.69, shoal) * smoothstep(0.15, 0.34, depth) * (1.0 - smoothstep(0.82, 1.35, depth)) * 0.74);
+		}
 		if (b1 == 15 && fresh < 0.5) {      // a reef: patches of colour on the bottom
 			vec2 q = m + tilt * 0.4;
 			vec3 v = texture(cells, q / 7.0).rgb;
@@ -271,11 +360,20 @@ void fragment() {
 			vec3 hue = v.g < 0.25 ? vec3(0.86, 0.42, 0.34) : v.g < 0.5 ? vec3(0.80, 0.62, 0.30) : v.g < 0.75 ? vec3(0.55, 0.36, 0.60) : vec3(0.30, 0.55, 0.46);
 			bed = mix(bed, hue * (0.45 + 0.9 * smoothstep(0.0, 0.3, v.r)), reef * 0.85 * smoothstep(0.02, 0.07, deep));
 		}
-		float ca = 1.0 - abs(texture(noise, m * 0.16 + f2 * 1.6).r - texture(noise, m * 0.17 - f1 * 1.5 + 0.4).r) * 4.0;
-		bed *= 1.0 + 0.16 * pow(clamp(ca, 0.0, 1.0), 3.0) * exp(-depth * 1.3) * (1.0 - rain * 0.7);                       // sunlight dancing on the bottom
-		vec3 far = mix(vec3(0.045, 0.165, 0.215), vec3(0.075, 0.125, 0.095), fresh);
-		vec3 dim = mix(vec3(2.6, 0.80, 0.72), vec3(1.9, 1.15, 1.7), fresh);
-		if (b1 == 15) { far = vec3(0.03, 0.30, 0.34); dim = vec3(1.9, 0.38, 0.36); }
+		// Sunlight focuses in broken, wandering seams on the bed.
+		vec2 lens = bottom + vec2(flow - 0.5, a0 - 0.675) * 0.35;
+		float net = texture(cells, lens / 10.0 + f1 * 0.32).r;
+		float net2 = texture(cells, lens.yx / 17.0 + f2 * 0.44).b;
+		float caustic = 1.0 - smoothstep(0.025, 0.15, min(net, net2) + abs(net - net2) * 0.18);
+		bed += vec3(0.24, 0.27, 0.22) * caustic * sun * smoothstep(0.035, 0.23, depth) * exp(-depth * 0.6);
+		vec3 far = mix(vec3(0.026, 0.155, 0.24), vec3(0.048, 0.24, 0.225), fresh);
+		vec3 dim = mix(vec3(2.9, 0.82, 0.67), vec3(2.1, 1.08, 1.28), fresh);
+		far = mix(far, mix(vec3(0.10, 0.57, 0.56), vec3(0.11, 0.46, 0.38), fresh), exp(-depth * 0.85));
+		if (b1 == 15) {
+			far = vec3(0.045, 0.29, 0.34);
+			dim = vec3(1.72, 0.58, 0.46);
+			bed *= vec3(0.93, 0.89, 0.93);
+		}
 		if (b1 == 7 || b1 == 8) { far = vec3(0.065, 0.085, 0.045); dim = vec3(3.0, 2.4, 3.6); }
 		if (b1 == 14 && fresh > 0.5) { far = vec3(0.03, 0.42, 0.50); dim = vec3(2.2, 0.35, 0.40); bed = vec3(0.86, 0.80, 0.62); }
 		if (b1 == 23 || cave) { far = vec3(0.02, 0.10, 0.13); dim = vec3(2.6, 0.9, 0.8); bed *= 0.7; }
@@ -299,18 +397,45 @@ void fragment() {
 			texture(noise, r1).r - texture(noise, r1 + vec2(0, 0.02)).r + texture(noise, r2).r - texture(noise, r2 + vec2(0, 0.02)).r);
 		vec3 n = normalize(vec3(-tilt * 0.8 + fine * 0.75, 1.0));
 		float sky = smoothstep(-0.5, 1.6, tilt.y * 0.8 + tilt.x * 0.4), slope2 = n.y * 0.8 + n.x * 0.5;
-		water *= 1.0 - 0.34 * slope2;
-		water = mix(water, mix(vec3(0.50, 0.62, 0.70), vec3(0.42, 0.46, 0.48), rain), clamp(0.11 - 0.30 * slope2, 0.0, 0.24) * (cave ? 0.3 : 1.0) * (1.0 - night * 0.7));
-		water += vec3(1.0, 0.95, 0.82) * pow(clamp(dot(n, normalize(vec3(-0.40, -0.34, 0.85))), 0.0, 1.0), 70.0) * 0.20 * (1.0 - night) * (1.0 - rain) * float(!cave);
-		float crest = smoothstep(0.62, 0.80, texture(noise, m * vec2(0.05, 0.13) + wind * TIME * 0.03).r + 0.18 * texture(noise, m * 0.5 - f1 * 2.0).r) * smoothstep(0.35, 0.9, length(wind)) * smoothstep(0.08, 0.25, deep);
-		float steep = length(vec2(texture(TEXTURE, UV + vec2(0.02, 0.0)).r - texture(TEXTURE, UV - vec2(0.02, 0.0)).r, texture(TEXTURE, UV + vec2(0.0, 0.02)).r - texture(TEXTURE, UV - vec2(0.0, 0.02)).r)) / 32.0;
+		water *= 1.0 - 0.25 * slope2;
+		vec3 horizon = mix(vec3(0.53, 0.73, 0.82), vec3(0.98, 0.73, 0.51), fs_gold.x);
+		horizon = mix(horizon, vec3(0.43, 0.50, 0.54), fs_gold.z);
+		water = mix(water, horizon, clamp(0.13 - 0.25 * slope2, 0.0, 0.26) * (cave ? 0.23 : 1.0) * (1.0 - night * 0.7));
+		// Sediment kicked up by feet, then the silhouettes on the surface.
+		water = mix(water, vec3(0.49, 0.40, 0.25), agitation * fresh * exp(-depth * 1.7) * 0.55);
+		vec2 distortion = tilt * vec2(6.5, 11.0) + fine * vec2(5.0, 8.0);
+		vec2 uv_mirror = (m * 26.0 - water_window.xy + distortion) / water_window.zw;
+		if (water_window.z > 1.0 && !tar && wet > 0.0) {
+			vec4 mirror = texture(water_mirror, uv_mirror);
+			vec3 image = mirror.rgb / max(mirror.a, 0.015);
+			vec2 inset = min(uv_mirror, 1.0 - uv_mirror);
+			float cover = mirror.a * smoothstep(0.0, 0.017, min(inset.x, inset.y));
+			water = mix(water, image * vec3(0.55, 0.72, 0.81), cover * (0.52 - 0.12 * sea - 0.14 * rain - 0.09 * agitation));
+			// Broken amber streaks directly below campfires and carried torches.
+			for (int i = 0; i < 4; i++) {
+				vec4 flame = water_fire[i];
+				if (flame.z <= 0.0) break;
+				vec2 p = (m * 26.0 - flame.xy + distortion * 2.0) / flame.zw;
+				float streak_light = max(0.0, 1.0 - abs(p.x) - abs(p.y - 0.2)) * smoothstep(-0.25, 0.12, p.y);
+				water += vec3(0.95, 0.47, 0.12) * streak_light * max(0.0, 0.5 - slope2 * 0.65) * (night + 0.25) / max(lamp, vec3(0.25));
+			}
+		}
+		vec3 glint = mix(vec3(1.0, 0.97, 0.83), vec3(1.0, 0.69, 0.36), fs_gold.x);
+		vec3 half_ray = normalize(fs_sun + vec3(0.0, 0.64, 0.77));
+		float flash = pow(clamp(dot(n, half_ray), 0.0, 1.0), 110.0);
+		water += glint * sun * (flash * 0.54 + smoothstep(0.04, 0.24, wave.z) * 0.23);
+		float crest = smoothstep(0.63, 0.84, flow + 0.18 * texture(noise, m * 0.5 - f1 * 2.0).r) * smoothstep(0.35, 0.9, length(wind)) * smoothstep(0.08, 0.25, deep);
+		float steep = length(downhill) / 32.0;
 		float edge = deep / clamp(steep / 0.0006, 0.08, 1.3) + small * 0.011 + mid * 0.006;      // foam is as wide on a flat shore as on a steep one
 		// a dense line where the wave ends, thinning out into lace behind it
 		float lace = texture(noise, m * 0.55 + f1 * 2.5).r * 0.5 + texture(noise, m * 1.5 - f2 * 3.0).r * 0.32 + texture(noise, m * 3.7 + f1 * 4.0).r * 0.18;
 		float beat = 0.030 + 0.012 * sin(TIME * 0.7 + big * 25.0);
 		float thick = 0.72 * smoothstep(0.010, 0.001, edge) + 0.30 * smoothstep(0.010, 0.0, abs(edge - beat)) + 0.10 * smoothstep(0.060, 0.0, edge);
 		float foam = smoothstep(0.0, 0.16, thick * 0.62 + lace - 0.70) * smoothstep(0.02, 0.25, thick) * 0.92;
-		water = mix(water, vec3(0.88, 0.91, 0.91), clamp(foam + crest * 0.5, 0.0, 1.0) * sea * (b1 == 8 ? 0.3 : 1.0));
+		float shoals = (1.0 - smoothstep(0.0, 0.11, shore)) * smoothstep(0.42, 0.69, lace + (flow - 0.5) * 0.42);
+		float froth = (smoothstep(0.68, 0.91, flow + lace * 0.21) * 0.33 + shoals * 0.34) * length(motion) * fresh;
+		float wake = smoothstep(0.09, 0.29, wave.z + wave.y * 0.15) * (0.24 + lace * 0.44);
+		water = mix(water, vec3(0.89, 0.96, 0.93), clamp((foam + crest * 0.5) * sea * (b1 == 8 ? 0.3 : 1.0) + froth + wake, 0.0, 1.0));
 		if (tar) {
 			water = vec3(0.022, 0.020, 0.022) + vec3(0.30, 0.31, 0.34) * smoothstep(0.10, 0.9, tilt.y * 2.0 + tilt.x) * 0.6;
 			vec2 q = m * 0.55, f = fract(q) - 0.5;
@@ -318,12 +443,27 @@ void fragment() {
 			water += vec3(0.10) * smoothstep(0.04, 0.0, abs(length(f) - age * 0.22)) * step(0.7, cell_noise(q + 3.0)) * step(age, 0.9);
 		}
 		if (b1 == 14 && fresh > 0.5) water += vec3(0.10) * smoothstep(0.02, 0.2, texture(noise, m * 0.12 + vec2(0.0, TIME * 0.05)).r - 0.5);
-		// a river that goes over a cliff
-		float streak = texture(noise, vec2(m.x * 0.85, m.y * 0.10 - TIME * 0.55)).r, streak2 = texture(noise, vec2(m.x * 2.1 + 0.3, m.y * 0.16 - TIME * 0.85)).r;
-		vec3 falling = mix(vec3(0.42, 0.60, 0.66), vec3(0.95, 0.98, 1.0), smoothstep(0.38, 0.66, streak * 0.6 + streak2 * 0.5));
-		water = mix(water, falling, fast * smoothstep(0.02, 0.12, down));
-		vec4 above = texture(NORMAL_TEXTURE, on_map(inside - vec2(0.0, 26.0)));
-		if (fresh > 0.5 && face < 0.5 && floor(above.r + wob) > lev && above.g > WAY_UP) water = mix(water, vec3(0.92, 0.96, 0.98), smoothstep(0.40, 0.62, texture(noise, m * 0.5 + vec2(0.0, -TIME * 0.4)).r + 0.12) * 0.9);
+		// Keep the river's colour under falling water. Blend at both sides of
+		// the contour so the whitewater can spill into the pool below.
+		if (fresh > 0.0 && !tar) {
+			vec4 above = texture(NORMAL_TEXTURE, on_map(inside - vec2(0.0, 26.0)));
+			float rise = above.r + wob - t0;
+			float foot = min(t0 - lev, lev + 1.0 - t0);
+			float plunge = (1.0 - smoothstep(0.0, max(0.001, rise), foot)) * float(above.g > WAY_UP && rise > 0.0);
+			if (fast > 0.0) {
+				vec2 run = vec2(m.x + mid * 0.36, m.y - TIME * 5.8);
+				float curtain = texture(noise, run * vec2(0.35, 0.063)).r;
+				float ribbon = texture(noise, run * vec2(1.5, 0.21) + curtain * 0.18).r;
+				float white = smoothstep(0.50, 0.80, curtain * 0.50 + ribbon * 0.50 + (lace - 0.5) * 0.19);
+				float lip = smoothstep(0.0, 0.27, (lev - tdown) / max(0.001, t0 - tdown));
+				lip *= smoothstep(0.0, 0.038, r0.g - WAY_UP);
+				vec3 falling = mix(water * vec3(0.86, 0.94, 1.04), vec3(0.37, 0.79, 0.81), curtain);
+				falling = mix(falling, vec3(0.92, 0.99, 0.98), white);
+				water = mix(water, falling, fast * lip * (0.90 - plunge * 0.4));
+			}
+			float spray = smoothstep(0.24, 0.78, lace + (flow - 0.5) * 0.44 + plunge * 0.19);
+			water = mix(water, vec3(0.86, 0.96, 0.95), fresh * spray * plunge * 0.87);
+		}
 		vec3 sheet = mix(vec3(0.62, 0.76, 0.84), vec3(0.84, 0.91, 0.95), smoothstep(-0.1, 0.15, mid + small * 0.3));
 		sheet = mix(sheet, vec3(0.93, 0.97, 1.0), smoothstep(0.030, 0.0, V2.r) * 0.9 + smoothstep(0.02, 0.0, V.r) * 0.35);
 		water = mix(water, sheet * (0.96 + grain * 0.05), ice);
@@ -333,6 +473,7 @@ void fragment() {
 	}
 
 	// ---- lava
+	if (!cave) c *= fs_light(world * 26.0, 0.0);
 	float hot = r0.a + lava_rise + mid * 0.30 + small * 0.12;
 	if (b1 == 20 || b2 == 20) hot = max(hot, r0.a + 0.10 + mid * 0.5 + small * 0.2);
 	if (r0.a > -0.95 && hot > -0.9) {

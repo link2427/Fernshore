@@ -3,6 +3,7 @@ class_name Scenery extends Node2D
 
 const AHEAD := Vector2(520, 520)      # how far past the edge of the screen the land is made ready
 const AT_ONCE := 4
+const Undergrowth := preload("res://scripts/undergrowth.gd")
 
 var main: Node2D
 var look := ShaderMaterial.new()
@@ -93,6 +94,8 @@ func _begin(c: Vector2i) -> void:
 	var from: Island = main.island
 	busy[c] = WorkerThreadPool.add_task(func() -> void:
 		var r := from.work(c)
+		if from is World3 and not r.decor.is_empty() and not World3.in_cave((Vector2(c) + Vector2.ONE * 0.5) * Island.CHUNK):
+			r.decor = Undergrowth.new().grow(c, r, from)
 		lock.lock()
 		done[c] = r
 		lock.unlock())
@@ -111,6 +114,7 @@ func _finish(c: Vector2i) -> void:
 	s.texture = ImageTexture.create_from_image(r.image)
 	s.material = look
 	if r.has("more"):      # three pictures at once: the facts, the relief, and what happened here
+		n.set_meta("shoreline", r.get("shoreline", true))
 		var t := CanvasTexture.new()
 		t.diffuse_texture = s.texture
 		t.normal_texture = ImageTexture.create_from_image(r.more)

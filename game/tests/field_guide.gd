@@ -80,6 +80,7 @@ func guide() -> void:
 	hud.menu.open("home")
 	main.host_game("Scout", 8675)
 	calm()
+	main.clock = 0.86
 	main.mod.story.discover(main.me, "beast:thornwall", Species.of("thornwall").name)
 	for room: Vector2 in [Vector2(853, 480), Vector2(960, 540), Vector2(1280, 720), Vector2(2400, 1000)]:
 		hud.game.size = room
@@ -93,6 +94,9 @@ func guide() -> void:
 			await click(g.seen.get_global_rect().get_center())
 			await _find(g, "Ankylosaurus magniventris")
 			check("island discoveries carry over from the journal", g.seen.button_pressed and g.list.item_count == 1 and g.chosen == "thornwall")
+			if DisplayServer.get_name() != "headless":
+				check("guide keeps studio lighting at night", main.mod.sunlight.gold.y == 0.0 and main.me.figure.paint.get_shader_parameter("in_world") and not g.animal.figure.paint.get_shader_parameter("in_world") and not g.animal.look.get_shader_parameter("in_world"))
+				await shot("guide_night")
 		hud.press(KEY_ESCAPE)
 	check("escape closes the guide", hud.open == "")
 	get_tree().quit()

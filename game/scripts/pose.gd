@@ -269,23 +269,26 @@ static func bones(kind: String, p: Dictionary) -> Array:
 	if Gait.knows(kind): return Gait.bones(kind, p)
 	var j: PackedVector3Array = p.j
 	var b := j[0]
+	var trunk: Basis = p.get("trunk", Basis.IDENTITY)
+	var look: Basis = p.get("look", Basis.IDENTITY)
+	var flex: Vector4 = p.get("flex", Vector4.ZERO)
 	if kind == "fernback":
-		var tail := b + Vector3(0, 0.10, -0.62)
-		var list := [[b + Vector3(0, 0.05, -0.35), b + Vector3(0, 0, 0.35), 0.30, Basis()], [b + Vector3(0, 0, 0.50), j[1] + Vector3(0, 0, -0.10), 0.12, Basis()], [j[1], j[1], 0.10, Basis()], [tail, j[7], 0.15, Basis()], [j[7], j[2], 0.06, Basis()]]
+		var tail := b + trunk * Vector3(0, 0.10, -0.62)
+		var list := [[b + trunk * Vector3(0, 0.05, -0.35), b + trunk.z * 0.35, 0.30, trunk], [b + trunk.z * 0.50, j[1] - look.z * 0.10, 0.12, Basis()], [j[1], j[1], 0.10, look], [tail, j[7], 0.15, Basis()], [j[7], j[2], 0.06, Basis()]]
 		for n in 4:
 			var s := -1.0 if n % 2 == 0 else 1.0
-			var hip := b + (Vector3(0.21 * s, -0.10, 0.40) if n < 2 else Vector3(0.20 * s, 0.04, -0.40))
+			var hip := b + trunk * (Vector3(0.21 * s, -0.10, 0.40) if n < 2 else Vector3(0.20 * s, 0.04, -0.40))
 			var knee := (b + Vector3(0.25 * s, -0.10, 0.40)).lerp(j[3 + n], 0.48) + Vector3(0.055 * s, 0, -0.06) if n < 2 else (b + Vector3(0.26 * s, 0, -0.40)).lerp(j[3 + n], 0.50) + Vector3(0.02 * s, 0, 0.10)
 			var ank := j[3 + n] + Vector3(0, 0.10, -0.015)
-			list.append_array([[hip, knee, 0.12, Basis()], [knee, ank, 0.09, Basis()], [j[3 + n], j[3 + n], 0.09, Basis()]])
+			list.append_array([[hip, knee, 0.12 * (1.0 + flex[n]), Basis()], [knee, ank, 0.09, Basis()], [j[3 + n], j[3 + n], 0.09, Basis()]])
 		return list
 	if kind == "duskrunner":
-		var hinge := j[2] + Vector3(0, -0.045, 0.02)
-		var open := Basis(Vector3.RIGHT, j[11].x)
-		var list := [[b + Vector3(0, 0.04, -0.30), b + Vector3(0, 0, 0.32), 0.17, Basis()], [b + Vector3(0, 0.05, 0.30), j[1], 0.09, Basis()], [j[1], j[2] + Vector3(0, 0, -0.06), 0.07, Basis()], [j[2], j[2], 0.075, Basis()], [hinge, hinge, 0.02, open], [b + Vector3(0, 0.06, -0.34), j[3], 0.09, Basis()], [j[3], j[4], 0.03, Basis()]]
+		var hinge := j[2] + look * Vector3(0, -0.045, 0.02)
+		var open := look * Basis(Vector3.RIGHT, j[11].x)
+		var list := [[b + trunk * Vector3(0, 0.04, -0.30), b + trunk.z * 0.32, 0.17, trunk], [b + trunk * Vector3(0, 0.05, 0.30), j[1], 0.09, Basis()], [j[1], j[2] - look.z * 0.06, 0.07, Basis()], [j[2], j[2], 0.075, look], [hinge, hinge, 0.02, open], [b + trunk * Vector3(0, 0.06, -0.34), j[3], 0.09, Basis()], [j[3], j[4], 0.03, Basis()]]
 		for s in 2:
 			var k := 5 + s * 3
-			list.append_array([[b + Vector3(-0.095 if s == 0 else 0.095, 0.02, -0.15), j[k], 0.08, Basis()], [j[k], j[k + 1], 0.04, Basis()], [j[k + 1], j[k + 2], 0.028, Basis()], [j[k + 2], j[k + 2], 0.03, Basis(Vector3.RIGHT, p.pitch[s] * 0.8)]])
+			list.append_array([[b + trunk * Vector3(-0.095 if s == 0 else 0.095, 0.02, -0.15), j[k], 0.08 * (1.0 + flex[s]), Basis()], [j[k], j[k + 1], 0.04, Basis()], [j[k + 1], j[k + 2], 0.028, Basis()], [j[k + 2], j[k + 2], 0.03, Basis(Vector3.RIGHT, p.pitch[s] * 0.8)]])
 		return list
 	if not p.has("chest"): full(p)
 	var turn := Basis(p.chest as Quaternion)
@@ -315,9 +318,11 @@ static func moves(rest_bones: Array, now: Array) -> PackedVector4Array:
 			var b := is_now.normalized()
 			var turned := m * a
 			m = Basis(Quaternion(turned, b)) * m if turned.dot(b) > -0.999 else m
-			# stretched a little along its length when the joints ask for it
-			var s := is_now.length() / was.length() - 1.0
-			m = m * Basis(Vector3(1, 0, 0) + a * a.x * s, Vector3(0, 1, 0) + a * a.y * s, Vector3(0, 0, 1) + a * a.z * s)
+			# Stretch along the bone to meet the next joint. Muscles can thicken
+			# across the bone without displacing either endpoint.
+			var width: float = n[2] / r[2]
+			var s := is_now.length() / was.length() - width
+			m = m * Basis(Vector3(width, 0, 0) + a * a.x * s, Vector3(0, width, 0) + a * a.y * s, Vector3(0, 0, width) + a * a.z * s)
 		var o: Vector3 = n[0] - m * r[0]
 		for k in 3: out[i * 3 + k] = Vector4(m.x[k], m.y[k], m.z[k], o[k])
 	return out

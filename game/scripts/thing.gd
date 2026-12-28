@@ -54,11 +54,13 @@ static func cover(c: float) -> int: return roundi(smoothstep(0.24, 0.50, c + chi
 ## The material for a picture, with so much snow on it
 static func dressed(family: String, snow: int) -> ShaderMaterial:
 	var way: Array = WAYS.get(family, [0.0, 0.0])
-	var k := "%s%d" % [family if WAYS.has(family) else "still", snow]
+	var k := "%s%d" % [family if WAYS.has(family) or family == "coral" else "still", snow]
 	if not looks.has(k):
 		var m := ShaderMaterial.new()
 		m.shader = load("res://art/plant.gdshader")
 		m.set_shader_parameter("sway", way[0])
+		m.set_shader_parameter("submerged", family == "coral")
+		m.set_shader_parameter("flex", {"blades": 1.0, "dryblade": 1.0, "flower": 0.95, "fern": 0.86, "tuft": 0.74, "cattail": 0.72, "reed": 0.62, "bush": 0.33}.get(family, 0.0))
 		m.set_shader_parameter("leaves", way[1])
 		m.set_shader_parameter("snow", snow / 3.0)
 		m.set_shader_parameter("noise", load("res://art/noise.png"))
