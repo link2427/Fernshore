@@ -2,7 +2,7 @@ class_name UIRow extends Button
 ## A line in a list.
 
 var inner := MarginContainer.new()
-var title := Label.new()
+var title: Label
 var under: Label
 var picture: TextureRect
 

@@ -157,20 +157,19 @@ func _arrange(have: Dictionary) -> void:
 
 func refresh() -> void:
 	var have: Dictionary = main.me.bag
-	var now: String = str(have) + main.me.hold
+	var now: String = str(have) + main.me.hold + hud.open
 	if now == shown: return
 	shown = now
 	_arrange(have)
 	var craft: Object = main.mod.get("craft")
-	var full := 0
-	for i in QUICK: if places[i] != "": full = i + 1
 	for i in QUICK:
 		var k := places[i]
 		var n: int = have.get(k, 0)
 		var wear: float = craft.wear_of(k) if craft and craft.has_method("wear_of") and k != "" and Items.TOOLS.has(k) else -1.0
 		slots[i].put(k, n if not Items.TOOLS.has(k) else 1, k != "" and main.me.hold == k, wear)
 		slots[i].disabled = k != "" and n <= 0
-	bar.modulate.a = 1.0 if full > 0 else 0.0
+	var all := hud.open in ["bag", "craft"]
+	for i in QUICK: slots[i].visible = all or places[i] != ""
 
 func quick(i: int) -> void:
 	if i < 0 or i >= QUICK or places[i] == "" or main.me.dead: return
@@ -217,6 +216,7 @@ func _process(dt: float) -> void:
 	var falls := "storm" if sky.storm > 0.5 else "snow" if sky.snow > 0.15 else "rain" if sky.rain > 0.15 else "fog" if sky.fog > 0.4 else ""
 	dial.put(main.clock, main.days, sky.season, sky.year_part, falls, sky.temperature(main.me.position))
 	_show_effects()
+	refresh()
 
 func on_screen(p: Vector2) -> Vector2: return get_viewport().get_canvas_transform() * p / hud.scale.x
 
@@ -281,7 +281,7 @@ func _show_effects() -> void:
 func _draw_signs() -> void:
 	if main.me == null: return
 	var f := UILook.font(600)
-	var inner := Rect2(Vector2(34, 34), size - Vector2(68, 68))
+	var inner := Rect2(Vector2(40, 40), size - Vector2(80, 80))
 	var goals := []
 	for a: Actor in main.players():
 		if a == main.me: continue

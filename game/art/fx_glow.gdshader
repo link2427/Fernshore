@@ -29,7 +29,7 @@ void vertex() {
 	VERTEX = mat2(vec2(c, s), vec2(-s, c)) * VERTEX * size;
 	VERTEX += v * (1.0 - exp(-drag * age)) / max(drag, 0.001) + vec2(0.0, 0.5 * gravity * age * age);
 	VERTEX += wander * vec2(sin(age * (7.0 + r * 5.0) + r * 40.0) * 7.0 + sin(age * 3.1 + r * 90.0) * 6.0, cos(age * (6.0 + r * 6.0) + r * 70.0) * 5.0);
-	fade = t > 1.0 ? 0.0 : (1.0 - smoothstep(hold, 1.0, t)) * smoothstep(0.0, 0.06, t + step(hold, 0.0) * 0.06);
+	fade = t > 1.0 ? 0.0 : (1.0 - smoothstep(hold, 1.0, t)) * clamp(age * 20.0, 0.0, 1.0);
 	UV = (vec2(mod(cell, 4.0), floor(cell / 4.0)) + UV) / 4.0;
 }
 void fragment() {

@@ -241,7 +241,7 @@ func click(at: Vector2) -> void:
 	for down: bool in [true, false]:
 		var e := InputEventMouseButton.new()
 		e.button_index = MOUSE_BUTTON_LEFT
-		e.position = get_viewport().get_screen_transform() * at
+		e.position = get_viewport().get_screen_transform() * (at * main.hud.scale.x)
 		e.global_position = e.position
 		e.pressed = down
 		Input.parse_input_event(e)      # both at once, so the real mouse cannot get in between

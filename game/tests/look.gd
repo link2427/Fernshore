@@ -75,7 +75,9 @@ func gallery() -> void:
 	for n: String in ["health", "stamina", "energy", "water", "protein", "warmth", "blood", "sleep", "sick", "bleeding", "wet", "cold", "heat", "broken_bone", "load", "wind", "time", "sun", "moon", "rain", "snow", "friend", "danger", "lock", "search", "close", "left", "right"]:
 		if not UI.has_icon(n): check("there is a sign for " + n, false)
 	check("an unknown name gets a plain mark", UI.icon("no such thing") != null and not UI.has_icon("no such thing"))
-	check("a tooltip can be made", UI.item_tip("berries").get_child_count() > 2)
+	var tip: Control = UI.item_tip("berries")
+	check("a tooltip can be made", tip.get_child_count() > 2)
+	tip.free()
 	var yes := []
 	var d := UI.confirm("Delete island 3?", "Delete", func() -> void: yes.append(1), "It cannot be brought back.")
 	await wait(0.2)
@@ -255,11 +257,13 @@ func marks() -> void:
 	var at := open_land(main.island.start)
 	main.me.position = at
 	main.camera.position = at
-	await wait(0.4)
-	for i in 7: for k: String in ["footprint", "claw", "blood", "scorch", "ring"]: fx.mark(k, at + Vector2(-260 + i * 24, -120 + 44 * ["footprint", "claw", "blood", "scorch", "ring"].find(k)), Vector2.RIGHT)
+	main.camera.zoom = Vector2(2.4, 2.4)
+	main.tell_all("fire", [1, at + Vector2(40, 30), 300.0])
+	await wait(0.6)
+	for i in 7: for k: String in ["footprint", "claw", "blood", "scorch", "ring"]: fx.mark(k, at + Vector2(-230 + i * 24, -90 + 44 * ["footprint", "claw", "blood", "scorch", "ring"].find(k)), Vector2.RIGHT)
 	var n := 0
 	for k: String in Fx.BURSTS:
-		fx.burst(k, at + Vector2(60 + n % 4 * 90, -120 + n / 4 * 80), Vector2.UP, 2.0)
+		fx.burst(k, at + Vector2(-20 + n % 5 * 55, -110 + n / 5 * 60), Vector2.UP, 2.0)
 		n += 1
 	fx.burst("nothing like it", at)
 	fx.everywhere("burst", "spark", at)

@@ -5,8 +5,8 @@ class_name Fx extends Module
 
 ## [picture, seconds, how many, size, layer, glows, more for the shader]
 const MARKS := {
-	"footprint": [0, 50.0, 360, 6.4, -7, false, {"hold": 0.5}], "claw": [1, 60.0, 300, 11.0, -7, false, {"hold": 0.5}], "blood": [2, 110.0, 260, 9.0, -7, false, {"hold": 0.7}],
-	"scorch": [3, 160.0, 40, 44.0, -8, false, {"hold": 0.6}], "ring": [4, 1.5, 120, 10.0, -6, false, {"grow": 3.4}], "mud": [0, 90.0, 120, 6.6, -7, false, {"hold": 0.5}],
+	"footprint": [0, 50.0, 360, 6.4, -5, false, {"hold": 0.5}], "claw": [1, 60.0, 300, 11.0, -5, false, {"hold": 0.5}], "blood": [2, 110.0, 260, 9.0, -5, false, {"hold": 0.7}],
+	"scorch": [3, 160.0, 40, 44.0, -5, false, {"hold": 0.6}], "ring": [4, 1.5, 120, 10.0, -5, false, {"grow": 3.4}], "mud": [0, 90.0, 120, 6.6, -5, false, {"hold": 0.5}],
 }
 ## the same, then: how many at once, speed, how wide they spread, colour
 const BURSTS := {
@@ -46,6 +46,9 @@ var today := 0
 
 func _ready() -> void:
 	on = DisplayServer.get_name() != "headless"
+	over.hide()
+	add_child(over)
+	over.add_child(post)
 	if not on: return
 	sheet = _pictures()
 	look.shader = load("res://art/post.gdshader")
@@ -54,9 +57,6 @@ func _ready() -> void:
 	post.material = look
 	post.set_anchors_preset(Control.PRESET_FULL_RECT)
 	post.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	over.add_child(post)
-	over.hide()
-	add_child(over)
 
 func _pictures() -> Texture2D:
 	var soft := '<radialGradient id="s"><stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset=".45" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>'

@@ -20,7 +20,7 @@ const LOOK := {
 	"skin": [Color(1, 1, 1), Color(1.13, 1.20, 1.24), Color(1.05, 1.08, 1.08), Color(0.84, 0.76, 0.68), Color(0.60, 0.50, 0.43), Color(0.40, 0.32, 0.28)],
 	"tone": [Color(0.23, 0.14, 0.09), Color(0.08, 0.07, 0.07), Color(0.42, 0.25, 0.12), Color(0.86, 0.66, 0.36), Color(0.52, 0.24, 0.13), Color(0.80, 0.79, 0.77)],
 	"hair": ["", "hair_tail", "hair_long", "hair_knot", "hair_curls", "hair_braids"],
-	"cloth": [Color(0.66, 0.40, 0.23), Color(0.36, 0.50, 0.58), Color(0.42, 0.52, 0.28), Color(0.62, 0.26, 0.22), Color(0.72, 0.62, 0.40), Color(0.44, 0.34, 0.52), Color(0.30, 0.34, 0.36), Color(0.78, 0.74, 0.66)],
+	"cloth": [Color(0.58, 0.40, 0.27), Color(0.34, 0.44, 0.50), Color(0.38, 0.44, 0.28), Color(0.54, 0.27, 0.22), Color(0.64, 0.55, 0.38), Color(0.40, 0.33, 0.44), Color(0.27, 0.30, 0.32), Color(0.66, 0.62, 0.54)],
 }
 const TILT := 0.87
 const LEFT_FROM := {"left_arm": [3, 4], "right_arm": [5, 6], "left_leg": [7, 8], "right_leg": [9, 10]}
@@ -30,7 +30,7 @@ static var stand_ins := {      # what a tool looks like in the hand when it has 
 	"shovel": "shovel", "spade": "shovel", "digging": "shovel", "hoe": "hoe", "rod": "rod", "fishing": "rod", "pole": "rod", "staff": "spear", "crutch": "rod", "pot": "pot", "bucket": "pot", "waterskin": "pot", "bowl": "pot",
 }
 static var MATERIAL := {       # colours of what things are made of, by a word in their name
-	"fur": Color(0.52, 0.38, 0.26), "wool": Color(0.92, 0.88, 0.78), "hide": Color(0.66, 0.48, 0.32), "leather": Color(0.50, 0.32, 0.20), "bone": Color(1.0, 0.94, 0.80), "tooth": Color(1.0, 0.94, 0.80),
+	"fur": Color(0.52, 0.38, 0.26), "wool": Color(0.92, 0.88, 0.78), "hide": Color(0.66, 0.48, 0.32), "leather": Color(0.50, 0.32, 0.20), "bone": Color(0.74, 0.68, 0.55), "tooth": Color(1.0, 0.94, 0.80),
 	"grass": Color(0.72, 0.68, 0.36), "straw": Color(0.94, 0.78, 0.44), "fibre": Color(0.66, 0.66, 0.42), "bark": Color(0.46, 0.34, 0.24), "linen": Color(0.94, 0.90, 0.80), "cloth": Color(0.80, 0.72, 0.58), "feather": Color(0.46, 0.60, 0.66),
 	"scale": Color(0.42, 0.50, 0.36), "plate": Color(0.60, 0.58, 0.50), "bronze": Color(0.98, 0.66, 0.32), "copper": Color(0.98, 0.52, 0.32), "iron": Color(0.60, 0.62, 0.68), "steel": Color(0.80, 0.84, 0.92), "obsidian": Color(0.20, 0.18, 0.26), "flint": Color(0.50, 0.44, 0.40),
 }
@@ -336,7 +336,7 @@ func looks() -> Dictionary:
 	var l: Dictionary = traits.get("look", {})
 	if l.is_empty():
 		var h := absi(hash(title) * 7919 + hash(title + "x"))
-		l = {"skin": h % 6, "hair": h / 7 % 6, "tone": h / 43 % 5, "beard": h / 11 % 2 == 0, "cloth": h / 101 % 8}
+		l = {"skin": h % 6, "hair": h / 7 % 6, "tone": [0, 0, 1, 2, 3, 0, 2, 4, 1][h / 43 % 9], "beard": h / 11 % 2 == 0, "cloth": h / 101 % 8}
 	return l
 
 func _dress(f: int) -> void:
@@ -566,3 +566,7 @@ func _draw_over() -> void:
 	var y: float = -44.0 - traits.get("fly", 0.0) * Art.M
 	over.draw_rect(Rect2(-17, y - 1, 34, 5), Color(0.05, 0.06, 0.06, 0.7 * a))
 	over.draw_rect(Rect2(-16, y, 32.0 * hp / FULL[kind], 3), Color(0.83, 0.32, 0.26, a))
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_PREDELETE: return
+	for s: Node in [held, held_behind, over, art, shadow]: if is_instance_valid(s) and s.get_parent() == null: s.free()      # parts an animal never used
