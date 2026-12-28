@@ -152,7 +152,7 @@ func _mine(dt: float) -> void:
 			draw = -1.0
 	if dash_for > 0.0:
 		dash_for -= dt
-		me.position = main.island.slide(me.position, dash * 470.0 * minf(dt, 0.05), 9.0, func(p: Vector2) -> bool: return main.passable(me, p))
+		me.position = main.island.slide(me.position, dash * 300.0 * minf(dt, 0.05), 9.0, func(p: Vector2) -> bool: return main.passable(me, p))
 		me.goal = me.position
 	if shove.length() > 2.0:
 		var go := shove * minf(1.0, dt * 7.0)

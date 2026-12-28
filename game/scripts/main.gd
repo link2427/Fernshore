@@ -714,7 +714,7 @@ func _host_step(dt: float) -> void:
 			if a.back <= 0.0: revive(a)
 			continue
 		var b := a.body
-		b.step(dt, a.moving, a.running)
+		b.step(dt * Body.PACE, a.moving, a.running)
 		if b.starving() or b.water <= 0.0: harm(a, dt * 1.0, false, {"kind": "hunger"})
 		elif b.energy > Body.HUNGRY and b.water > 30.0: a.hp = minf(100.0, a.hp + dt * (0.7 if b.protein > 0.0 else 0.25))
 		if tick: tell_stats(a)
@@ -786,14 +786,20 @@ func walk(way: Vector2, run: bool, dt: float) -> void:
 	me.wind = clampf(me.wind + (-7.0 if me.running else 7.0 if me.moving else 14.0) * dt, 0.0, most)
 	if me.wind <= 0.0: me.winded = true      # out of breath: walk until some is back
 	elif me.wind > most * 0.25: me.winded = false
-	if not me.moving: return
+	if not me.moving and me.speed.length() < 1.0:
+		me.speed = Vector2.ZERO
+		return
 	var speed := (RUN if me.running else WALK) * me.body.speed()
 	if island.ground(me.position) in [Island.SHALLOW, Island.RIVER]: speed *= 0.6
 	for m: Module in mod.values(): speed *= m.speed(me)
 	if speed <= 0.0:      # sitting: something else moves them
 		me.moving = false
+		me.speed = Vector2.ZERO
 		return
-	me.position = island.slide(me.position, way.limit_length(1.0) * speed * minf(dt, 0.05), 9.0, func(p: Vector2) -> bool: return passable(me, p))
+	dt = minf(dt, 0.05)
+	var from := me.position
+	var want := way.limit_length(1.0) * speed if me.moving else Vector2.ZERO
+	me.position = island.slide(me.position, me.push(want, Actor.GRIP, dt) * dt, 9.0, func(p: Vector2) -> bool: return passable(me, p))
 	for o: Dictionary in mod.objects.near(me.position, 90.0):
 		var gap: float = mod.objects.solid(o)
 		var away: Vector2 = me.position - o.pos
@@ -801,6 +807,7 @@ func walk(way: Vector2, run: bool, dt: float) -> void:
 		var out: Vector2 = o.pos + (away.normalized() if away.length() > 0.01 else Vector2.RIGHT) * (gap + 9.0)
 		if passable(me, out): me.position = out
 	me.goal = me.position
+	if me.position.distance_to(from) < me.speed.length() * dt * 0.5: me.speed = (me.position - from) / maxf(dt, 0.001)      # against a wall
 	me.face(way)
 
 func swing_at(aim: Vector2) -> void:

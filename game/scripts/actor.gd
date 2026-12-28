@@ -15,8 +15,9 @@ const STRIDE := {"player": [1.10, 2.44], "fernback": [0.56, 1.09], "duskrunner":
 const STEP_OF := {"sneak": 0.95, "crawl": 0.52, "haul": 0.95, "climb": 0.66}
 const FREE := ["stand", "breathe", "walk", "run", "hit"]      # these are worked out in pose.gd; the others flow through the frames of person.json
 const SLOWLY := {"dead": 0.55, "sleep": 0.9, "sit": 0.6, "faint": 0.6, "dodge": 0.10, "stagger": 0.12, "draw": 0.14, "swim": 0.35}      # seconds to get into a pose
-const WALK := 125.0            # how fast people walk and run, units a second
-const RUN := 200.0
+const WALK := 52.0             # how fast people walk and run, units a second
+const RUN := 112.0
+const GRIP := 230.0            # how quickly they gather speed and stop, units a second each second
 const POSES := {               # people: first frame, how many
 	"stand": [0, 1], "walk": [1, 8], "hit": [9, 3], "dead": [12, 1], "run": [13, 8], "crouch": [21, 1], "sneak": [22, 4], "crawl": [26, 4], "swim": [30, 4], "climb": [34, 4],
 	"carry": [38, 1], "haul": [39, 4], "sleep": [43, 1], "stagger": [44, 2], "eat": [46, 2], "dodge": [48, 2], "aim": [50, 1], "bow": [51, 1], "draw": [52, 1], "faint": [53, 1], "sit": [54, 1], "breathe": [55, 1],

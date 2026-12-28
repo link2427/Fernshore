@@ -196,7 +196,7 @@ func food() -> void:
 	Items.add("test_hare", "Hare", {"food": [300.0, 40.0, 0.0, 20.0, 0.0], "nutrition": {"fat": 3.0}})
 	for day in 5:
 		for i in 4: n.ate(main.me, "test_hare")
-		pass_time(480.0)
+		pass_time(main.DAY)
 	check("only lean meat: no carbohydrates, the food is wasted", p.carbs <= 0.0 and n.wastes(p) and main.me.body.uses < 0.5, p)
 	check("scurvy comes", main.mod.medical.of(main.me).ill.has("scurvy") or p.c < 12.0, p.c)
 	p.c = 0.0

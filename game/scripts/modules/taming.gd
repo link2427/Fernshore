@@ -155,7 +155,7 @@ func think(a: Actor, t: float) -> bool:
 			if m.lost > 7.0:
 				m.best = d
 				m.lost = 0.0
-		m.pace = s.run * 0.95 if d > 230.0 or owner_is.running else maxf(s.walk, 125.0 if owner_is.moving else s.walk)
+		m.pace = s.run * 0.95 if d > 230.0 or owner_is.running else maxf(s.walk, Actor.WALK * 1.05 if owner_is.moving else s.walk)
 	elif m["for"] <= 0.0:
 		m["best"] = INF
 		m.do = "idle"
@@ -332,7 +332,7 @@ func use(a: Actor, r: Dictionary) -> bool:
 
 func speed(a: Actor) -> float:
 	var b: Actor = main.actors.get(a.traits.get("ride", 0))
-	return 1.0 if b == null else Species.of(b.kind).run / 140.0 * (1.0 - 0.5 * b.traits.get("limp", 0.0))
+	return 1.0 if b == null else Species.of(b.kind).run / 77.0 * (1.0 - 0.5 * b.traits.get("limp", 0.0))
 
 func step(_dt: float) -> void:
 	for a: Actor in main.players():
