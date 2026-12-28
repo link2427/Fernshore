@@ -405,7 +405,7 @@ func _haul() -> void:
 # ------------------------------------------------------------ traps (host)
 func _arm(o: Dictionary) -> void: o.data.at = now() + randf_range(0.3, 1.0) * main.DAY
 
-func _traps() -> void:
+func _traps() -> void:      # often: something that runs is over a trap in a moment
 	for o: Dictionary in main.mod.objects.all.values():
 		var b := kind_of(o)
 		if not b.has("trap") or not built(o) or o.data.get("sprung", false): continue
@@ -455,14 +455,13 @@ func _keep_out(dt: float) -> void:
 
 # ------------------------------------------------------------ time (host)
 func host_step(dt: float) -> void:
-	_keep_out(dt)
 	trap_wait -= dt
 	haul_wait -= dt
 	if haul_wait <= 0.0:
 		haul_wait = 0.12
 		_haul()
 	if trap_wait <= 0.0:
-		trap_wait = 0.25
+		trap_wait = 0.05
 		_traps()
 
 func host_tick() -> void:
@@ -690,6 +689,9 @@ func _change(n: Node2D, o: Dictionary) -> void:
 		n.get_node("Shadow").modulate.a = 0.35 * part
 	n.get_node("Shadow").modulate.a = 1.0 if built(o) else 0.3
 	if ACTS.get(o.kind, {}).has("look"): ACTS[o.kind].look.call(n, o)
+
+func _process(dt: float) -> void:      # after the animals have moved
+	if main.playing and main.hosting: _keep_out(dt)
 
 func step(dt: float) -> void:
 	if main.me == null: return
