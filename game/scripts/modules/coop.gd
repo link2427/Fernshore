@@ -207,8 +207,10 @@ func step(_dt: float) -> void:
 	if by:
 		main.me.position = by.position + Vector2(0, 1)
 		main.me.goal = main.me.position
-	for o: Dictionary in main.mod.objects.of("big_log"):      # a held log follows its bearers; every computer works that out for itself
-		if o.data.held.is_empty(): continue
+	for who: Actor in main.players():      # a held log follows its bearers; every computer works that out for itself
+		if not who.traits.has("hauling"): continue
+		var o: Dictionary = main.mod.objects.all.get(who.traits.hauling, {})
+		if o.is_empty() or o.data.held.is_empty() or o.data.held[0] != who.id: continue
 		var a: Actor = main.actors.get(o.data.held[0])
 		var b: Actor = main.actors.get(o.data.held[1]) if o.data.held.size() > 1 else null
 		if a == null: continue

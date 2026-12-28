@@ -354,6 +354,16 @@ func keep2() -> void:
 	check("the log is there", main.mod.objects.of("big_log").size() == 1)
 	done()
 
+func cost() -> void:
+	start()
+	for k: String in Medical.KINDS: main.mod.medical.wound(main.me, k, "belly", 0.4)
+	for m: String in ["medical", "nutrition", "coop"]:
+		for f: String in ["step", "host_step"]:
+			var t := Time.get_ticks_usec()
+			for i in 1000: main.mod[m].call(f, 0.0001)
+			print("[cost] %s.%s %.1f us" % [m, f, (Time.get_ticks_usec() - t) / 1000.0])
+	done()
+
 ## For looking at:  --bot=medical:look
 func look() -> void:
 	start()
