@@ -10,3 +10,4 @@
 
 # Copies Windows makes of a library in use
 game/addons/**/~*
+__pycache__/

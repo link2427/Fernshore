@@ -29,6 +29,7 @@ func meadow() -> Vector2:
 		var p: Vector2 = main.island.land_near(main.animals.rng, main.island.start, 100.0, 2500.0)
 		if p == Vector2.INF: continue
 		if not range(48).all(func(k: int) -> bool: return main.island.ground(p + Vector2.from_angle(k * TAU / 16) * (60.0 + 60.0 * (k / 16))) in [Island.GRASS, Island.FOREST]): continue
+		if not range(16).all(func(k: int) -> bool: return main.island.walkable(p + Vector2.from_angle(k * TAU / 8) * (20.0 + 20.0 * (k / 8)))): continue
 		for id: int in main.island.near(p, 260.0):
 			main.island.cells[main.island.cell_of(main.island.things[id].pos)].erase(id)
 		return main.mod.build.snap("floor", p, 0)
@@ -318,6 +319,7 @@ func food() -> void:
 	check("rack", not r.is_empty())
 	await ask("make", ["dried_meat", {"#meat": "raw_meat"}])
 	check("hung up to dry", r.data.get("q", []).size() == 1, r.data)
+	await until(func() -> bool: return r.data.q[0].end > 0.0, 3.0)      # the rack has begun
 	main.clock += 0.35
 	check("dried", await until(func() -> bool: return r.data.get("out", {}).has("dried_meat"), 3.0), r.data)
 	# fishing
@@ -325,6 +327,7 @@ func food() -> void:
 	for i in 60:
 		var p := Vector2(q.x, q.y + i * 4.0)
 		if main.island.walkable(p):
+			for id: int in main.island.near(p, 120.0): main.island.cells[main.island.cell_of(main.island.things[id].pos)].erase(id)      # no reeds in the way
 			await stand(p)
 			break
 	main.me.body.water = 100.0

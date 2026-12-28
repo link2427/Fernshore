@@ -25,6 +25,7 @@ var skies := {}                # chunk -> [rain, warmth], for this round
 var turn: Array = []
 var turn_wait := 0.0
 var due := 0.0
+var pace := 0.0                # cells per second
 var next_id := FIRST_SOWN
 var parched := {}              # plants short of water, and for how long
 var send_wait := 0.0
@@ -109,7 +110,7 @@ func host_step(dt: float) -> void:
 	time += dt
 	turn_wait -= dt
 	if turn_wait <= 0.0: _round()
-	due += turn.size() * dt / ROUND * 1.3
+	due += pace * dt
 	while due >= 1.0 and not turn.is_empty():
 		due -= 1.0
 		cell(turn.pop_back())
@@ -135,6 +136,7 @@ func _round() -> void:
 				if x * x + y * y > r * r or active.has(c) or not main.island.is_known(main.island.chunk_of(middle(c))): continue
 				active[c] = true
 				turn.append(c)
+	pace = turn.size() / ROUND * 1.3      # a little faster than needed, so nothing is left when the next round starts
 	if soil.size() > 9000: _forget()
 
 func _forget() -> void:

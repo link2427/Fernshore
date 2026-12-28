@@ -2,6 +2,18 @@
 
 The part under a version's number is shown in the launcher and on its release page.
 
+## 0.6
+
+- New look: people and animals are live 3D figures that show clothes, hair, packs and tools.
+- New plants, rocks, water and ground for every kind of land.
+- A closer camera. Zoom with the mouse wheel or + and -.
+- Slower, smoother walking and running, with weight behind it.
+- Living land: rain and soil make plants grow, spread or wither.
+- Animals eat, drink, sleep, breed, grow up and age.
+- A day lasts 15 minutes. Hunger and thirst keep the same pace per day.
+- Fixed: friends sometimes did not see an animal's name, size or owner.
+- Everybody playing together needs this version.
+
 ## 0.5
 
 - New worlds are bigger and more varied. Older islands still open.

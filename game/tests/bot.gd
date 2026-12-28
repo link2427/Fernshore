@@ -497,9 +497,10 @@ func body() -> void:
 	main.host_game("Hosty", 0, n)
 	check("0.2 island opens", main.playing and absf(main.me.body.energy - 600.0) < 5.0 and absf(main.me.body.water - 40.0) < 1.0)
 	check("on its own small island", not main.island is World and main.island.things.size() > 600 and main.island.things[5].left == 0 and main.island.things[9].left == 1, main.island.things.size())
+	main.clock = 0.5      # plants need light, and every patch of land gets its turn
 	check("things grow back there", await until(func() -> bool:
 		if main.island.changed.has(5): main.island.changed[5][1] = 0.0
-		return main.island.things[5].left > 0, 5.0))
+		return main.island.things[5].left > 0, 15.0))
 	# running uses breath
 	main.me.wind = 10.0
 	main.set_process(false)

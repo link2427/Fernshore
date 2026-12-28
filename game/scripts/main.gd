@@ -46,6 +46,7 @@ var stat_wait := 0.0
 var use_wait := 0.0
 var hint := ""
 var mod: Dictionary = {}       # every module by name: main.mod.sky, main.mod.medical ... see modules.gd
+var heard_traits := {}         # friend: the last word about each actor, which can come before the actor itself
 var told_traits := {}          # host: what every friend was last told about each actor
 
 func _ready() -> void:
@@ -213,6 +214,7 @@ func stop(why := "") -> void:
 	save()
 	for m: Module in mod.values(): m.clear()
 	told_traits.clear()
+	heard_traits.clear()
 	joining = false
 	playing = false
 	hosting = false
@@ -324,6 +326,7 @@ func snapshot(time: float, day: int, list: Array, herd := PackedInt32Array(), wh
 		if a == null or a.kind != Species.ORDER[f >> 8 & 255]:
 			if a: drop_actor(id)
 			a = add_actor(id, Species.ORDER[f >> 8 & 255], Vector2(herd[i + 1], herd[i + 2]))
+			if heard_traits.has(id): a.traits = heard_traits[id]
 		a.goal = Vector2(herd[i + 1], herd[i + 2])
 		a.aim = wrapf((f >> 16 & 255) * TAU / 256.0, -PI, PI)
 		a.moving = f & 8 != 0
@@ -420,7 +423,9 @@ func _told(what: String, data: Variant) -> void:
 			if me:
 				me.position = data
 				me.goal = data
-		"traits": if actors.has(data[0]): actors[data[0]].traits = data[1]
+		"traits":
+			heard_traits[data[0]] = data[1]
+			if actors.has(data[0]): actors[data[0]].traits = data[1]
 
 func _set_left(id: int, n: int) -> void:
 	island.set_left(id, n)
