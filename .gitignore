@@ -7,3 +7,6 @@
 /dist/
 /launcher/bin/
 /launcher/obj/
+
+# Copies Windows makes of a library in use
+game/addons/**/~*
