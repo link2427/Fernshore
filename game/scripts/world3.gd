@@ -34,6 +34,8 @@ const WAY_UP := 0.075         # where the noise `paths` is this close to 0, a cl
 const FINE := 71              # relief, biomes and lava: samples along each side, RIM units past the chunk's edge
 const RIM := 160.0
 const HILL := 16.0
+const ZONE := 8192.0
+const NONE := []
 
 ## x, y, size, then what is added to the climate (above 0 is colder), the damp and the oddness
 const ISLES := [
@@ -52,6 +54,7 @@ var bogs := FastNoiseLite.new()
 var isles := []               # [middle, size, climate, damp, odd, name]
 var marks: Array[Dictionary] = []      # landmarks: {"name", "kind", "pos", "size", "turn"}
 var raised: Array[Dictionary] = []     # those that change the shape of the land
+var near_raised := {}         # the same by squares of ZONE, so that most places need not look at them all
 var springs: Array[Dictionary] = []
 var tars: Array[Dictionary] = []
 var blocks: Array[Vector3] = []        # x, y, radius of what cannot be walked through
@@ -116,7 +119,7 @@ func height(p: Vector2) -> float:
 	var inn := inland(p)
 	var h := clampf(inn / 3500.0, -1.0, 1.0) * 0.45 + land.get_noise_2dv(p) * 0.55
 	if inn > 0.0: h -= smoothstep(0.34, 0.50, lakes.get_noise_2dv(p)) * 0.95
-	for m in raised:
+	for m: Dictionary in near_raised.get(Vector2i((p / ZONE).floor()), NONE):
 		var d: float = p.distance_squared_to(m.pos) / (m.size * m.size)
 		if d < 1.0: h = lerpf(h, maxf(h, 0.42), smoothstep(1.0, 0.75, d))
 	if h < 0.0 and inn < 6000.0 and inn > -14000.0:      # warm seas are shallow for a long way
@@ -128,7 +131,7 @@ func ground_height(p: Vector2) -> float: return height(p)
 func climate(p: Vector2) -> float:
 	if in_cave(p): return Island.cave.climate(p)
 	var s := isle(p)
-	return weather.get_noise_2dv(p) * 0.75 - p.y / MAIN * 0.62 + (s[2] if s else 0.0)
+	return clampf(weather.get_noise_2dv(p) * 0.75 - p.y / MAIN * 0.62 + (s[2] if s else 0.0), -0.85, 0.80)
 
 func wood(p: Vector2) -> float:
 	if in_cave(p): return Island.cave.wood(p)
@@ -143,7 +146,7 @@ func relief(p: Vector2, h: float) -> float:
 	var k := smoothstep(0.03, 0.24, h)
 	if k <= 0.0: return 0.5
 	var t := 0.5 + k * (maxf(0.0, mounts.get_noise_2dv(p) * 8.5 - 0.7) + hills.get_noise_2dv(p) * 0.85)
-	for m in raised:
+	for m: Dictionary in near_raised.get(Vector2i((p / ZONE).floor()), NONE):
 		var away: Vector2 = p - m.pos
 		var d: float = away.length() / m.size
 		if d > 1.0: continue
@@ -163,15 +166,19 @@ func cliff(p: Vector2) -> int:
 	if p.x > 199000.0 or absf(paths.get_noise_2dv(p)) < WAY_UP: return 0
 	var t := relief(p, height(p))
 	var l := floorf(t)
+	var part := t - l
+	var steep: bool = near_raised.has(Vector2i((p / ZONE).floor()))      # elsewhere the land rises so slowly that most places need no closer look
+	if part > 0.5 and part < 0.92 and not steep: return 0
 	var down := p + Vector2(0, FACE)
-	if t - l < 0.75 and floorf(relief(down, height(down))) < l: return 1
+	if (part < 0.5 or steep) and floorf(relief(down, height(down))) < l: return 1
+	if part > 0.08 and part < 0.92 and not steep: return 0
 	for o: Vector2 in [Vector2(-9, 0), Vector2(9, 0), Vector2(0, -9)]:
 		if floorf(relief(p + o, height(p + o))) != l: return 2
 	return 0
 
 func lava(p: Vector2) -> float:      # above 0 it burns
 	var best := -1.0
-	for m in raised:
+	for m: Dictionary in near_raised.get(Vector2i((p / ZONE).floor()), NONE):
 		if m.kind != "volcano": continue
 		var away: Vector2 = p - m.pos
 		var d: float = away.length() / m.size
@@ -190,14 +197,14 @@ func current(p: Vector2) -> Vector2:
 	return (Vector2(damps.get_noise_2dv((p + Vector2(0, e)) * 1.7) - n, n - damps.get_noise_2dv((p + Vector2(e, 0)) * 1.7)) * 1500.0).limit_length(26.0)
 
 func river(p: Vector2) -> float:      # no water runs over a volcano
-	for m in raised: if m.kind == "volcano" and p.distance_squared_to(m.pos) < m.size * m.size: return -1.0
+	for m: Dictionary in near_raised.get(Vector2i((p / ZONE).floor()), NONE): if m.kind == "volcano" and p.distance_squared_to(m.pos) < m.size * m.size: return -1.0
 	return super(p)
 
 func boggy(p: Vector2) -> float:      # how much of the land here is pools
-	for list: Array[Dictionary] in [springs, tars]:
-		for m in list:
-			var d: float = p.distance_to(m.pos) / m.size
-			if d < 1.0: return smoothstep(1.0, 0.8, d) * 0.95
+	for m: Dictionary in near_raised.get(Vector2i((p / ZONE).floor()), NONE):
+		if m.kind == "volcano" or m.kind == "split": continue
+		var d: float = p.distance_to(m.pos) / m.size
+		if d < 1.0: return smoothstep(1.0, 0.8, d) * 0.95
 	return smoothstep(0.20, 0.34, damp(p)) * smoothstep(0.30, 0.18, absf(climate(p) + 0.04))
 
 func bog(p: Vector2) -> float:
@@ -213,15 +220,13 @@ func biome_number(p: Vector2, h: float, t: float) -> int:
 	if in_cave(p): return maxi(CAVE_FLOOR, NAMES.find(Island.cave.biome(p)))
 	var c := climate(p) + maxf(0.0, t - 2.8) * 0.10
 	if h < 0.0 and not (h > -0.05 and c < 0.05 and damp(p) > 0.04 and inland(p) < 5000.0): return CORAL if c < -0.06 and h > -0.30 and inland(p) < 9000.0 and inland(p) > -9000.0 else SEA if inland(p) < 7000.0 else LAKE
-	for m in raised:
+	for m: Dictionary in near_raised.get(Vector2i((p / ZONE).floor()), NONE):
 		if m.kind == "volcano" and p.distance_to(m.pos) < m.size * (0.80 + land.get_noise_2dv(p) * 0.25): return LAVA if lava(p) > 0.0 else VOLCANO
 	var w := damp(p)
 	if h < 0.16 and c < 0.05 and w > 0.04 and inland(p) < 5000.0: return MANGROVE
 	if h < 0.09: return BEACH
-	for m in springs:
-		if p.distance_to(m.pos) < m.size * (0.86 + land.get_noise_2dv(p) * 0.3): return SPRINGS
-	for m in tars:
-		if p.distance_to(m.pos) < m.size * (0.86 + land.get_noise_2dv(p) * 0.3): return TAR
+	for m: Dictionary in near_raised.get(Vector2i((p / ZONE).floor()), NONE):
+		if m.kind in ["springs", "tar"] and p.distance_to(m.pos) < m.size * (0.86 + land.get_noise_2dv(p) * 0.3): return SPRINGS if m.kind == "springs" else TAR
 	var s := isle(p)
 	var o: float = odds.get_noise_2dv(p) + (s[4] if s else 0.0)
 	if c > 0.38: return GLACIER if o > 0.10 or t > 4.0 else SNOW
@@ -239,7 +244,7 @@ func biome(p: Vector2) -> String:
 	var h := height(p)
 	return NAMES[biome_number(p, h, relief(p, h))]
 
-func frozen(p: Vector2) -> bool: return climate(p) + chill > (0.40 if inland(p) > 7000.0 or height(p) > 0.0 else 0.95)
+func frozen(p: Vector2) -> bool: return climate(p) + chill > (0.40 if inland(p) > 7000.0 or height(p) > 0.0 else 1.0)
 
 func ground(p: Vector2) -> int:
 	if in_cave(p):
@@ -317,6 +322,10 @@ func _place_marks() -> void:
 func _mark(name: String, kind: String, size: float, p: Vector2, rng: RandomNumberGenerator) -> void:
 	var m := {"name": name, "kind": kind, "pos": p, "size": size, "turn": rng.randf_range(-0.6, 0.6)}
 	marks.append(m)
+	if kind in ["volcano", "split", "springs", "tar"]:
+		var a := Vector2i(((p - Vector2(size, size)) / ZONE).floor())
+		var b := Vector2i(((p + Vector2(size, size)) / ZONE).floor())
+		for x in range(a.x, b.x + 1): for y in range(a.y, b.y + 1): near_raised.get_or_add(Vector2i(x, y), []).append(m)
 	match kind:
 		"volcano", "split": raised.append(m)
 		"springs":
@@ -477,7 +486,7 @@ func work(c: Vector2i) -> Dictionary:
 			var p := corner + Vector2(x, y) * HILL - Vector2(RIM, RIM)
 			var h := height(p)
 			var t := relief(p, h) if not cave else 0.5
-			var b := biome_number(p, h, t)
+			var b := biome_number(p, h, t) if x % 2 == 0 and y % 2 == 0 or cave else int(kinds[(y - y % 2) * FINE + x - x % 2])
 			if b == CAVE_WALL: t = 1.6
 			kinds[i / 4] = b
 			more[i] = t

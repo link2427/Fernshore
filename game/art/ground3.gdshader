@@ -235,7 +235,7 @@ void fragment() {
 	float in_pond = smoothstep(-0.03, 0.03, pond + spill * step(-0.95, d.b)) * step(0.0, h) * (b1 == 17 ? 0.0 : 1.0);
 	float sea = cave ? 0.0 : smoothstep(0.0, 0.006, deep);
 	float wet = max(sea, in_pond);
-	float ice = wet * smoothstep(0.40, 0.44, cold + small * 0.05) * float(b1 != 14 && b1 != 11 && !cave) * ((b1 == 16 || b1 == 15 || b1 == 0) && sea > 0.5 ? smoothstep(0.94, 0.98, cold) : 1.0);
+	float ice = wet * smoothstep(0.40, 0.44, cold + small * 0.05) * float(b1 != 14 && b1 != 11 && !cave) * ((b1 == 16 || b1 == 15 || b1 == 0) && sea > 0.5 ? smoothstep(0.98, 1.02, cold) : 1.0);
 	bool tar = b1 == 11 && sea < 0.5;
 	NORMAL = normalize(vec3(small * 0.5 - (tl - tr) * 0.6, mid * 0.4, 1.0));
 	if (wet > 0.0 || puddle > 0.0) {
@@ -317,7 +317,8 @@ void fragment() {
 		vec3 sheet = mix(vec3(0.62, 0.76, 0.84), vec3(0.84, 0.91, 0.95), smoothstep(-0.1, 0.15, mid + small * 0.3));
 		sheet = mix(sheet, vec3(0.93, 0.97, 1.0), smoothstep(0.030, 0.0, V2.r) * 0.9 + smoothstep(0.02, 0.0, V.r) * 0.35);
 		water = mix(water, sheet * (0.96 + grain * 0.05), ice);
-		c = mix(c, water, max(wet, puddle * 0.55));
+		if (wet <= 0.0) water = mix(c * 0.55, vec3(0.40, 0.46, 0.50), 0.35 + sky * 0.45);
+		c = mix(c, water, max(wet, puddle * 0.8));
 		NORMAL = normalize(vec3(-tilt * 0.8, 1.0));
 	}
 

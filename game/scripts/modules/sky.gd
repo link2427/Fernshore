@@ -405,7 +405,7 @@ func _spread() -> void:
 			var n := c + d
 			if burning.has(n) or new.has(n): continue
 			var with_wind := clampf(0.6 + Vector2(d).dot(wind) * 1.5, 0.08, 2.2)
-			if rng.randf() < 0.55 * wet * with_wind * can_burn(middle(n)): new[n] = true
+			if rng.randf() < 0.9 * wet * with_wind * can_burn(middle(n)): new[n] = true
 	if not new.is_empty(): _light(new.keys())
 
 func _show_flames() -> void:
@@ -418,7 +418,7 @@ func _show_flames() -> void:
 		var n := Node2D.new()
 		n.position = middle(c)
 		for i in 4:
-			var f := Art.flame(n, rng.randf_range(26.0, 48.0), rng.randf_range(44.0, 110.0))
+			var f := Art.flame(n, rng.randf_range(50.0, 92.0), rng.randf_range(60.0, 125.0))
 			f.position = Vector2(rng.randf_range(-38, 38), rng.randf_range(-30, 34))
 			f.material.set_shader_parameter("strength", rng.randf_range(0.6, 1.0))
 			f.material.set_shader_parameter("night", 0.6)
@@ -497,7 +497,7 @@ func told(what: String, d: Variant) -> bool:
 		"sky_fire":
 			for c: Vector2i in d[0]:
 				burning[c] = 11.0 + absi(hash(c)) % 9
-				memory.burn(middle(c), CELL * 0.95)
+				memory.burn(middle(c), CELL * 0.85)
 			for id: int in d[1]: main._set_left(id, 0)
 			look = 0.0
 		"sky_out":

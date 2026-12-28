@@ -28,6 +28,19 @@ func _init(m: Node2D) -> void:
 	img.fill(Color(0, 0, 0, 1))
 	blank = ImageTexture.create_from_image(img)
 
+var loading: Array[String] = []       # pictures are fetched beside the game, so that a new kind of land never makes it stop
+var fetched := []
+
+func _ready() -> void:
+	for f in ResourceLoader.list_directory("res://art"):
+		if f.ends_with(".png") and Art.family(f) != "": loading.append("res://art/" + f)
+	for f in loading: ResourceLoader.load_threaded_request(f)
+
+func _process(_dt: float) -> void:
+	for i in mini(4, loading.size()):
+		if ResourceLoader.load_threaded_get_status(loading[-1]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: return
+		fetched.append(ResourceLoader.load_threaded_get(loading.pop_back()))
+
 func quad(name: String) -> QuadMesh:
 	var k := Art.family(name)
 	if not quads.has(k):
@@ -174,12 +187,12 @@ func _place(id: int) -> void:
 	main.spots[id] = n
 
 func _drop(c: Vector2i) -> void:
+	if not waiting.is_empty(): waiting = waiting.filter(func(id: int) -> bool: return main.island.things.has(id) and main.island.chunk_of(main.island.things[id].pos) != c)
 	shown[c].queue_free()
 	shown.erase(c)
 	for n: Node2D in stood.get(c, []): n.queue_free()
 	stood.erase(c)
 	for id: int in main.island.in_chunk.get(c, []):
-		waiting.erase(id)
 		main.faded.erase(id)
 		if main.spots.has(id):
 			main.spots[id].queue_free()

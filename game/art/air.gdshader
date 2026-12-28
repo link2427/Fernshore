@@ -50,7 +50,7 @@ void fragment() {
 	vec2 mid = (UV - 0.5) * vec2(1.7, 1.0);
 	float away = smoothstep(0.05, 0.75, length(mid));      // one can always see one's own feet
 	over(c, a, vec3(0.03, 0.05, 0.10), smoothstep(0.50, 0.66, n1 * 0.7 + n2 * 0.3) * 0.26 * cloud * (1.0 - 0.6 * storm));      // shadows of clouds
-	if (fog > 0.01) over(c, a, vec3(0.74, 0.79, 0.81) * lamp, fog * smoothstep(0.26, 0.66, soft + fog * 0.16) * mix(0.42, 0.93, away));
+	if (fog > 0.01) over(c, a, vec3(0.74, 0.79, 0.81) * lamp, fog * smoothstep(0.26, 0.66, soft + fog * 0.16) * mix(0.34, 0.86, away));
 	if (rain > 0.01) {
 		over(c, a, vec3(0.42, 0.48, 0.54) * lamp, rain * (0.10 + 0.10 * away) + storm * 0.05);
 		float r = 0.0;
