@@ -183,6 +183,7 @@ func join_game(who: String, address: String) -> void:
 func build(s: int, sort: int) -> void:
 	world_seed = s
 	island = World.new(s) if sort == 2 else Island.new(s)
+	Island.cave = Cave.new(island, s) if sort == 2 else null
 
 func begin() -> void:
 	playing = true
@@ -565,6 +566,7 @@ func _make(a: Actor, what: String) -> void:
 	if Items.TOOLS.has(what):
 		give(a, what)
 		a.hold = what
+	elif Items.NAMES.has(what): gained(a, what, Items.RULES.get(what, {}).get("makes", 1))
 	for m: Module in mod.values(): m.made(a, what)
 	tell_stats(a)
 
@@ -622,6 +624,7 @@ func revive(a: Actor) -> void:
 # ------------------------------------------------------------ every frame
 ## Which way and how far to something, such as "Buddy 340 m north"
 func way_to(what: String, p: Vector2) -> String:
+	if Island.cave and Island.cave.zone(p) != Island.cave.zone(me.position): return ""
 	var d := p - me.position
 	var m := d.length() / Art.M
 	if m < 25.0: return ""

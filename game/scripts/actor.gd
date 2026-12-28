@@ -107,7 +107,7 @@ func _dress(f: int) -> void:
 	if held.visible:
 		wear(held, "tool_" + hold)
 		held.frame = art.frame
-	var lit := hold == "torch" and not dead
+	var lit := hold == "torch" and not dead and not traits.has("unlit")
 	if lit and light == null:
 		if torch_tips.is_empty(): torch_tips = JSON.parse_string(FileAccess.get_file_as_string("res://art/torch_tips.json"))
 		light = Art.glow(self, 1.9, Color(1.0, 0.66, 0.34), Vector2.ZERO)

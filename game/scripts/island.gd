@@ -9,6 +9,7 @@ const CHUNK := 800.0
 const SAMPLES := 101          # ground facts along each side of a chunk
 const CELL := 128.0
 
+static var cave: RefCounted = null      # what lies underground (cave.gd); the big world asks it about its own zone
 var land := FastNoiseLite.new()
 var woods := FastNoiseLite.new()
 var ponds: Array[Vector3] = []      # x, y, radius
@@ -57,6 +58,7 @@ func in_pond(p: Vector2, margin: float) -> bool:
 	return false
 
 func walkable(p: Vector2) -> bool:
+	if cave and cave.zone(p): return cave.walkable(p)
 	var g := ground(p)
 	return g != DEEP and g != POND
 
