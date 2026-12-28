@@ -38,6 +38,22 @@ func readback() -> void:
 	var chart: Atlas = main.mod.map
 	var a: Actor = main.me
 	var p := a.position
+	check("riverworks, field guide and calls have distinct bindings", h.screens.rivers.key == KEY_Y and h.screens.guide.key == KEY_K and h.screens.calls.key == KEY_N)
+	check("first camp teaches the first tool", h.game.guide.visible and "axe" in h.game.guide_task.text.to_lower(), h.game.guide_task.text)
+	check("first camp card is compact on arrival", h.game.guide.size.y < 175, h.game.guide.size)
+	var under_dial := h.game.name_point(h.game.dial.position, 90, false)
+	check("player names clear the clock", under_dial.y > h.game.dial.get_rect().end.y)
+	var original_keys: Dictionary = main.bindings.keys.duplicate()
+	main.bindings.keys = {KEY_K: KEY_N, KEY_N: KEY_K}
+	check("control names follow reassigned keys", h.key_name(KEY_K) == "N" and main.bindings.action(KEY_N) == KEY_K)
+	main.bindings.keys = original_keys
+	var cave: Cave = Island.cave
+	if cave:
+		var below := cave.landing(1, cave.first, -1.0)
+		var way_down := chart.route(p, below)
+		var way_up := chart.route(below, p)
+		check("directions to a companion use the local entrance", way_down.at.is_finite() and cave.level(way_down.at) == 0 and "entrance" in way_down.via)
+		check("directions to the surface use the local exit", way_up.at.is_finite() and cave.level(way_up.at) == 1 and "Exit" in way_up.via)
 	for key: String in ["axe", "torch", "berries", "stick", "stone", "fibre", "bark_map", "wood", "spear"]:
 		main.gained(a, key, 1 if Items.one_only(key) else 3)
 	main.mod.craft.note_seen(a)
@@ -65,6 +81,19 @@ func readback() -> void:
 	main.ask("story_write", ["   ", true])
 	main.ask("story_write", [{"title": "invalid"}, 1])
 	check("private notes stay out of public world data", story.local_notes().size() == 1 and not story.save_world().has("notebook") and story.shared.size() == 1)
+	var other := Actor.new()
+	other.id = 7777
+	other.title = a.title
+	other.character_id = "other-character"
+	story.asked(other, "story_erase", story.shared[0].id)
+	story.note(other, "gathered", 52)
+	check("identical names keep separate journals", story.shared.size() == 1 and story.totals(a).get("gathered", 0) != story.totals(other).gathered and story.save_player(other).is_empty())
+	a.title = "Clare"
+	check("rename preserves journal ownership", story.local_notes().size() == 1 and story.local_notes()[0].owner == story.owner_of(a))
+	a.title = other.title
+	other.free()
+	main.ask("story_focus", "water")
+	check("choosing an expedition goal", story.directions.get(story.owner_of(a)) == "water")
 	check("new observations reflect movement", story.trails.fernback.size() >= 2)
 	for x in range(-2, 3):
 		for y in range(-1, 2): Atlas.look_at(chart.mine, p + Vector2(x, y) * 460)
@@ -75,6 +104,8 @@ func readback() -> void:
 	h.game.struck(p + Vector2(70, -25))
 	await gallery("hands")
 	check("equipment shows wear", h.game.slots[3].wear > 0.30 and h.game.slots[3].wear < 0.34, h.game.slots[3].wear)
+	story.ate(a, "waterskin_clean")
+	check("drinking is not a meal", story.totals(a).get("meals", 0) == 0)
 	h.press(KEY_F1)
 	await gallery("controls")
 	fits("controls")
@@ -91,7 +122,24 @@ func readback() -> void:
 		if i == 4:
 			h.inside.draft.grab_focus()
 			check("notes keep editing separate from shortcuts", h.typing() and h.editing())
+			h.inside.draft.text = "A few words"
+			story.done["year"] = [main.days, a.title]
+			story.told("story_end", "year")
+			check("new milestones respect the open notebook", not h.milestone() and h.inside.draft.has_focus() and h.inside.draft.text == "A few words")
 			h.inside.draft.release_focus()
+	for link: String in ["View species", "Hear calls"]:
+		h.inside.tabs.current_tab = 1
+		var specimen: String = h.inside.index
+		for button: Button in h.inside.find_children("*", "Button", true, false):
+			if button.text == link:
+				button.pressed.emit()
+				break
+		if link == "View species":
+			check("animal entry opens the right species", h.open == "guide" and h.inside.chosen == specimen)
+		else:
+			check("animal entry opens the right calls", h.open == "calls" and h.inside.species == specimen)
+		await wait(0.12)
+		if h.open != "journal": h.press(KEY_J)
 	h.press(KEY_M)
 	await wait(0.95)
 	await gallery("map")
@@ -111,6 +159,7 @@ func readback() -> void:
 	story.clear()
 	story.load_world(old)
 	story.load_player(a, mine)
+	check("chosen goal persists", story.directions.get(story.owner_of(a)) == "water")
 	check("expedition and field notes survive reload", story.local_notes().size() == 1 and story.events.size() > 1 and story.shared.size() == 1 and story.trails.has("fernback"))
 	main.ask("story_erase", story.local_notes()[0].id)
 	check("erase does not remove other entries", story.local_notes().is_empty() and story.shared.size() == 1)

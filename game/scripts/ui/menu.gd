@@ -19,11 +19,15 @@ var address_open := false
 var sure := 0                  # the island about to be deleted
 var asked := {}                # friends who were just invited
 var drift := 0.0
+var return_page := "home"
+var unclaimed := {}
+var confirm_id := ""
 
 func _init(m: Node2D, over := false) -> void:
 	main = m
 	paused = over
 	theme = UI.theme()
+	# Hud._fit sizes this control in scaled viewport coordinates.
 
 func _ready() -> void:
 	if not paused and ResourceLoader.exists("res://art/menu_back.webp"): picture.texture = load("res://art/menu_back.webp")
@@ -79,14 +83,16 @@ func _decoration() -> void:
 
 func _layout() -> void:
 	if not is_instance_valid(body) or size.x < 40.0: return
+	var editor := page in ["appearance","guide"]
 	var inset := Vector2(clampf(size.x * 0.084, 24, 162), 20)
-	var border := Vector2.ZERO if page == "home" else Vector2(44, 44)
+	if editor: inset = Vector2(12,12)
+	var border := Vector2.ZERO if page == "home" or editor else Vector2(44, 44)
 	var room := (size - inset * 2 - border).floor()
 	var need := body.get_combined_minimum_size()
 	if need.y > room.y: need.x += 12
 	area.custom_minimum_size = need.min(room).ceil()
 	panel.reset_size()
-	panel.position = Vector2(inset.x, (size.y - panel.size.y) * 0.5).round()
+	panel.position = ((size-panel.size)*.5 if editor else Vector2(inset.x, (size.y - panel.size.y) * 0.5)).round()
 	hero.queue_redraw()
 
 func _process(dt: float) -> void:
@@ -103,15 +109,23 @@ func who() -> String:
 	return n if n != "" else "Player"
 
 func open(what: String) -> void:
+	if what in ["appearance", "guide"]: return_page = "join" if page == "join" else "home"
 	page = what
 	for n in area.get_children():
 		for keep: Control in [status, name_box]: if n.is_ancestor_of(keep): keep.get_parent().remove_child(keep)
 		area.remove_child(n)
 		n.queue_free()
-	var kids: Array = {"home": _home, "new": _new, "islands": _islands, "join": _join, "settings": _settings, "pause": _pause, "invite": _invite}[what].call()
-	kids.append(status)
-	panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if page == "home" else UILook.shadowed(UILook.box(UILook.PAPER, 22, 6, UILook.EDGE)))
-	if page != "home": kids.insert(1, UI.line())
+	var editor := page in ["appearance","guide"]
+	var kids: Array = []
+	if editor:
+		var close := _go(return_page)
+		if what == "guide": kids.append(UI.frame("Cretaceous field guide", UIFieldGuide.new(main), close, "journal"))
+		else: kids.append(UI.frame("Appearance", UIAppearance.new(main, close), close, "friend"))
+	else:
+		kids = {"home": _home, "new": _new, "islands": _islands, "join": _join, "legacy": _legacy, "settings": _settings, "pause": _pause, "invite": _invite}[what].call()
+		kids.append(status)
+		if page != "home": kids.insert(1, UI.line())
+	panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if page == "home" or editor else UILook.shadowed(UILook.box(UILook.PAPER, 22, 6, UILook.EDGE)))
 	body = UI.column(kids, 10)
 	body.custom_minimum_size.x = WIDE
 	body.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -160,9 +174,19 @@ func _home() -> Array:
 		kids.append(UI.text("%s    ·    Day %d" % [i.name, i.days], "small", UI.INK))
 	kids.append(_big("New island", _go("new"), "quiet" if not all.is_empty() else "main"))
 	if not all.is_empty(): kids.append(_big("Islands", _go("islands")))
-	kids.append_array([_big("Join", _go("join")), _big("Settings", _go("settings")), _big("Quit", func() -> void: get_tree().quit())])
+	var books := UI.row([_big("Appearance", _go("appearance")), _big("Field guide", _go("guide"))])
+	for b: Button in books.get_children(): b.custom_minimum_size.x = 126
+	kids.append_array([_big("Join", _go("join")), books, _big("Settings", _go("settings")), _big("Quit", main.request_quit)])
 	if not main.mod.net.invites.is_empty(): kids.insert(1, _invites())
 	return kids
+
+func _unhandled_input(e: InputEvent) -> void:
+	if page in ["appearance", "guide"] and is_visible_in_tree() and e.is_action_pressed("ui_cancel"):
+		open(return_page)
+		get_viewport().set_input_as_handled()
+	elif page == "legacy" and is_visible_in_tree() and e.is_action_pressed("ui_cancel"):
+		_cancel_legacy()
+		get_viewport().set_input_as_handled()
 
 func _new() -> Array:
 	var name := UI.entry(making.name, "Island %d" % Saves.free_number())
@@ -247,7 +271,7 @@ func _invites() -> Control:
 	return UI.column(rows)
 
 func _join() -> Array:
-	var kids := [UI.text("Join", "title")]
+	var kids := [UI.text("Join", "title"),_survivor()]
 	var net: Net = main.mod.net
 	if not net.invites.is_empty(): kids.append(_invites())
 	if not net.works(): kids.append(UI.text("Steam is not running", "body", UI.QUIET))
@@ -276,6 +300,77 @@ func _join() -> Array:
 	kids.append(_back())
 	return kids
 
+## Render the selected survivor with the same rig and preferences as the
+## appearance editor. Changing a display name never changes the profile.
+func _survivor() -> Control:
+	var actor := Actor.new()
+	actor.local = true
+	actor.portrait = true
+	actor.close_up = true
+	actor.bust = true
+	actor.title = who()
+	actor.body = Body.new()
+	actor.traits = {"look":UIAppearance.chosen(main.hud),"beard":4}
+	actor.position = Vector2(96,96)
+	actor.goal = actor.position
+	actor.scale = Vector2.ONE * (192./55.)
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(192,192)
+	viewport.transparent_bg = true
+	viewport.add_child(actor)
+	var face := TextureRect.new()
+	face.custom_minimum_size = Vector2(88,88)
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.add_child(viewport)
+	face.texture = viewport.get_texture()
+	var labels := UI.column([UI.text("Joining as","small",UI.QUIET), UI.text(who(),"heading")],3)
+	labels.size_flags_horizontal = SIZE_EXPAND_FILL
+	labels.size_flags_vertical = SIZE_SHRINK_CENTER
+	var edit := UI.button("Edit",_go("appearance"),"quiet")
+	edit.tooltip_text = "Change name and appearance"
+	edit.size_flags_vertical = SIZE_SHRINK_CENTER
+	return UI.card(UI.row([face,labels,edit]))
+
+func legacy(choices: Dictionary) -> void:
+	if not main.joining: return
+	unclaimed = choices.duplicate()
+	confirm_id = ""
+	main.characters.choosing = true
+	status.text = ""
+	open("legacy")
+
+func _legacy() -> Array:
+	var kids := [UI.text("Choose a survivor","title")]
+	if confirm_id != "":
+		var fresh: bool = confirm_id == main.characters.NEW
+		var prompt := "Start as %s with no old gear or skills? The older survivors will stay available for other players. You can only choose once on this island." % who()
+		if not fresh: prompt = "Keep %s’s gear, skills, animals and journal as %s? This choice is permanent on this island." % [unclaimed[confirm_id],who()]
+		kids.append(UI.prose(prompt,UI.INK,WIDE-16))
+		kids.append(UI.row([UI.button("Start fresh" if fresh else "Claim survivor",_confirm_legacy.bind(confirm_id),"main"),UI.button("Back",_review_legacy.bind(""),"quiet")]))
+		return kids
+	kids.append(UI.prose("This island has survivors from an older save. Claim your original name once or start fresh as %s." % who(), UI.INK,WIDE-16))
+	var rows := []
+	for id: String in unclaimed:
+		rows.append(UI.card(UI.field(unclaimed[id], UI.button("Choose",_review_legacy.bind(id),"quiet"))))
+	kids.append(UI.scroll(UI.column(rows), minf(244.,rows.size()*68.)))
+	kids.append(UI.row([UI.button("Start fresh",_review_legacy.bind(main.characters.NEW)),UI.button("Cancel",_cancel_legacy,"quiet")]))
+	return kids
+
+func _review_legacy(id: String) -> void:
+	confirm_id = id
+	open("legacy")
+
+func _confirm_legacy(id: String) -> void:
+	if not main.characters.choosing or not main.joining: return
+	main.characters.claim = id
+	main.characters.choosing = false
+	status.text = "Joining as " + who()
+	main.send_profile()
+
+func _cancel_legacy() -> void:
+	main.characters.choosing = false
+	main.stop()
+
 func _settings() -> Array:
 	name_box.custom_minimum_size.x = 210.0
 	name_box.editable = not paused
@@ -297,9 +392,7 @@ func _pause() -> Array:
 	var kids := [UI.text(main.island_name if main.island_name != "" else "Fernshore", "title"),
 		UI.text("%s   ·   Day %d" % [state, main.days], "small", UI.FIRE),
 		_big("Resume", func() -> void: main.hud.toggle_pause(), "main"), _big("Invite", _go("invite")), _big("Settings", _go("settings")),
-		_big("Leave", func() -> void: main.stop()), _big("Quit", func() -> void:
-			main.save()
-			get_tree().quit())]
+		_big("Leave", func() -> void: main.stop()), _big("Quit", main.request_quit)]
 	return kids
 
 func _invite() -> Array:

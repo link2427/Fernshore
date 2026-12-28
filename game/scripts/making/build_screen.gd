@@ -73,6 +73,7 @@ func refresh(_c: Control) -> void:
 		tab.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		nav.append(tab)
 	nav.append(UI.line())
+	nav.append(UI.button("Riverworks  ·  %s" % build.main.hud.key_name(KEY_Y), func() -> void: build.main.hud.toggle_screen("rivers"), "quiet", "water"))
 	nav.append(UI.button("Take down", func() -> void: build.pick("down"), "danger"))
 	if build.storey(me):
 		nav.append(UI.button("Drop down", func() -> void:
@@ -139,6 +140,8 @@ func _detail(me: Actor) -> Array:
 		colors.append(swatch)
 	list.append(UI.row([UI.row(colors, 3), UI.spacer(), UI.text(Buildings.STYLES[finish], "small", UI.QUIET)], 2))
 	if b.has("hint"): list.append(UI.prose(b.hint.replace(" E ", " " + build.main.hud.key_name(KEY_E) + " ").replace(" E.", " " + build.main.hud.key_name(KEY_E) + "."), UI.QUIET))
+	if picked in Build.DRIVES: list.append(MakingPanel.fact("Waterwheel", Build.DRIVES[picked]))
+	if picked == "bed": list.append(UI.prose("%s sets your home. Press %s to rest." % [build.main.hud.key_name(KEY_E), build.main.hud.key_name(KEY_Z)], UI.QUIET))
 	var cost := Buildings.cost(picked)
 	if not cost.is_empty():
 		list.append(UI.line())
@@ -164,7 +167,9 @@ func _requirement(me: Actor, k: String, amount: int, choose: bool) -> Control:
 	var value := UI.text("%d / %d" % [have, amount], "body", UI.GOOD if have >= amount else UI.WARN)
 	var icon: String = selected if selected != "" else options[0]
 	if choose and tagged:
-		return UI.row_button(icon, name_, "Any  ·  Change" if selected == "" else "Selected  ·  Change", func() -> void:
+		var examples := PackedStringArray()
+		for item: String in options.slice(0, 2): examples.append(Items.NAMES.get(item, item))
+		return UI.row_button(icon, name_, " or ".join(examples) if selected == "" else "Selected  ·  Change", func() -> void:
 			var next := options.find(choice.get(k, "")) + 1
 			if next < options.size(): choice[k] = options[next]
 			else: choice.erase(k)

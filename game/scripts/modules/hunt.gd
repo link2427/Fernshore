@@ -37,6 +37,7 @@ var brace := false
 var brace_way := 0.0
 var send := 0.0
 var draw := -1.0               # below 0: not drawing a bow
+var aim_height := 0.0
 var again := 0.0
 var recovery := 0.4
 var roll := 0.0
@@ -45,9 +46,6 @@ var queued := []
 var steady := false
 var bow := ""
 var overlay := Overlay.new()
-var wanted_art := []
-var in_flight := ""
-var animal_art := []
 
 func _ready() -> void:
 	Species.register()
@@ -62,15 +60,9 @@ func begin() -> void:
 		var had := Items.NAMES.has(k)
 		if not had or RANGED[k][1].has("ranged") and not Items.DATA.get(k, {}).has("ranged"): Items.add(k, Items.NAMES.get(k, RANGED[k][0]), RANGED[k][1])
 		if not Items.RECIPES.has(k): Items.recipe(k, RANGED[k][2], {"group": "Hunting"})
-	if DisplayServer.get_name() != "headless":
-		for k: String in Species.ORDER:
-			for f: String in Figure.files(k):
-				if ResourceLoader.exists(f) and not ResourceLoader.has_cached(f): wanted_art.append(f)
 	if main.hosting and king.is_empty() and main.island is World: _crown(true)
 
 func clear() -> void:
-	wanted_art.clear()
-	_finish_art()
 	safe.clear()
 	active.clear()
 	queued.clear()
@@ -85,6 +77,7 @@ func clear() -> void:
 	crouch = false
 	brace = false
 	draw = -1.0
+	bow = ""
 
 func save_world() -> Variant:
 	if king.has("id") and main.actors.has(king.id): _note_king(main.actors[king.id])
@@ -94,6 +87,7 @@ func save_world() -> Variant:
 func load_world(d: Variant) -> void:
 	main.animals.load_from(d.get("animals", {}))
 	king = d.get("king", {})
+	if main.characters.migrating and king.has("mind"): main.animals.migrate_memory(king.mind)
 	for a: Actor in main.actors.values():
 		if a.kind == "old_king": king["id"] = a.id
 
@@ -102,11 +96,33 @@ func load_world(d: Variant) -> void:
 func danger_near(p: Vector2) -> float:
 	var worst := 0.0
 	for a: Actor in main.actors.values():
-		if a.kind == "player" or a.dead or not (Species.hunter(a.kind) or a.kind == "rotback") or a.traits.get("pose", 0) == 1 or a.traits.has("tame"): continue
+		if a.kind == "player" or a.dead or not (Species.hunter(a.kind) or Species.base(a.kind) == "rotback") or a.traits.get("pose", 0) == 1 or a.traits.has("tame"): continue
 		var s: Dictionary = Species.ALL[a.kind]
 		var far := 1500.0 if a.kind == "old_king" else 850.0
 		worst = maxf(worst, clampf(1.0 - a.position.distance_to(p) / far, 0.0, 1.0) * clampf(0.5 + s.damage / 30.0, 0.0, 1.0) * (0.4 if a.traits.has("hid") else 1.0))
 	return worst
+
+## A specific animal targeting this player. A neighbour that happens to
+## be a carnivore is not enough to steer the camera or draw a warning.
+func threat() -> Dictionary:
+	var me: Actor = main.me
+	if not me or me.dead: return {}
+	var best := {}
+	var strongest := 0.0
+	for a: Actor in main.actors.values():
+		if a.traits.get("pursuit", 0) != me.id or a.dead or a.traits.has("tame"): continue
+		var d := a.position.distance_to(me.position)
+		var intensity := clampf(1.0 - d / 920.0, 0.0, 1.0)
+		if intensity <= strongest: continue
+		strongest = intensity
+		best = {"from": a.position, "distance": d, "intensity": intensity, "id": a.id}
+	return best
+
+func damage_height(id: int) -> float:
+	var a: Actor = main.actors.get(id)
+	if not a or a.person(): return 2.0
+	var s := Species.of(a.kind)
+	return a.altitude() + clampf(s.pic[0] * 0.51, 0.75, 4.8) * a.traits.get("size", 1.0)
 
 ## Host: something lies on the ground for whoever takes it
 func lay(item: String, at: Vector2, n := 1, facts := {}) -> void:
@@ -165,6 +181,8 @@ func block(p: Actor, a: Actor, charge := false) -> bool:
 # ------------------------------------------------------------ this computer
 func ranged(item: String) -> Dictionary: return Items.DATA.get(item, {}).get("ranged", {})
 
+func aiming() -> bool: return draw >= 0.0 or brace
+
 func readout() -> Dictionary:
 	var r := ranged(main.me.hold)
 	var action := last_action if again > 0.0 else ""
@@ -178,14 +196,24 @@ func readout() -> Dictionary:
 func _modifier() -> bool:
 	return main.down(KEY_F) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 
-func _can_fight(a: Actor) -> bool:
-	return not a.dead and not main.mod.boats.swims(a) and main.can_act(a)
+func _can_fight(a: Actor, interrupt := false) -> bool:
+	return not a.dead and (interrupt or a.hand_action.is_empty()) and a.doing not in ["climb", "dodge"] and not main.mod.boats.swims(a) and main.can_act(a)
 
-func _free() -> bool:
-	return not main.hud.typing() and main.mod.build.placing == "" and _can_fight(main.me)
+func _free(interrupt := false) -> bool:
+	return not main.hud.typing() and main.hud.open == "" and main.mod.build.placing == "" and _can_fight(main.me, interrupt)
 
-func _aim() -> Vector2:
-	var aim: Vector2 = main.pointer(0.55) - main.me.position
+## Pick through the body of a flying animal rather than its shadow. This
+## selects an elevation only. The host still traces the full trajectory.
+func _elevation() -> float:
+	for a: Actor in main.actors.values():
+		if a.dead or a.person() or a.altitude() < 0.1: continue
+		if a.position.distance_squared_to(main.me.position) > 800.0 * 800.0: continue
+		var p: Vector2 = main.pointer(a.altitude() + 0.55)
+		if Fight.contact(a, p, p, 4.0) == 0.0: return a.altitude()
+	return 0.0
+
+func _aim(height := 0.0) -> Vector2:
+	var aim: Vector2 = main.pointer(0.55 + height) - main.me.position
 	return aim if aim.length_squared() >= 4.0 and aim.is_finite() else main.me.ahead() * 42.0
 
 ## Called by main.swing_at. A press during the very end of recovery is
@@ -194,18 +222,20 @@ func attack(aim: Vector2) -> void:
 	var mode := "heavy" if _modifier() else "light"
 	_attack(aim, mode)
 
-func _attack(aim: Vector2, mode: String) -> void:
+func _attack(aim: Vector2, mode: String, height := 0.0) -> void:
 	if not _free() or not aim.is_finite() or dash_for > 0.0: return
-	if again > 0.0:
-		if again <= 0.13 and ranged(main.me.hold).is_empty():
-			queued = [aim, mode, main.me.hold]
+	var left := maxf(again, main.me.busy if main.hosting else 0.0)
+	if left > 0.0:
+		if left <= 0.13 and last_action != "" and ranged(main.me.hold).is_empty():
+			queued = [aim, mode, main.me.hold, height]
 		return
 	if not swing(mode): return
-	main.ask("hit" if mode == "light" else "hunt_" + mode, aim)
+	if mode == "throw" and height > 0.0: main.ask("hunt_throw", Vector3(aim.x, aim.y, height))
+	else: main.ask("hit" if mode == "light" else "hunt_" + mode, aim)
 
 func swing(mode := "light") -> bool:
 	var me: Actor = main.me
-	if again > 0.0 or draw >= 0.0 or me.dead: return false
+	if again > 0.0 or draw >= 0.0 or me.busy > 0.0 or not _can_fight(me): return false
 	var r := ranged(me.hold)
 	if not r.is_empty() and mode != "bash":
 		if me.bag.get(r.ammo, 0) <= 0:
@@ -223,11 +253,13 @@ func swing(mode := "light") -> bool:
 
 func press(code: Key) -> bool:
 	var me: Actor = main.me
-	if code not in [KEY_ALT, KEY_R] or not _free(): return false
+	if code not in [KEY_ALT, KEY_R] or not _free(code == KEY_ALT): return false
 	if code == KEY_R:
 		if main.mod.boats.aboard(me) != 0: return false
 		if not long_weapon(me) and not Fight.shield(me): return false
-		_attack(_aim(), "throw" if long_weapon(me) and not (Fight.shield(me) and _modifier()) else "bash")
+		var throwing := long_weapon(me) and not (Fight.shield(me) and _modifier())
+		var height := _elevation() if throwing else 0.0
+		_attack(_aim(height), "throw" if throwing else "bash", height)
 		return true
 	if roll > 0.0 or not main.can_move(me) or me.wind < DODGE: return false
 	dodge(me.speed.normalized() if me.moving and me.speed.length() > 1.0 else -me.ahead())
@@ -275,17 +307,25 @@ func _mine(dt: float) -> void:
 		if c != crouch: sneak(c)
 		var can_guard := b and (long_weapon(me) or Fight.shield(me)) and again <= 0.0 and dash_for <= 0.0 and draw < 0.0
 		hold_spear(can_guard, _aim().angle() if can_guard else 0.0)
-	if not queued.is_empty() and again <= 0.0:
+	# The host advances busy after this module's local step. Wait for both
+	# clocks to be ready so the final buffered click cannot arrive a frame early.
+	if not free or (not queued.is_empty() and me.hold != queued[2]): queued.clear()
+	if not queued.is_empty() and again <= 0.0 and (not main.hosting or me.busy <= 0.0):
 		var next := queued
 		queued = []
-		if me.hold == next[2] and free: _attack(next[0], next[1])
+		if me.hold == next[2] and free: _attack(next[0], next[1], next[3])
 	if draw >= 0.0:
 		steady = b and me.wind >= 5.0
-		draw = minf(1.0, draw + dt / (0.76 if bow == "bow" else 0.52))
-		me.face(_aim())
+		var before := draw
+		draw = minf(1.0, draw + dt / (0.75 if me.held_kind() == "bow" else 0.52))
+		if before < 0.5 and draw >= 0.5 and me.held_kind() == "bow":
+			main.mod.sound.play("nock", me.position, 1.12, 0.54, me.id)
+		aim_height = _elevation()
+		var aim := _aim(aim_height)
+		me.face(aim)
 		if not free or me.hold != bow or me.wind < 4.0: _cancel_draw()
 		elif not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not main.down(KEY_SPACE):
-			shoot(_aim(), draw, steady)
+			shoot(aim, draw, steady, aim_height)
 			_cancel_draw()
 		else:
 			me.wind = maxf(0.0, me.wind - dt * (26.0 if steady else 17.0))
@@ -314,8 +354,8 @@ func hold_spear(on: bool, way: float) -> void:
 	send = 0.07
 	main.ask("hunt_brace", [on, way])
 
-func shoot(aim: Vector2, power: float, holding := false) -> void:
-	if power > 0.2: main.ask("hunt_shoot", [aim, power, holding])
+func shoot(aim: Vector2, power: float, holding := false, height := 0.0) -> void:
+	if power > 0.2: main.ask("hunt_shoot", [aim, power, holding, height])
 
 # ------------------------------------------------------------ messages
 func asked(a: Actor, what: String, d: Variant) -> bool:
@@ -332,20 +372,29 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 		"hunt_draw":
 			if d is bool:
 				var on: bool = d and not ranged(a.hold).is_empty() and _can_fight(a) and a.busy <= 0.0
-				if on and not a.traits.has("drawing"): main.mod.sound.everywhere("bow_draw", a.position)
-				main.animals.show(a, "drawing", on, false)
+				if on and not a.traits.has("drawing") and a.held_kind() == "bow":
+					main.mod.sound.everywhere("bow_draw", a.position, 1.0, 1.0, a.id)
+				main.animals.show(a, "drawing", a.hold if on else "", "")
 		"hunt_dodge":
 			if d != null and not (d is Vector2 and d.is_finite()): return true
-			if safe.has(a.id) or not _can_fight(a) or not main.can_move(a) or not _pay(a, DODGE): return true
+			if safe.has(a.id) or not _can_fight(a, true) or not main.can_move(a) or not _pay(a, DODGE): return true
+			if not a.hand_action.is_empty(): main.mod.labour._cancel(a)
 			safe[a.id] = ROLL_WAIT
 			active.erase(a.id)
 			a.busy = maxf(a.busy, 0.32)
 			a.traits.erase("brace")
-			main.tell_all("hunt_roll", [a.id, -a.ahead() if d == null else d.normalized()])
+			# A player's dodge() supplies the travel direction. Legacy
+			# action-only requests evade in place.
+			main.tell_all("hunt_roll", [a.id, Vector2.ZERO if d == null else d.normalized()])
 		"hunt_heavy", "hunt_throw", "hunt_bash":
 			if d is Vector2: strike(a, d, what.trim_prefix("hunt_"))
+			elif what == "hunt_throw" and d is Vector3 and d.is_finite():
+				strike(a, Vector2(d.x, d.y), "throw", clampf(d.z, 0.0, 4.0))
 		"hunt_shoot":
-			if d is Array and d.size() == 3 and d[0] is Vector2 and d[0].is_finite() and d[1] is float and is_finite(d[1]) and d[2] is bool and main.can_act(a): _shoot(a, d[0], clampf(d[1], 0.2, 1.0), d[2])
+			if not (d is Array and d.size() in [3, 4] and d[0] is Vector2 and d[0].is_finite()): return true
+			if not (d[1] is float and is_finite(d[1]) and d[2] is bool): return true
+			if d.size() == 4 and not (d[3] is float and is_finite(d[3])): return true
+			_shoot(a, d[0], clampf(d[1], 0.2, 1.0), d[2], clampf(d[3], 0.0, 4.0) if d.size() == 4 else 0.0)
 		_: return false
 	return true
 
@@ -358,6 +407,7 @@ func told(what: String, d: Variant) -> bool:
 			again = recovery
 			last_action = "Guard broken"
 		"hunt_paid": main.me.wind = maxf(0.0, main.me.wind - d)
+		"hunt_miss": last_action = "Miss"
 		"hunt_roll":
 			var a: Actor = main.actors.get(d[0])
 			if a:
@@ -394,17 +444,18 @@ func told(what: String, d: Variant) -> bool:
 			if main.me and main.me.id == d[0]:
 				main.mod.fx.shake(d[3] * 0.79)
 				overlay.hit(d[2], d[3], d[4])
-				if d[4] == "Grapple": last_action = "Grapple"
+				if d[4] in ["Grapple", "Blocked"]: last_action = d[4]
 		"hunt_warn": overlay.warning(d)
 		"hunt_shot":
-			shots[d[0]] = {"pos": d[1], "vel": d[2], "left": d[3], "duration": d[3], "kind": d[4]}.merged(shots.get(d[0], {}), true)
-			main.mod.sound.play("bow" if d[4] == "arrow" else "throw", d[1])
+			shots[d[0]] = {"pos": d[1], "vel": d[2], "left": d[3], "duration": d[3], "kind": d[4], "loft": d[6]}.merged(shots.get(d[0], {}), true)
+			var cue: String = {"arrow": "bow", "stone": "sling_cast", "bola": "bola_cast"}.get(d[4], "throw")
+			main.mod.sound.play(cue, d[1], 1.0, 1.0, d[5])
 		"hunt_stop": shots.erase(d)
 		_: return false
 	return true
 
 # ------------------------------------------------------------ host combat
-func strike(a: Actor, aim: Vector2, mode := "light") -> void:
+func strike(a: Actor, aim: Vector2, mode := "light", height := 0.0) -> void:
 	if a.busy > 0.0 or not aim.is_finite() or not _can_fight(a) or dodging(a): return
 	if mode == "throw" and not long_weapon(a) or mode == "bash" and not Fight.shield(a): return
 	if mode != "bash" and not ranged(a.hold).is_empty(): return
@@ -416,6 +467,7 @@ func strike(a: Actor, aim: Vector2, mode := "light") -> void:
 	a.body.effort(m.cost / 8.0)
 	m["age"] = 0.0
 	m["aim"] = aim.limit_length(900.0)
+	m["height"] = height
 	m["way"] = aim.normalized()
 	m["hit"] = {}
 	active[a.id] = m
@@ -442,29 +494,35 @@ func _advance(a: Actor, m: Dictionary, dt: float) -> void:
 			var facts: Dictionary = main.mod.craft._facts_out(a, item)
 			main.give(a, item, -1)
 			if a.bag.get(item, 0) <= 0: a.hold = ""
-			_launch(a, m.aim, m.way * 520.0, "spear", item, damage, 0.88, facts)
+			_launch(a, m.aim, m.way * 520.0, "spear", item, damage, 0.88, facts, m.height)
 			m.age = 2.0
 		return
 	if before < 0.22 and m.age >= 0.22:
 		var sound := "heavy_swing" if m.heavy else "thrust" if m.style in ["thrust", "jab"] else "swish"
 		main.mod.sound.everywhere(sound, a.position, 1.10 if m.long < 0.3 else 1.0)
-	if m.age < Fight.OPEN: return
-	var start := clampf(inverse_lerp(Fight.OPEN, Fight.CLOSE, before), 0.0, 1.0)
-	var end := clampf(inverse_lerp(Fight.OPEN, Fight.CLOSE, m.age), 0.0, 1.0)
+	var opening := Fight.opening(m.style)
+	if m.age < opening: return
+	var start := clampf(inverse_lerp(opening, Fight.CLOSE, before), 0.0, 1.0)
+	var end := clampf(inverse_lerp(opening, Fight.CLOSE, m.age), 0.0, 1.0)
 	# Subdivide even at low frame rates so a fast tip cannot skip over prey.
 	var count := maxi(1, ceili((end - start) * maxf(4.0, m.arc * 24.0)))
 	var targets: Array = []
 	for b: Actor in main.actors.values():
-		if b.position.distance_squared_to(a.position) > 260.0 * 260.0 or not Fight.eligible(a, b) or m.hit.has(b.id): continue
+		if b.position.distance_squared_to(a.position) > 580.0 * 580.0 or not Fight.eligible(a, b) or m.hit.has(b.id): continue
 		if Species.of(b.kind).get("flies", 0.0) * b.traits.get("alt", 0) > 46.0: continue
 		if (b.position - a.position).dot(m.way) < -1.0: continue
 		targets.append(b)
 	var things: Array = main.mod.objects.near(a.position, m.reach + 35.0)
+	for id: int in main.island.near(a.position, m.reach + 13.0):
+		var t: Dictionary = main.island.things[id]
+		if t.left > 0 and t.kind in ["tree", "rock"] and (t.pos - a.position).dot(m.way) > 0.0:
+			things.append({"terrain": true, "kind": t.kind, "pos": t.pos})
 	for i in count + 1:
 		var tip: Vector2 = a.position + Fight.tip(m.way, m.reach, m.arc, lerpf(start, end, float(i) / count))
 		if _trace(a, m, targets, things, tip):
 			m.age = 0.22 if m.has("grab") else 2.0
 			return
+	if m.age >= Fight.CLOSE and m.hit.is_empty(): main.tell(a.id, "hunt_miss")
 
 func _trace(a: Actor, m: Dictionary, targets: Array, things: Array, tip: Vector2) -> bool:
 	var victim: Actor
@@ -472,18 +530,25 @@ func _trace(a: Actor, m: Dictionary, targets: Array, things: Array, tip: Vector2
 	for b: Actor in targets:
 		if m.hit.has(b.id) or b.dead: continue
 		var t := Fight.contact(b, a.position, tip, m.radius)
-		if t < first:
-			first = t
-			victim = b
+		if t == INF or t > first: continue
+		# Two overlapping silhouettes can both contain the weapon at
+		# contact. Prefer the animal under the point over spawn order.
+		if t == first:
+			var alignment := a.position.direction_to(b.position).dot(m.way)
+			if alignment <= a.position.direction_to(victim.position).dot(m.way): continue
+		first = t
+		victim = b
 	for o: Dictionary in things:
-		var gap: float = main.mod.objects.solid(o)
-		var can_damage: bool = Objects.KINDS.get(o.kind, {}).has("hurt")
+		var gap: float = 10.0 if o.has("terrain") else main.mod.objects.solid(o)
+		var can_damage: bool = not o.has("terrain") and Objects.KINDS.get(o.kind, {}).has("hurt")
 		if gap <= 0.0 and not can_damage: continue
 		var closest := Geometry2D.get_closest_point_to_segment(o.pos, a.position, tip)
 		if closest.distance_to(o.pos) > maxf(7.0, gap) + 3.0 or closest.distance_to(a.position) > tip.distance_to(a.position) * first: continue
 		if can_damage: Objects.KINDS[o.kind].hurt.call(o, m.damage * main.strength(a), a)
-		main.mod.sound.everywhere("wood_hit", closest)
-		main.mod.fx.everywhere("burst", "wood", closest, -m.way)
+		var material := "stone" if o.kind == "rock" else "wood"
+		main.mod.sound.everywhere(material + "_hit", closest)
+		main.mod.fx.everywhere("burst", material, closest, -m.way)
+		main.tell(a.id, "hunt_contact", [a.id, a.id, closest, 0.27, "Blocked" if not can_damage else ""])
 		return true
 	if victim == null: return false
 	m.hit[victim.id] = true
@@ -512,7 +577,7 @@ func _trace(a: Actor, m: Dictionary, targets: Array, things: Array, tip: Vector2
 	return m.hit.size() >= m.count or a.hold != m.item
 
 # ------------------------------------------------------------ projectiles
-func _shoot(a: Actor, aim: Vector2, power: float, holding: bool) -> void:
+func _shoot(a: Actor, aim: Vector2, power: float, holding: bool, height := 0.0) -> void:
 	var r := ranged(a.hold)
 	if a.busy > 0.0 or not _can_fight(a) or r.is_empty() or a.bag.get(a.hold, 0) <= 0 or a.bag.get(r.ammo, 0) <= 0 or aim.length() < 4.0: return
 	if not _pay(a, 4.0): return
@@ -526,13 +591,14 @@ func _shoot(a: Actor, aim: Vector2, power: float, holding: bool) -> void:
 	var damage: float = r.damage * power * main.strength(a)
 	if a.hold != r.ammo: main.mod.craft.worn_by_use(a)
 	if a.hold == r.ammo and a.bag.get(a.hold, 0) <= 0: a.hold = ""
-	_launch(a, aim, way * r.speed * lerpf(0.44, 1.0, power), r.kind, r.ammo, damage, lerpf(0.43, 0.84, power))
+	_launch(a, aim, way * r.speed * lerpf(0.44, 1.0, power), r.kind, r.ammo, damage, lerpf(0.43, 0.84, power), {}, height)
 
-func _launch(a: Actor, aim: Vector2, velocity: Vector2, kind: String, ammo: String, damage: float, duration: float, facts := {}) -> void:
+func _launch(a: Actor, aim: Vector2, velocity: Vector2, kind: String, ammo: String, damage: float, duration: float, facts := {}, height := 0.0) -> void:
 	var id := next_shot
 	next_shot += 1
 	shots[id] = {"by": a.id, "damage": damage, "ammo": ammo, "cursor": a.position + aim, "facts": facts}
-	main.tell_all("hunt_shot", [id, a.position + velocity.normalized() * 9.0, velocity, duration, kind])
+	var loft := Vector2(height, clampf((aim.length() - 9.0) / velocity.length(), 0.04, duration))
+	main.tell_all("hunt_shot", [id, a.position + velocity.normalized() * 9.0, velocity, duration, kind, a.id, loft])
 	main.animals.noise(a.position, 130.0, a)
 	main.tell_stats(a)
 
@@ -549,8 +615,10 @@ func _fly(dt: float) -> void:
 		var by: Actor = main.actors.get(s.by)
 		var victim: Actor
 		var first := INF
+		var height := Fight.shot_height(s)
 		for a: Actor in main.actors.values():
-			if a.position.distance_squared_to(start) > pow(180.0 + step.length(), 2) or not Fight.eligible(by, a): continue
+			if a.position.distance_squared_to(start) > pow(480.0 + step.length(), 2) or not Fight.eligible(by, a): continue
+			if a.altitude() > height + 0.45 or s.loft.x > 0.0 and height > damage_height(a.id) + 0.5: continue
 			var t := Fight.contact(a, start, s.pos, 4.0)
 			if t < first:
 				first = t
@@ -583,7 +651,10 @@ func _end(id: int, s: Dictionary, hit: Actor) -> void:
 	var by: Actor = main.actors.get(s.by)
 	main.tell_all("hunt_stop", id)
 	if hit == null:
-		if not s.get("blocked", false):
+		if not s.get("blocked", false) and main.island.ground(s.pos) in [Island.RIVER, Island.POND, Island.DEEP, Island.SHALLOW]:
+			main.mod.sound.everywhere("splash", s.pos, 1.35, 0.65)
+			main.mod.fx.everywhere("burst", "splash", s.pos, -s.vel.normalized(), 0.75)
+		elif not s.get("blocked", false):
 			main.mod.sound.everywhere("thump", s.pos, 1.35, 0.52)
 			main.mod.fx.everywhere("burst", "dust", s.pos, -s.vel.normalized(), 0.75)
 		lay(s.ammo, s.pos, 1, s.facts)
@@ -642,7 +713,6 @@ func butcher(a: Actor, b: Actor) -> void:
 	var skill: float = main.mod.craft.skill(a, "butchering")
 	for k: String in TAKE:
 		if loot.get(k, 0) <= 0 or not (sharp or k in BY_HAND): continue
-		main.tell_all("swing", a.id)
 		var n := mini(loot[k], 2 if skill > 0.5 else 1)
 		loot[k] -= n
 		if loot[k] <= 0: loot.erase(k)
@@ -703,23 +773,26 @@ func _laid_use(a: Actor, o: Dictionary) -> void:
 func nest_changed(o: Dictionary) -> void: main.mod.objects.changed(o.id)
 
 func _nest_say(a: Actor, o: Dictionary) -> String:
-	return "Take egg" if o.data.eggs > 0 and (o.data.get("owner", "") in ["", a.title]) else ""
+	return "Take egg" if o.data.eggs > 0 and (o.data.get("owner", "") in ["", a.character_id]) else ""
 func _nest_use(a: Actor, o: Dictionary) -> void:
 	if o.data.eggs <= 0: return
 	o.data.eggs -= 1
 	main.gained(a, "egg_" + o.data.kind)
 	nest_changed(o)
 	if o.data.get("owner", "") != "": return
-	main.mod.sound.everywhere("call", o.pos, Species.of(o.data.kind).voice * 1.3, 1.2)
+	var parent: Actor
 	for b: Actor in main.animals.near(o.pos, 460.0):      # the parents
 		if b.kind != o.data.kind or b.dead or b.mind.age < Species.GROWN: continue
+		if parent == null or b.id == o.data.get("mother", 0): parent = b
 		main.animals.wake(b)
-		if Species.of(b.kind).temper == "flee" and Species.of(b.kind).mass < 3.0 and b.kind != "ashstrider": continue
+		if Species.of(b.kind).temper == "flee" and Species.of(b.kind).mass < 3.0 and Species.base(b.kind) != "ashstrider": continue
 		b.mind.mad = 9.0
 		b.mind.prey = a.id
-		if b.kind == "ashstrider" or b.kind == "bellower":
+		if Species.base(b.kind) in ["ashstrider", "bellower"]:
 			b.mind.panic = 0.0
 			main.animals._charge(b, a, false)
+	if parent: main.animals.calls.say(parent, "alarm", "player")
+	else: main.mod.sound.everywhere("leaves", o.pos, 1.1, 0.6)
 
 func _nests(t: float) -> void:
 	var animals: Animals = main.animals
@@ -739,8 +812,8 @@ func _nests(t: float) -> void:
 			a.mind.full = 60.0
 			animals.births += 1
 			if mine != "": main.mod.taming.own(a, mine)
+			if i == 0: animals.calls.say(a, "offspring")
 		animals.fewer(o.data.kind, o.pos, -0.12)
-		main.mod.sound.everywhere("call", o.pos, Species.of(o.data.kind).voice * 2.0, 0.8)
 		o.data.eggs = 0
 		o.data.left = 90.0
 		nest_changed(o)
@@ -757,6 +830,7 @@ func _breed() -> void:
 		var p: Vector2 = a.position + Vector2.from_angle(animals.rng.randf() * TAU) * (s.wide + 20.0)
 		if not main.island.walkable(p) or not main.island.near(p, 40.0).is_empty(): continue
 		a.mind.mated = main.DAY * (1.0 if s.eats == "plants" else 2.4)
+		animals.calls.say(a, "courtship")
 		a.mind.full -= 40.0
 		a.mind.home = p
 		var d := {"kind": a.kind, "eggs": animals.rng.randi_range(1, s.young), "left": main.DAY * 0.6, "herd": a.mind.herd, "mother": a.id}
@@ -823,9 +897,8 @@ func _king(t: float) -> void:
 	if king.roar > 0.0: return
 	king.roar = animals.rng.randf_range(80.0, 170.0)
 	if a and a.mind.do == "sleep": return
-	for p: Actor in main.players():      # heard long before he is seen
-		var d: Vector2 = king.at - p.position
-		if d.length() < 11000.0: main.tell(p.id, "sound", ["roar", p.position + d.limit_length(700.0), 0.45, clampf(1.6 - d.length() / 9000.0, 0.25, 1.4)])
+	# Heard well beyond the distance at which the king has a live actor.
+	main.mod.sound.everywhere("roar_old_king", a.position if a else king.at, 0.92, 1.4, a.id if a else 0)
 	if a: animals.noise(a.position, 1400.0, a)
 
 func died(a: Actor) -> void:
@@ -861,6 +934,7 @@ func host_tick() -> void:
 	breed += 0.5
 	_king(0.5)
 	for p: Actor in main.players():
+		if p.dead or p.traits.get("drawing", p.hold) != p.hold: p.traits.erase("drawing")
 		if not p.traits.get("mud", false): continue
 		var left: float = p.get_meta("mud", 0.0) - 0.5 * (1.0 + 6.0 * main.mod.sky.rain)
 		p.set_meta("mud", left)
@@ -874,20 +948,8 @@ func host_tick() -> void:
 func gathered(a: Actor, t: Dictionary) -> void:
 	if t.kind in ["tree", "rock"]: main.animals.noise(a.position, 420.0 if a.hold == "axe" else 200.0, a)
 
-func _finish_art() -> void:
-	if in_flight.is_empty(): return
-	animal_art.append(ResourceLoader.load_threaded_get(in_flight))
-	in_flight = ""
-
-func _exit_tree() -> void:
-	_finish_art()
-
 func step(dt: float) -> void:
 	if main.me == null: return
-	if in_flight != "" and ResourceLoader.load_threaded_get_status(in_flight) != ResourceLoader.THREAD_LOAD_IN_PROGRESS: _finish_art()
-	if in_flight.is_empty() and not wanted_art.is_empty() and Engine.get_process_frames() % 4 == 0:
-		var file: String = wanted_art.pop_back()
-		if ResourceLoader.load_threaded_request(file) == OK: in_flight = file
 	_mine(dt)
 	_fly(dt)
 	for a: Actor in main.actors.values():
@@ -912,20 +974,6 @@ func _dress(a: Actor, dt: float) -> void:
 	a.shadow.visible = not t.has("hid")
 	var c: Color = TONES[t.get("tone", 0) % TONES.size()]
 	if t.get("scars", 0) > 0: c = c * Color(0.86, 0.80, 0.80)
-	if t.has("hid"): c.a = 0.30
+	if t.has("hid"): c *= Color(0.72, 0.88, 0.91, 0.84)
 	a.art.self_modulate = a.art.self_modulate.lerp(c, minf(1.0, dt * 6.0))
 	a.art.rotation = sin(a.walk * 0.8) * 0.09 * t.get("limp", 0.0) if a.moving else 0.0
-	var tag: Label = a.get_meta("tag") if a.has_meta("tag") else null
-	var shown: bool = t.has("name") and not a.dead and a.position.distance_to(main.me.position) < 300.0
-	if shown and tag == null:
-		tag = UI.text(t.name, "small", UI.WARN if not t.has("tame") else UI.INK)
-		tag.z_index = 6
-		tag.add_theme_constant_override("outline_size", 4)
-		a.add_child(tag)
-		a.set_meta("tag", tag)
-	if tag:
-		tag.visible = shown
-		if shown:
-			tag.text = t.name
-			tag.scale = Vector2.ONE / size
-			tag.position = Vector2(-tag.size.x / 2.0 / size, -s.pic[0] * 7.0 - 26.0 / size)

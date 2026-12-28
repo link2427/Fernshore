@@ -208,7 +208,8 @@ func speed(a: Actor) -> float:
 	var path := memory.at(p, Memory.TROD)
 	if path > 0.35: n *= 1.06
 	elif Thing.cover(main.island.climate(p)) == 3: n *= 0.82      # deep snow, where nobody has walked
-	return n * (1.0 - 0.15 * storm)
+	var local_storm: float = storm if a == main.me and p == looked else weather_at(p).storm
+	return n * (1.0 - 0.15 * local_storm)
 
 # ------------------------------------------------------------ every frame
 func step(dt: float) -> void:
@@ -243,7 +244,10 @@ func step(dt: float) -> void:
 		if bolt_wait <= 0.0:      # lightning somewhere behind the clouds
 			bolt_wait = rng.randf_range(4.0, 14.0)
 			flash = rng.randf_range(0.4, 0.8)
-			main.mod.sound.play("thunder", Vector2.INF, rng.randf_range(0.8, 1.1), 0.6)
+			var bearing := (-wind).angle() + rng.randf_range(-1.5, 1.5)
+			var distance := remap(flash, 0.4, 0.8, 2400.0, 950.0)
+			var cloud: Vector2 = main.me.position + Vector2.from_angle(bearing) * distance
+			main.mod.sound.play("thunder", cloud, 0.6 + flash * 0.5)
 
 func _shaders(light: Color, dt: float) -> void:
 	var g: ShaderMaterial = main.scenery.fine
@@ -255,11 +259,13 @@ func _shaders(light: Color, dt: float) -> void:
 	all["dusting"] = fallen
 	all["fallen"] = Vector3(0.80, 0.86, 0.94) if ash < 0.05 else Vector3(0.30, 0.29, 0.29)
 	for k: String in all: g.set_shader_parameter(k, all[k])
-	main.scenery.look.set_shader_parameter("chill", Thing.chill)
+	for k: String in ["chill", "rain"]: main.scenery.look.set_shader_parameter(k, all[k])
 	for m: ShaderMaterial in Thing.looks.values():
 		m.set_shader_parameter("wind", wind)
+		m.set_shader_parameter("rainfall", rain)
 		m.set_shader_parameter("autumn", all.autumn)
 		m.set_shader_parameter("spring", all.spring)
+		m.set_shader_parameter("viewer", main.me.position)
 	var a: ShaderMaterial = air.material
 	var size: Vector2 = main.get_viewport_rect().size / main.camera.zoom
 	for k: String in ["rain", "snow", "fog", "dust", "ash", "wind", "storm"]: a.set_shader_parameter(k, get(k))
@@ -357,7 +363,7 @@ func _meteorite(o: Dictionary) -> Node2D:
 	for dark: bool in [true, false]:
 		var s := Sprite2D.new()
 		n.add_child(s)
-		Art.dress(s, "obsidian", dark)
+		Art.dress(s, "obsidian0", dark)
 		s.scale *= 0.7 + 0.25 * o.data.left
 	Art.glow(n, 0.7, Color(1.0, 0.45, 0.20), Vector2.ZERO)
 	return n
@@ -366,7 +372,8 @@ func _mine(a: Actor, o: Dictionary) -> void:
 	var gives := "flint"
 	for k: String in ["iron_ore", "iron"]: if Items.NAMES.has(k): gives = k
 	main.gained(a, gives)
-	main.tell_all("swing", a.id)
+	main.mod.sound.everywhere("stone", o.pos)
+	main.mod.fx.everywhere("burst", "stones", o.pos)
 	o.data.left -= 1
 	if o.data.left <= 0: main.mod.objects.remove(o.id)
 	else: main.mod.objects.changed(o.id)

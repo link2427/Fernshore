@@ -26,7 +26,10 @@ var old_facts := {}
 func build() -> Control:
 	was = ""
 	words = ""
-	group = "All"
+	var me: Actor = craft.main.me
+	var seen: Dictionary = craft.of(me).seen
+	group = "Starters" if craft.opened == 0 and craft.main.fires.is_empty() and not seen.has("axe") and craft.main.days <= 1 else "All"
+	if group == "Starters" and not picked in Catalogue.STARTERS: picked = "axe"
 	old_pick = ""
 	choice = {}
 	var size := MakingPanel.size_for(craft.main)
@@ -48,7 +51,7 @@ func build() -> Control:
 	for k: String in Items.RECIPES:
 		var g: String = Items.RULES.get(k, {}).get("group", "Other")
 		if not g in names: names.append(g)
-	category = UI.choice(names, 0, func(i: int) -> void:
+	category = UI.choice(names, names.find(group), func(i: int) -> void:
 		group = names[i]
 		refresh(null))
 	var left := UI.column([find, category, MakingPanel.pane(recipes, left_w, height - 94)])
@@ -59,9 +62,9 @@ func build() -> Control:
 
 func focus_recipe(item: String) -> void:
 	craft.opened = 0
-	picked = item
 	if craft.main.hud.open != "craft": craft.main.hud.toggle_screen("craft")
 	if not is_instance_valid(tabs): return
+	picked = item
 	group = "All"
 	category.selected = 0
 	words = ""
@@ -79,8 +82,8 @@ func ideas() -> Array:
 	for k: String in Items.RECIPES:
 		var rule: Dictionary = Items.RULES.get(k, {})
 		if not at.is_empty() and not rule.get("at", "") in at: continue
-		if words != "" and not words.to_lower() in UI.item_name(k).to_lower(): continue
-		if group == "Starters" and not k in Catalogue.STARTERS: continue
+		if words != "" and not words.strip_edges().to_lower() in UI.item_name(k).to_lower(): continue
+		if group == "Starters" and words == "" and not k in Catalogue.STARTERS: continue
 		if group == "Saved designs" and not f.designs.has(k): continue
 		if not group in ["Starters", "All", "Saved designs", "Ready"] and rule.get("group", "Other") != group: continue
 		var can := craft.missing(a, k) == ""
@@ -106,7 +109,7 @@ func refresh(_c: Control) -> void:
 	elif work.get_child_count() > 0: MakingPanel.fill(work, [])
 	stations = main.mod.build.stations(me.position, me.traits.get("storey", 0))
 	var f := craft.of(me)
-	var now := str([me.bag, f.seen.size(), f.skills, f.designs, f.pin, f.plan, f.processes, f.facts, group, words, picked, old_pick, choice, craft.opened, place.get("data", {}).get("q", []).size(), stations, craft.near_water(me.position, "sea")])
+	var now := str([me.bag, f.seen.size(), f.skills, f.designs, f.pin, f.plan, f.processes, f.facts, group, words, picked, old_pick, choice, craft.opened, place.get("data", {}).get("q", []).size(), stations, craft.near_water(me.position, "sea"), _power(me)])
 	if now == was: return
 	was = now
 	var list := ideas()
@@ -120,12 +123,24 @@ func refresh(_c: Control) -> void:
 	if picked != "" and not Bench.valid(picked, choice): choice = {}
 	var rows := []
 	for k: String in list:
-		var reason := craft.missing(me, k)
+		var reason := craft.missing(me, k, f.designs.get(k, {}))
+		if reason != "" and reason != "Have one":
+			var parts := Bench.parts(k, me.bag, f.designs.get(k, {}))
+			for role: String in parts:
+				if reason == UI.item_name(role):
+					reason = UI.item_name(parts[role])
+					break
 		var status := "Ready" if reason == "" else "In bag" if reason == "Have one" else "Needs " + reason.to_lower()
 		var mark := UI.text("★", "body", UI.FIRE) if f.designs.has(k) else null
 		var b := UI.row_button(k, UI.item_name(k), status, _pick.bind(k), mark, picked == k)
 		b.under.add_theme_color_override("font_color", UI.GOOD if reason == "" else UI.QUIET)
 		rows.append(b)
+	if group == "Starters" and words == "":
+		rows.append(UI.prose("Pick up sticks at trees, break off stone at rocks and pull fibre from tufts. Pin a recipe to track supplies.", UI.QUIET))
+		rows.append(UI.button("All recipes", func() -> void:
+			group = "All"
+			category.selected = 0
+			refresh(null), "quiet"))
 	if list.is_empty(): rows.append(UI.prose("No recipes match this filter.", UI.QUIET))
 	MakingPanel.fill(recipes, rows)
 	MakingPanel.fill(assembly, _assembly(me) if picked != "" else [])
@@ -199,6 +214,13 @@ func _stat(label: String, n: float, base: float, unit := "") -> Control:
 		parts.append(UI.text(("+" if delta > 0.0 else "") + String.num(delta, 2), "small", UI.GOOD if better else UI.BAD))
 	return UI.field(label, UI.row(parts))
 
+func _power(me: Actor) -> float:
+	var workplace: String = Items.RULES.get(picked, {}).get("at", "")
+	if workplace not in Build.DRIVES: return 0.0
+	var build: Build = craft.main.mod.build
+	var station := build.station(me.position, workplace, me.traits.get("storey", 0))
+	return build.wheel(station) if not station.is_empty() else 0.0
+
 func _detail(me: Actor) -> Array:
 	var k := picked
 	var f := craft.of(me)
@@ -226,7 +248,7 @@ func _detail(me: Actor) -> Array:
 		list.append(MakingPanel.fact("Rain", "%d%%" % (c.dry * 100)))
 		list.append(MakingPanel.fact("Armour", "%d%%" % (c.armour * 100)))
 		if Items.DATA[k].has("carry"): list.append(MakingPanel.fact("Capacity", "+%d kg   +%d L" % Items.DATA[k].carry))
-	elif rule.has("time"): list.append(MakingPanel.fact("Work time", "%d s" % ceili(rule.time / (1.0 + 0.5 * craft.skill(me, craft.skill_for(k))))))
+	if rule.has("time"): list.append(MakingPanel.fact("Work time", "%d s" % ceili(craft.work_time(me, k) / (1.0 + _power(me)))))
 	if Catalogue.ALSO.has(k): list.append(UI.prose("Also makes " + Bench.describe(Catalogue.ALSO[k]), UI.QUIET))
 	var design := use.duplicate()
 	if refitting:

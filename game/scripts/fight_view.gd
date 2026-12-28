@@ -18,7 +18,8 @@ var screen := false
 func setup(h: Module) -> void:
 	hunt = h
 	main = h.main
-	layer = 4
+	# Keep lettering and the aim reticle clear of the weather post-process.
+	layer = 6
 	add_child(pen)
 	pen.draw.connect(_draw)
 	screen = DisplayServer.get_name() != "headless"
@@ -30,7 +31,7 @@ func reset() -> void:
 	pen.queue_redraw()
 
 func start(a: Actor, d: Array) -> void:
-	if screen: trails[a.id] = {"aim": d[3].normalized(), "reach": d[4], "arc": d[5], "heavy": d[6]}
+	if screen: trails[a.id] = {"aim": d[3].normalized(), "reach": d[4], "arc": d[5], "heavy": d[6], "opening": Fight.opening(d[1])}
 
 func warning(d: Array) -> void:
 	if not screen: return
@@ -64,20 +65,24 @@ func _stroke(a: Vector2, b: Vector2, c: Color, width: float) -> void:
 func _draw() -> void:
 	if not main.playing or not main.me: return
 	var me: Actor = main.me
+	var names: bool = main.hud.game.visible and main.hud.open == "" and not Prefs.get_it("immersive")
 	for id: int in warnings:
 		var a: Actor = main.actors.get(id)
 		if a: _warn(a, warnings[id])
 	for a: Actor in main.actors.values():
+		if names and a.traits.has("name") and not a.person() and not a.dead:
+			if a.id != me.traits.get("ride", 0) and a.position.distance_squared_to(me.position) < 90000.0:
+				_name(a)
 		if a.person() or not (a.traits.has("shafts") or a.traits.has("wounds")) or a.position.distance_squared_to(me.position) > 950000.0: continue
 		var spec := Species.of(a.kind)
 		var height: float = clampf(spec.wide * 0.042, 0.36, 1.9) * (0.37 if a.dead else 1.0) * a.traits.get("size", 1.0)
-		if not a.dead: height += spec.get("flies", 0.0) * a.traits.get("alt", 0) / Art.M
+		if not a.dead: height += a.altitude()
 		if a.traits.has("wounds"): _wounds(a, height)
 		for shaft: Array in a.traits.get("shafts", []):
 			_shaft(shaft[0], a.position + shaft[1].rotated(a.view) * 0.64, Vector2.from_angle(a.view + shaft[2]), height, true)
 	for s: Dictionary in hunt.shots.values():
 		var t: float = 1.0 - clampf(s.left / s.duration, 0.0, 1.0)
-		var h := 1.16 * (1.0 - t) + sin(t * PI) * 0.74
+		var h := Fight.shot_height(s)
 		var way: Vector2 = s.vel.normalized()
 		var head := _p(s.pos, h)
 		_stroke(_p(s.pos - way * 12.0, 0.04), _p(s.pos, 0.04), Color(DARK, 0.28), 2.1)
@@ -104,20 +109,37 @@ func _draw() -> void:
 			if i: _stroke(old, p, Color(GUARD, 0.78), 2.2)
 			old = p
 	if hunt.draw >= 0.0:
-		var cursor: Vector2 = main.pointer(0.55)
+		var altitude: float = hunt.aim_height + 0.55
+		var cursor: Vector2 = main.pointer(altitude)
 		var aim := cursor - me.position
-		var end := _p(cursor, 0.55)
+		var end := _p(cursor, altitude)
 		var distance := minf(aim.length(), 110.0 + 440.0 * hunt.draw)
 		var spread := lerpf(0.145, 0.027, hunt.draw) * (0.28 if hunt.steady else 1.0) * (1.8 if me.moving else 1.0)
 		var color := GUARD if hunt.steady else IVORY
 		for side: float in [-spread, spread]:
 			var dir := aim.normalized().rotated(side)
-			_stroke(_p(me.position + dir * 23.0, 1.10), _p(me.position + dir * distance, 0.55), Color(color, 0.58), 1.2)
+			_stroke(_p(me.position + dir * 23.0, 1.10), _p(me.position + dir * distance, altitude), Color(color, 0.58), 1.2)
 		pen.draw_arc(end, 10.0, 0, TAU, 36, DARK, 3.8, true)
 		pen.draw_arc(end, 10.0, -PI * 0.5, TAU * hunt.draw - PI * 0.5, 36, color, 2.2, true)
 		pen.draw_circle(end, 1.9, color)
 
+## Screen-space lettering keeps the same size for a hatchling and a giant.
+## Leave the space above its health bar free while damage numbers float up.
+func _name(a: Actor) -> void:
+	if a.since - a.hurt_at < 0.88: return
+	var scale: float = main.hud.scale.x
+	var font: Font = main.hud.game.get_theme_default_font()
+	var words: String = a.traits.name
+	var size := maxi(8, roundi(13.0 * scale))
+	var width := font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var p := _p(a.position, hunt.damage_height(a.id)) / scale - Vector2(0, 26)
+	p = (main.hud.game.name_point(p, width / scale) * scale + Vector2(-width * 0.5, size * 0.35)).round()
+	var color := UI.INK if a.traits.has("tame") else UI.WARN
+	pen.draw_string_outline(font, p, words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, maxi(3, roundi(5 * scale)), DARK)
+	pen.draw_string(font, p, words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
 func _warn(a: Actor, w: Dictionary) -> void:
+	if w.way.length_squared() < 0.001: return
 	var t: float = 1.0 - w.left / w.long
 	var alpha := 0.35 + 0.6 * t
 	var length: float = w.reach
@@ -174,7 +196,7 @@ func _shaft(kind: String, tip: Vector2, way: Vector2, up: float, stuck: bool) ->
 	else: _stroke(q + dir * 2.0, q + dir * 8.0, Color("9d412c"), w + 0.5)
 
 func _trail(a: Actor, m: Dictionary) -> void:
-	var phase := inverse_lerp(Fight.OPEN, Fight.CLOSE, 1.0 - a.swing)
+	var phase := inverse_lerp(m.opening, Fight.CLOSE, 1.0 - a.swing)
 	if phase <= 0.0: return
 	var last := Vector2.ZERO
 	for i in 15:

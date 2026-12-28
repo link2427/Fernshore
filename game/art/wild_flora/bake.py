@@ -186,7 +186,7 @@ def stump(i, resin=False, honey=False):
     return m
 
 
-def spruce(i, red=False):
+def spruce(i, red=False, kind='spruce'):
     """Overlapping whorls of sawtoothed, drooping sprays around a central leader."""
     m = Model(420+i+200*red)
     h = u(5.1, 7.) * (1.95 if red else 1.)
@@ -201,9 +201,22 @@ def spruce(i, red=False):
     base = u(.34,.48) if red else u(.14,.26)
     reach = (2.55 if red else 1.6)*u(.83,1.15)
     leaf = ['577b44','467653','456a50','5b7436'][i%4]
+    if kind == 'wollemi':
+        base, reach, leaf = .27, 1.65, '5e925f'
+    if kind == 'cheiro':
+        base, reach, leaf = .16, 2.17, 'a59b51'
+    if kind == 'araucar':
+        base, reach, leaf = .43, 2.16, '488664'
     for k in range(15):
         t = lerp(base, .99, k/14)
         length = reach * (1.05-k/15)**.77
+        if kind == 'araucar':
+            length = reach * (1.03 - k*.029)
+            if k%2: continue
+        elif kind == 'wollemi':
+            length *= 1.17 - .19 * math.cos(k*.58)
+        elif kind == 'cheiro':
+            length = reach * (1.07-k/15)**.48
         many = 7 if k<9 else 5
         for j in range(many):
             a = k*GOLD + (j+u(-.18,.18))*TAU/many
@@ -213,10 +226,24 @@ def spruce(i, red=False):
             p = stem(t) + UP*u(-.12,.12)
             arc = u(.31,.56)
             def twig(x):
+                if kind == 'araucar':
+                    return p + w*x*l + UP*l*(.42*x**4-.13*math.sin(x*2.3))
+                if kind == 'wollemi':
+                    return p + w*x*l + UP*l*(.04*x-.11*math.sin(x*2.4))
+                if kind == 'cheiro':
+                    return p + w*x*l + UP*l*(.62*x*x+.28*x)
                 return p + w*x*l + UP*l*(.08*x - arc*math.sin(x*2.1) + (k/15)**3*.62*x)
             color = hue('1e392f', leaf, u(.27,.95) + k*.018)
-            if k<10:
+            if k<10 or kind == 'araucar':
                 m.branch([p, twig(.42)-UP*.054, twig(.85)-UP*.033], [.03,.021,.002], '503522', 4)
+            if kind == 'araucar':
+                for sign in (-1,1):
+                    for n in range(8):
+                        t0 = .11+n*.112
+                        d = UP*(.19+.48*t0) + w*.33 + side*sign*(.12+.26*math.sin(t0*math.pi))
+                        m.leaf(twig(t0), d, .105, color*u(.76,1.16))
+                if k>8:
+                    m.bulb(twig(.99), [.086,.132,.086], '9c8242', WAX)
             # Layered, jagged edges and a raised spine cast soft needle-like shadows.
             for sign in (-1,1):
                 verts, shades, normals, faces = [], [], [], []
@@ -224,6 +251,10 @@ def spruce(i, red=False):
                     x = n/17
                     b = twig(x)
                     proj = (1.-x**1.7)*l * (.29 if n%2 else .11)*u(.74,1.23)
+                    if kind == 'wollemi':
+                        proj = (.25 if n%2 else .06)*l*math.sin(math.pi*x)**.45
+                    if kind == 'araucar':
+                        proj *= .48
                     tint = color * (.69+x*.45)
                     verts.extend([b, b+(side*sign+w*.84)*proj - UP*proj*.55])
                     shades.extend([tint*.87,tint*u(.89,1.39)])
@@ -237,14 +268,18 @@ def spruce(i, red=False):
                     m.leaf(twig(x), w*l*.29+UP*l*u(.03,.19), l*.043, color*1.13)
     for k in range(24):
         m.leaf(stem(.96), ray(k*GOLD)*u(.04,.23)+UP*u(.12,.49), .048, leaf)
+    if kind == 'cheiro':
+        m.v = [v*[.8,.58,.8] for v in m.v]
     return m
 
 
 def fern(i, kind='fern'):
     m = Model(510+i)
-    palm = kind == 'palm'
+    palm = kind in ('palm','nypa')
     low = kind == 'fern'
     h = u(4.15,5.42) if palm else u(2.36,3.13) if not low else .058
+    if kind == 'nypa': h = u(.26,.54)
+    if kind == 'cycad': h = u(.72,2.17)
     p = UP*h + ray(i)*h*u(.035,.23)
     if not low:
         bark = '936644' if palm else '6e482f'
@@ -262,7 +297,7 @@ def fern(i, kind='fern'):
         if palm:
             for j in range(6):
                 m.bulb(p+ray(j*GOLD)*.29-UP*u(.12,.34), [.128,.19,.128], 'b7872e', WAX)
-    fronds = 9 if low else 23
+    fronds = 9 if low else 27 if kind=='cycad' else 23
     pairs = 6 if low else 15
     for k in range(fronds):
         a = k*GOLD+u(-.24,.24)
@@ -272,6 +307,13 @@ def fern(i, kind='fern'):
         rise = length*(.66+f*.63)
         drop = length*(.86-f*.21)
         color = hue('246041' if low else '295137','a8bd42' if palm else '88af46',u(.0,.48)+.46*f)
+        if kind == 'nypa':
+            rise,drop = length*(1.43+f*.48),length*(.84-f*.22)
+            color = hue('165347','87a94c',u(.14,.51)+.41*f)
+        elif kind == 'cycad':
+            length *= .84
+            rise,drop = length*(.66+f*.79), length*(.73-f*.19)
+            color = hue('183f32','85ad57',u(.03,.49)+.42*f)
         if k==i*3 and not low:
             color = rgb('ac772d')
         def curve(x):
@@ -288,6 +330,8 @@ def fern(i, kind='fern'):
                 m.leaf(curve(t),d*width*u(.88,1.2)+w*length/pairs*.77,length/pairs*.51,
                        color*u(.88,1.16),GRASS if low else GREEN,lean=.48)
         m.leaf(curve(.89),curve(1.05)-curve(.89), length*.035,color,GRASS if low else GREEN)
+    if kind == 'cycad':
+        m.bulb(p+UP*.44,[.14,.42,.14],'e69034',WAX,10,7,.19)
     return m
 
 
@@ -308,6 +352,8 @@ def canopy(i, kind):
              radius*np.array([1.63,1.38,1.,.87,.74,.56]),bark,11)
     tone = ['74a138','669548','849d3b','4f8c4e'][i%4]
     tone = '87a642' if prop else '557f4e' if cypress else 'a9a543' if acacia else tone
+    if kind == 'ginkgo': tone = '81a744'
+    if kind == 'archaeanthus': tone = '518c42'
     mode = GREEN if prop else DECIDUOUS
     arms = 9
     for a in range(arms):
@@ -317,6 +363,9 @@ def canopy(i, kind):
         start = stem(.54 + .46*q)
         length = u(1.0,1.46) * (1.-.78*q*q) * (1.45 if acacia else .72 if cypress else 1.)
         rise = u(.86, 1.29) * (.86 + q*.72) * (1.35 if cypress else .71 if acacia else 1.)
+        if kind == 'ginkgo':
+            length *= .82
+            rise *= 1.27+q*.44
         elbow = start + w*length*.44 + UP*rise*u(.26,.57) + ray(angle+1.5)*u(-.19,.19)
         end = start + w*length + UP*rise
         m.branch([start, elbow, end], [.146,.092,.051], bark, 7)
@@ -335,6 +384,10 @@ def canopy(i, kind):
             radii = np.array([.69,.25 if acacia else .51,.68])*u(.76,1.25)
             radii *= np.array([.72,1.56,.72]) if cypress else 1.
             color = hue('244c33',tone,u(.36,.8)+q*.31)
+            if kind == 'archaeanthus' and j%2 == 0:
+                for b in range(3):
+                    limb = top+(ray(b*2.1)*.74 + UP*.63)*radii
+                    blossom(m,limb,u(.111,.169),'fff0cc',8)
             m.bulb(top,radii*.76,color*.72,mode,n=7,levels=4,rough=.32,flat=.74)
             # Spiral sprays follow the entire crown including the sunlit top.
             # Tip groups point slightly outwards and cast shadows on the cluster.
@@ -345,6 +398,12 @@ def canopy(i, kind):
                 axis = unit(normal+UP*1.46)
                 v = normal*u(.17,.33) + ray(k)*.18
                 c = color*u(.68,1.29)*(.91+y*.15)
+                if kind == 'ginkgo':
+                    center = limb+v
+                    lateral = unit(np.cross(axis,v))*.134
+                    m.add([limb, center-lateral, center+v*.16, center+lateral],
+                          [[0,1,2],[0,2,3]], [c*.58,c,c*1.14,c*.93], mode, axis)
+                    continue
                 m.leaf(limb,v,.13,c,mode,normal=axis)
                 if k%2:
                     m.leaf(limb, normal*.22-ray(k)*.19, .098,c*1.13,mode,normal=axis)
@@ -724,7 +783,94 @@ def cave(i, kind):
     return m
 
 
+def seedling(row, companion):
+    """Low, one-metre colonies. Row numbers mirror scripts/understory.gd.
+    Use cheap folded sprays at the edges to keep dense beds affordable."""
+    m = Model(row*67 + companion)
+    colors = ['789641','638552','749954','629641','699f4e','899943','438356','62893e',
+              '749348','739d44','639138','ad9349','948548','3d7751','81a344','689847']
+    c = rgb(colors[row])
+    if row in (0,1,2,8,12):
+        for k in range(18):
+            d = ray(k*GOLD)
+            p = d*u(.02,.35)-UP*.023
+            h = u(.08,.24) if row in (0,8) else u(.22,.56)
+            v = d*u(.07,.26) + UP*h
+            m.leaf(p,v,.052 if row!=8 else .091,c*u(.78,1.26),GRASS)
+            if row in (2,12) and k%2:
+                m.leaf(p+v*.46, v*.4 + ray(k*GOLD+1.1)*.15,.035,c,GRASS)
+    elif row in (3,4,11,15):
+        for k in range(7):
+            d = ray(k*GOLD)
+            cross = ray(k*GOLD+1.57)
+            v = d*u(.31,.54)+UP*u(.15,.49)
+            m.leaf(O,v,.044,c,GRASS,lean=2.1)
+            for j in range(3):
+                f = .21+j*.23
+                base = v*f + UP*.084*math.sin(f*math.pi)
+                for sign in (-1,1):
+                    b = base + v*.23 + sign*cross*(.13-f*.071)
+                    width = cross*.041 + d*.052*sign
+                    m.add([base,b-width,b+width],[[0,1,2]],[c*.7,c*1.17,c],GRASS,UP)
+    elif row == 5:
+        for k in range(5):
+            p = ray(k*GOLD)*u(.04,.31)
+            tip = p + UP*u(.45,.91)
+            m.branch([p,tip],[.021,.011],c,4,GRASS)
+            for j in range(7):
+                m.leaf(lerp(p,tip,.31+.081*j),ray(j*GOLD)*.18+UP*.12,.024,c,GRASS)
+            m.bulb(tip,[.038,.095,.038],'9c6739',FLOWER,5,3)
+    elif row in (6,7):
+        for k in range(7):
+            p = ray(k*GOLD)*u(.04,.34)+UP*(.018+.003*k)
+            r = u(.08,.19)
+            m.bulb(p,[r,.009,r],c*u(.79,1.2),GRASS,7,2)
+            if row==7 and k==3:
+                blossom(m,p+UP*.022,.098,'fff1cf',8)
+    elif row == 13:
+        m.branch([O,UP*.92],[.028,.005],'735037',5)
+        for k in range(32):
+            f = k/32
+            m.leaf(UP*(.16+.72*f),ray(k*GOLD)*(.4-f*.36)+UP*(f*.19-.068),
+                   .098-f*.078,c*(.68+f*.52),GREEN)
+    elif row in (9,14):
+        for k in range(4):
+            tip = ray(k*GOLD)*u(.14,.29)+UP*u(.38,.75)
+            m.branch([O,tip],[.021,.002],'917240',4,GRASS)
+            for j in range(7):
+                m.leaf(tip*(.39+.08*j),ray(j*GOLD+k)*.19+UP*.091,.093,c*u(.84,1.09),GRASS)
+    else:
+        color = ['f7c83b','ffdec1','d4a0dd'][companion%3]
+        for k in range(3):
+            p = ray(k*GOLD)*u(.02,.29)
+            tip = p + UP*u(.27,.54)
+            m.branch([p,tip],[.014,.008],c,3,GRASS)
+            blossom(m,tip,.096,color)
+    # Nineteen low companions per stand, matching the island's cover seeds.
+    shade = rgb(colors[companion])
+    for j in range(19):
+        d = ray(j*GOLD)
+        p = d*math.sqrt((j+1)/19)*.52
+        a = ray(j*GOLD+1.57)*u(.025,.064)
+        h = .024 if companion==6 else u(.07,.17) if companion in (0,8) else u(.16,.24)
+        tip = p+UP*h+d*.093
+        m.add([p-a,p+a,tip,p-d*.048],[[0,1,2],[1,2,3]],
+              [shade*.6,shade*.76,shade*u(.92,1.35),shade*.78],GRASS,UP)
+    return m
+
+
 def harvest():
+    for row in range(16):
+        for small in (0,1,2,6,8,12):
+            yield 'stand%d_%d' % (row,small),seedling(row,small)
+    for i in range(3):
+        for k in ('wollemi','araucar','cheiro'):
+            yield k+str(i),spruce(i,kind=k)
+        for k in ('ginkgo','archaeanthus'):
+            yield k+str(i),canopy(i,k)
+        for k in ('cycad','nypa'):
+            yield k+str(i),fern(i,k)
+    yield 'cycad3',fern(3,'cycad')
     for i in range(4):
         yield 'rock'+str(i),stone(i,'rock')
         yield 'coral'+str(i),finds(i,'coral')

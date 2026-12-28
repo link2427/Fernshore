@@ -1,5 +1,5 @@
 extends "res://tests/making.gd"
-# parts: components, storage
+# parts: components, storage, sizes
 ## Run with --bot=workshop:components or workshop:storage, or workshop:photos for screen captures.
 
 func components() -> void:
@@ -9,7 +9,11 @@ func components() -> void:
 	var f := c.of(a)
 	main.hud.toggle_screen("craft")
 	await wait(0.2)
-	check("starter recipes visible before discovering ingredients", "axe" in c.craft_screen.ideas() and "campfire" in c.craft_screen.ideas())
+	var first := c.craft_screen.ideas()
+	check("three starter recipes visible before discovering ingredients", first.size() == 3 and "axe" in first and "campfire" in first and "torch" in first, first)
+	c.craft_screen.find.text_changed.emit("shield")
+	check("search goes beyond the starter recipes", "shield" in c.craft_screen.ideas())
+	c.craft_screen.find.text_changed.emit("")
 	give({"stick": 8, "stone": 4, "bamboo": 6, "fibre": 6, "bark": 1, "beeswax": 1, "obsidian": 1, "iron_blade": 2, "clay": 12})
 	var design := {"#shaft": "bamboo", "#blade": "obsidian", "#binding": "fibre", "#grip": "bark", "#finish": "beeswax"}
 	await ask("craft_design", ["spear", design])
@@ -78,9 +82,20 @@ func storage() -> void:
 	main.hud.toggle_screen("bag")
 	await wait(0.2)
 	var visible := 0
+	var from_belt := {}
+	var into_pack: UISlot
 	for node: Node in c.bag_screen.left.find_children("*", "Button", true, false):
-		if node is UISlot and node.item == "stick" and node.drag.is_valid(): visible += 1
+		if node is UISlot and node.item == "stick" and node.drag.is_valid():
+			visible += 1
+			var data: Dictionary = node.drag.call()
+			if data.bin == "belt": from_belt = data
+			if data.bin == "back": into_pack = node
 	check("each storage location exposes its own draggable stack", visible == 3, visible)
+	if into_pack and not from_belt.is_empty() and into_pack.may_drop.call(from_belt):
+		into_pack.drop.call(from_belt)
+		await wait(0.15)
+	check("an actual drag moves just the chosen stack", c.storage(a).back.stick == 5 and have("stick") == 12)
+	await ask("craft_stow", ["back", "belt", "stick", 2])
 	await ask("craft_off", "belt")
 	check("unequipping redistributes belongings and keeps favourites", c.storage(a).pockets.stick == 9 and c.of(a).stars.stick)
 	await ask("hands_left", "shield")
@@ -104,8 +119,24 @@ func storage() -> void:
 	var fire: Dictionary = main.mod.food.fire_for(a)
 	check("fire placed", not fire.is_empty())
 	if not fire.is_empty():
+		give({"raw_meat": 1, "spear": 1, "waterskin": 1, "river_fish": 1})
+		main.hold("spear")
+		check("cooking has priority over empty skins and spear fishing", main.mod.food.reach(a).get("do", "") == "food_cook")
+		await ask("use")
+		check("fire opens without spending meat", main.hud.open == "cook" and have("raw_meat") == 1)
+		if main.hud.open == "cook":
+			main.mod.food.screen._load("fire", {"raw_meat": 1})
+			main.mod.food.screen._cook()
+			await wait(0.2)
+			check("meat is recorded in the same cookbook", c.of(a).book.has("cooked_meat") and have("raw_meat") == 0)
+			main.hud.close_screen()
 		await ask("food_fuel", [fire.id, "mushroom"])
-		await ask("food_fuel", [fire.id, "driftwood"])
+		var fuels := MakingPanel.fuel_choices(main, fire.id, fire.fuel, Items.FIRE_MAX, true)
+		for fuel: Array in fuels:
+			if fuel[2] == "driftwood":
+				check("driftwood preview matches the catalogue", "+70s" in fuel[0])
+				fuel[1].call()
+		await wait(0.15)
 		check("only real fuel burns", have("mushroom") == 2 and have("driftwood") == 0 and main.fires[fire.id].fuel > fire.fuel + 60.0)
 		main.hud.press(KEY_U)
 		await wait(0.2)
@@ -116,6 +147,36 @@ func storage() -> void:
 		check("cooked from recipe", have("roast_mushroom") > 0 and c.of(a).book.has("roast_mushroom"))
 		main.hud.close_screen()
 	done("storage")
+
+func sizes() -> void:
+	await start()
+	await stand(meadow())
+	give({"stick": 20, "wood": 12, "stone": 14, "fibre": 10, "berries": 6, "leather_strip": 4, "back_basket": 1, "resin": 2, "sinew": 2, "cloth": 2, "hardwood": 2, "flint": 2, "copper_blade": 2, "reed": 5, "iron_blade": 2})
+	var box := put("chest", main.me.position + Vector2(38, 0))
+	check("storage nearby", not box.is_empty())
+	if not box.is_empty(): await ask("craft_put", [box.id, "berries", 2])
+	var hud: Hud = main.hud
+	var old: float = hud.ui_scale
+	for scale: float in [0.75, 1.0, 1.25, 1.5]:
+		hud.set_ui_scale(scale)
+		# Headless uses a square placeholder viewport. Match the 16:9 game canvas.
+		if DisplayServer.get_name() == "headless": hud.game.size = Vector2(1280, 720) / scale
+		for screen: String in ["bag", "craft", "cook"]:
+			if screen == "bag" and not box.is_empty(): main.mod.craft.opened = box.id
+			hud.toggle_screen(screen)
+			if screen == "craft": main.mod.craft.craft_screen.focus_recipe("axe")
+			await wait(0.2)
+			var area := Rect2(Vector2.ZERO, hud.game.size).grow(2.0)
+			var window := hud.frame.get_global_rect()
+			check("%s frame fits at %d%%" % [screen, scale * 100], area.encloses(window), [area, window])
+			check("no side-to-side scrolling", not hud.scroller.get_h_scroll_bar().visible)
+			if screen == "craft":
+				var make := button("Make", main.mod.craft.craft_screen.side)
+				check("Make stays inside workshop", make != null and window.encloses(make.get_global_rect()))
+			hud.close_screen()
+			await wait(0.05)
+	hud.set_ui_scale(old)
+	done("sizes")
 
 func photos() -> void:
 	await start()

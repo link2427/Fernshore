@@ -1,6 +1,6 @@
 class_name Taming extends Module
 ## Winning an animal's trust, raising one from an egg, orders, training, riding and carrying. T opens the list.
-## Host: an animal's mind.tame is {} or {"owner", "trust", "order", "learnt", "points", "load", "rider"}.
+## Host: "owner" is a persistent character ID, "rider" is an active peer ID.
 
 const ORDERS := ["follow", "stay", "guard", "hunt", "track"]
 const NEEDS := {"guard": "guard", "hunt": "hunt", "track": "track"}      # orders that have to be taught first
@@ -19,7 +19,33 @@ func clear() -> void:
 	shown = 0
 
 # ------------------------------------------------------------ host
+## Called once, after the old island's animals and nests have both loaded.
+## The owner can be offline for the entire migration.
+func migrate() -> void:
+	if not main.characters.migrating: return
+	for animal: Actor in main.actors.values():
+		if animal.kind == "player": continue
+		var m := animal.mind
+		var by_id := {}
+		for name: String in m.get("trust",{}):
+			var id: String = main.characters.owner_id(name)
+			by_id[id] = maxf(by_id.get(id,0.),m.trust[name])
+		m.trust = by_id
+		if not m.get("tame",{}).is_empty():
+			m.tame.owner = main.characters.owner_id(m.tame.owner)
+			main.animals.ready(animal)
+	for nest: Dictionary in main.mod.objects.of("nest"):
+		if nest.data.get("owner","") != "":
+			nest.data.owner = main.characters.owner_id(nest.data.owner)
+
 func own(a: Actor, who: String) -> void:
+	# Older simulation calls pass a unique player name. Normal play uses
+	# character IDs, including an egg hatching while its owner is offline.
+	var p: Actor = main.animals.players_named(who)
+	if p == null and who.length() <= 16:
+		var same: Array = main.players().filter(func(player: Actor) -> bool: return player.title == who)
+		if same.size() == 1: p = same[0]
+	if p: who = p.character_id
 	var m := a.mind
 	m.tame = {"owner": who, "trust": 0.6, "order": "follow", "learnt": [], "points": 0, "load": {}}
 	m.name = NAMES[main.animals.rng.randi() % NAMES.size()]
@@ -30,7 +56,6 @@ func own(a: Actor, who: String) -> void:
 	m.home = a.position
 	m.trust[who] = 1.0
 	main.animals.ready(a)
-	var p: Actor = main.animals.players_named(who)
 	if p: main.mod.craft.learn(p, "taming", 4.0)
 
 ## It has had enough of people
@@ -84,16 +109,16 @@ func think(a: Actor, t: float) -> bool:
 			var best := 420.0
 			for b: Actor in animals.near(middle, best):
 				if b == a or b.dead or b.kind == "player" or not b.mind.get("tame", {}).is_empty() or b.traits.get("alt", 0) > 0: continue
-				var wanted: bool = Species.hunter(b.kind) or b.kind in ["rotback", "nestrobber"]
+				var wanted: bool = Species.hunter(b.kind) or Species.of(b.kind).temper in ["scavenge", "thief"]
 				if order == "hunt": wanted = Species.of(b.kind).mass <= s.mass * 1.6
 				if wanted and b.position.distance_to(middle) < best:
 					best = b.position.distance_to(middle)
 					foe = b
-			if foe and m.prey != foe.id: main.mod.sound.everywhere("growl", a.position, s.voice, 1.2)
+			if foe and m.prey != foe.id: main.mod.sound.everywhere("growl_" + a.kind, a.position, 1.0, 1.2, a.id)
 		if foe:
 			m.prey = foe.id
 			animals.wake(a)
-			if a.position.distance_to(foe.position) - animals.wide(a) - animals.wide(foe) < s.reach - 12.0: animals._strike(a, foe)
+			if a.position.distance_to(foe.position) - animals.wide(a) - animals.wide(foe) < maxf(6.0, s.reach - 12.0): animals._strike(a, foe)
 			else:
 				m.do = "chase"
 				m.to = foe.position
@@ -184,22 +209,22 @@ func feed(a: Actor, b: Actor) -> void:
 	m.mad = 0.0
 	m.prey = 0
 	main.animals.pose(b, 3)
-	main.mod.sound.everywhere("eat", b.position, Species.of(b.kind).voice, 0.8)
+	main.mod.sound.everywhere("eat", b.position, clampf(Species.of(b.kind).voice, 0.75, 1.25), 0.8, b.id)
 	main.mod.craft.learn(a, "taming", 1.0)
 	if not m.tame.is_empty():
 		m.tame.trust = minf(1.0, m.tame.trust + 0.05)
 		m.tame.points = mini(12, m.tame.points + 1)
 		return
 	var gain: float = (0.17 + 0.12 * main.mod.craft.skill(a, "taming")) * (1.6 if m.age < 1.0 else 1.0)
-	m.trust[a.title] = m.trust.get(a.title, 0.0) + gain
-	if m.trust[a.title] >= 1.0: own(b, a.title)
+	m.trust[a.character_id] = m.trust.get(a.character_id, 0.0) + gain
+	if m.trust[a.character_id] >= 1.0: own(b, a.character_id)
 
 func save_player(_a: Actor) -> Variant: return null
 
 func stats(a: Actor) -> Variant:
 	var list := []
 	for b: Actor in main.actors.values():
-		if b.kind == "player" or b.dead or b.mind.get("tame", {}).get("owner", "") != a.title: continue
+		if b.kind == "player" or b.dead or b.mind.get("tame", {}).get("owner", "") != a.character_id: continue
 		var t: Dictionary = b.mind.tame
 		list.append([b.id, b.kind, b.mind.name, snappedf(b.hp / Actor.FULL[b.kind], 0.02), snappedf(t.trust, 0.05), t.order, t.learnt, t.points, t.load, snappedf(clampf(b.mind.full / 200.0 + 0.5, 0.0, 1.0), 0.05), t.get("rider", 0) == a.id])
 	return list
@@ -208,7 +233,7 @@ func stats_got(d: Variant) -> void: mine = d
 func _of(a: Actor, id: Variant, far: float) -> Actor:
 	if not id is int: return null
 	var b: Actor = main.actors.get(id)
-	if b == null or b.dead or b.kind == "player" or b.mind.get("tame", {}).get("owner", "") != a.title or b.position.distance_to(a.position) > far: return null
+	if b == null or b.dead or b.kind == "player" or b.mind.get("tame", {}).get("owner", "") != a.character_id or b.position.distance_to(a.position) > far: return null
 	return b
 
 func weight(load: Dictionary) -> float:
@@ -227,7 +252,7 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 			main.tell(a.id, "note", "No fire near")
 			return true
 		main.give(a, arg[0], -1)
-		main.mod.objects.add("nest", at, {"kind": arg[0].trim_prefix("egg_"), "eggs": 1, "left": 150.0, "owner": a.title})
+		main.mod.objects.add("nest", at, {"kind": arg[0].trim_prefix("egg_"), "eggs": 1, "left": 150.0, "owner": a.character_id})
 		main.tell_stats(a)
 		return true
 	var b := _of(a, arg[0], WHISTLE if what == "taming_order" else 180.0)
@@ -242,7 +267,7 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 			b.mind.prey = 0
 			b.mind["for"] = 0.0
 			main.animals.wake(b)
-			main.mod.sound.everywhere("call", a.position, 2.4, 0.5)
+			main.mod.sound.everywhere("call_" + b.kind, b.position, 1.0, 0.6, b.id)
 		"taming_name":
 			if arg.size() > 1 and arg[1] is String and arg[1].strip_edges() != "":
 				b.mind.name = arg[1].strip_edges().left(14)
@@ -308,7 +333,7 @@ func reach(a: Actor) -> Dictionary:
 		if d >= near: continue
 		var food := food_of(a, b)
 		var owner_is: String = b.traits.get("tame", "")
-		if owner_is == a.title:
+		if owner_is != "" and owner_is == a.character_id:
 			if d > 34.0: continue
 			var rides: bool = "ride" in b.mind.tame.learnt if main.hosting else knows(b.id, "ride")
 			if food != "" and not (rides and b.mind.get("full", 0.0) > 60.0 and main.hosting): best = {"do": "tame_feed", "id": b.id, "say": "Feed " + b.traits.get("name", ""), "near": clampf(d, 1.0, 44.0)}
@@ -371,6 +396,7 @@ func _refresh(s: Control) -> void:
 	if state == shown or at is LineEdit or at is OptionButton and at.get_popup().visible: return
 	shown = state
 	for k in c.get_children(): k.queue_free()
+	c.add_child(UI.row([UI.button("Field guide", func() -> void: main.hud.toggle_screen("guide"), "quiet", "journal"), UI.key("G")]))
 	if mine.is_empty() and eggs.is_empty(): c.add_child(UI.text("No animals yet", "body", UI.QUIET))
 	for m: Array in mine: c.add_child(_card(m))
 	for k: String in eggs: c.add_child(UI.card(UI.field(Items.NAMES[k], UI.button("Warm by fire", func() -> void: main.ask("taming_warm", [k])))))

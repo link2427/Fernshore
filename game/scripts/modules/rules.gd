@@ -30,8 +30,6 @@ static func attack(how: Dictionary) -> bool:
 
 func hurt_player(_a: Actor, n: float, how: Dictionary) -> float:
 	var kind: String = how.get("kind", "")
-	# The down timer has already accounted for the initial damage.
-	if kind == "too late": return n
 	if attack(how): return n * set_to.danger
 	return n * (set_to.hunger if kind in ["hunger", "thirst"] else set_to.injury)
 

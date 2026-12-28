@@ -267,7 +267,13 @@ static func _frame(i: int) -> Dictionary:
 
 ## Some of the frames as one flowing movement. round: the last one leads back to the first
 static func framed(first: int, many: int, at: float, round_again := true) -> Dictionary:
-	if many == 1: return _frame(first).duplicate()
+	if many == 1:
+		# Breathing, foot placement and hand actions edit these in place. Leave
+		# the cached joints untouched for the next frame and the next player.
+		var single := _frame(first).duplicate()
+		single.j = single.j.duplicate()
+		single.feet = single.feet.duplicate()
+		return single
 	if not round_again: at = clampf(at, 0.0, many - 1.001)
 	var i := int(floorf(at))
 	var k := at - i
@@ -295,35 +301,41 @@ static func bones(kind: String, p: Dictionary) -> Array:
 	if Gait.knows(kind): return Gait.bones(kind, p)
 	var j: PackedVector3Array = p.j
 	var b := j[0]
+	var trunk: Basis = p.get("trunk", Basis.IDENTITY)
+	var look: Basis = p.get("look", Basis.IDENTITY)
+	var flex: Vector4 = p.get("flex", Vector4.ZERO)
 	if kind == "fernback":
-		var tail := b + Vector3(0, 0.10, -0.62)
-		var list := [[b + Vector3(0, 0.05, -0.35), b + Vector3(0, 0, 0.35), 0.30, Basis()], [b + Vector3(0, 0, 0.50), j[1] + Vector3(0, 0, -0.10), 0.12, Basis()], [j[1], j[1], 0.10, Basis()], [tail, j[7], 0.15, Basis()], [j[7], j[2], 0.06, Basis()]]
+		var tail := b + trunk * Vector3(0, 0.10, -0.62)
+		var list := [[b + trunk * Vector3(0, 0.05, -0.35), b + trunk.z * 0.35, 0.30, trunk], [b + trunk.z * 0.50, j[1] - look.z * 0.10, 0.12, Basis()], [j[1], j[1], 0.10, look], [tail, j[7], 0.15, Basis()], [j[7], j[2], 0.06, Basis()]]
 		for n in 4:
 			var s := -1.0 if n % 2 == 0 else 1.0
-			var hip := b + (Vector3(0.21 * s, -0.10, 0.40) if n < 2 else Vector3(0.20 * s, 0.04, -0.40))
+			var hip := b + trunk * (Vector3(0.21 * s, -0.10, 0.40) if n < 2 else Vector3(0.20 * s, 0.04, -0.40))
 			var knee := (b + Vector3(0.25 * s, -0.10, 0.40)).lerp(j[3 + n], 0.48) + Vector3(0.055 * s, 0, -0.06) if n < 2 else (b + Vector3(0.26 * s, 0, -0.40)).lerp(j[3 + n], 0.50) + Vector3(0.02 * s, 0, 0.10)
 			var ank := j[3 + n] + Vector3(0, 0.10, -0.015)
-			list.append_array([[hip, knee, 0.12, Basis()], [knee, ank, 0.09, Basis()], [j[3 + n], j[3 + n], 0.09, Basis()]])
+			list.append_array([[hip, knee, 0.12 * (1.0 + flex[n]), Basis()], [knee, ank, 0.09, Basis()], [j[3 + n], j[3 + n], 0.09, Basis()]])
 		return list
 	if kind == "duskrunner":
-		var hinge := j[2] + Vector3(0, -0.045, 0.02)
-		var open := Basis(Vector3.RIGHT, j[11].x)
-		var list := [[b + Vector3(0, 0.04, -0.30), b + Vector3(0, 0, 0.32), 0.17, Basis()], [b + Vector3(0, 0.05, 0.30), j[1], 0.09, Basis()], [j[1], j[2] + Vector3(0, 0, -0.06), 0.07, Basis()], [j[2], j[2], 0.075, Basis()], [hinge, hinge, 0.02, open], [b + Vector3(0, 0.06, -0.34), j[3], 0.09, Basis()], [j[3], j[4], 0.03, Basis()]]
+		var hinge := j[2] + look * Vector3(0, -0.045, 0.02)
+		var open := look * Basis(Vector3.RIGHT, j[11].x)
+		var list := [[b + trunk * Vector3(0, 0.04, -0.30), b + trunk.z * 0.32, 0.17, trunk], [b + trunk * Vector3(0, 0.05, 0.30), j[1], 0.09, Basis()], [j[1], j[2] - look.z * 0.06, 0.07, Basis()], [j[2], j[2], 0.075, look], [hinge, hinge, 0.02, open], [b + trunk * Vector3(0, 0.06, -0.34), j[3], 0.09, Basis()], [j[3], j[4], 0.03, Basis()]]
 		for s in 2:
 			var k := 5 + s * 3
-			list.append_array([[b + Vector3(-0.095 if s == 0 else 0.095, 0.02, -0.15), j[k], 0.08, Basis()], [j[k], j[k + 1], 0.04, Basis()], [j[k + 1], j[k + 2], 0.028, Basis()], [j[k + 2], j[k + 2], 0.03, Basis(Vector3.RIGHT, p.pitch[s] * 0.8)]])
+			list.append_array([[b + trunk * Vector3(-0.095 if s == 0 else 0.095, 0.02, -0.15), j[k], 0.08 * (1.0 + flex[s]), Basis()], [j[k], j[k + 1], 0.04, Basis()], [j[k + 1], j[k + 2], 0.028, Basis()], [j[k + 2], j[k + 2], 0.03, Basis(Vector3.RIGHT, p.pitch[s] * 0.8)]])
 		return list
 	if not p.has("chest"): full(p)
 	var turn := Basis(p.chest as Quaternion)
 	var hips := Basis(p.hips as Quaternion)
+	# Carry the local limb axes through a somersault. Otherwise a shin
+	# or thigh can twist through 180 degrees as the body passes vertical.
+	var limbs: Basis = p.get("limbs", Basis.IDENTITY)
 	var arm := turn * Vector3(0.19, 0.05, 0)
 	var hip := hips * Vector3(0.09, 0, 0)
 	var list := [[b, b, 0.15, hips], [b.lerp(j[1], 0.4), j[1], 0.15, turn], [j[2], j[2], 0.10, Basis(p.head as Quaternion)],
-		[j[1] + Vector3(-arm.x, 0.05, -arm.z), j[3], 0.05, Basis()], [j[3], j[4], 0.04, Basis()], [j[1] + arm, j[5], 0.05, Basis()], [j[5], j[6], 0.04, Basis()]]
+		[j[1] + Vector3(-arm.x, 0.05, -arm.z), j[3], 0.05, limbs], [j[3], j[4], 0.04, limbs], [j[1] + arm, j[5], 0.05, limbs], [j[5], j[6], 0.04, limbs]]
 	for s in 2:
 		var k := 7 + s * 2
 		var side := -1.0 if s == 0 else 1.0
-		list.append_array([[b + Vector3(hip.x * side, -0.02, hip.z * side), j[k], 0.08, Basis()], [j[k], j[k + 1], 0.06, Basis()], [j[k + 1], j[k + 1], 0.05, Basis(p.feet[s] as Quaternion)]])
+		list.append_array([[b + Vector3(hip.x * side, -0.02, hip.z * side), j[k], 0.08, limbs], [j[k], j[k + 1], 0.06, limbs], [j[k + 1], j[k + 1], 0.05, Basis(p.feet[s] as Quaternion)]])
 	return list
 
 ## How each bone has moved since the rest pose, as three rows of a matrix for the shader
@@ -341,15 +353,32 @@ static func moves(rest_bones: Array, now: Array) -> PackedVector4Array:
 			var b := is_now.normalized()
 			var turned := m * a
 			m = Basis(Quaternion(turned, b)) * m if turned.dot(b) > -0.999 else m
-			# stretched a little along its length when the joints ask for it
-			var s := is_now.length() / was.length() - 1.0
-			m = m * Basis(Vector3(1, 0, 0) + a * a.x * s, Vector3(0, 1, 0) + a * a.y * s, Vector3(0, 0, 1) + a * a.z * s)
+			# Stretch along the bone to meet the next joint. Muscles can thicken
+			# across the bone without displacing either endpoint.
+			var width: float = n[2] / r[2]
+			var s := is_now.length() / was.length() - width
+			m = m * Basis(Vector3(width, 0, 0) + a * a.x * s, Vector3(0, width, 0) + a * a.y * s, Vector3(0, 0, width) + a * a.z * s)
 		var o: Vector3 = n[0] - m * r[0]
 		for k in 3: out[i * 3 + k] = Vector4(m.x[k], m.y[k], m.z[k], o[k])
 	return out
 
 ## Layer hand targets and weight shifts over the gait. Elbows and knees are solved
 ## again after each layer, allowing a player to guard and strafe at the same time.
+## Work poses are authored right-handed. Reflect the arm pair, torso twist
+## and tool frame together, leaving stance, gaze and travel direction intact.
+static func mirror_grip(p: Dictionary) -> void:
+	var j: PackedVector3Array = p.j
+	for i in [3, 4]:
+		var swap := j[i]
+		j[i] = j[i + 2]
+		j[i + 2] = swap
+	for i in range(3, 7): j[i].x *= -1.0
+	p.j = j
+	p.tool.x *= -1.0
+	p.chest.y *= -1.0
+	p.chest.z *= -1.0
+	if p.has("grip"): p.grip = Basis.FLIP_X * p.grip * Basis.FLIP_X
+
 static func stance(p: Dictionary, a: Actor, direction: Vector2, incline: float) -> void:
 	var j: PackedVector3Array = p.j
 	var bow := a.held_kind() == "bow"
@@ -366,6 +395,7 @@ static func stance(p: Dictionary, a: Actor, direction: Vector2, incline: float) 
 	var change := Vector3.ZERO
 	# Local forward is +Z. Feet still travel along velocity when the body turns.
 	if direction.length() > 0.5 and moving > 0.0 and a.pose in Actor.FREE:
+		p.feet = p.feet.duplicate()
 		for i in 2:
 			var k := i * 2 + 8
 			var forward: float = j[k].z * moving
@@ -434,14 +464,9 @@ static func stance(p: Dictionary, a: Actor, direction: Vector2, incline: float) 
 		j[8] += change
 		j[10] += change
 	if status.get("left", false):
-		for i in [3, 4]:
-			var swap := j[i]
-			j[i] = j[i + 2]
-			j[i + 2] = swap
-		for i in range(3, 7): j[i].x *= -1.0
-		p.tool.x *= -1.0
-		p.chest.y *= -1.0
-		p.chest.z *= -1.0
+		p.j = j
+		mirror_grip(p)
+		j = p.j
 	for i in 2:
 		var k := 3 + 2 * i
 		var side := -1.0 if i == 0 else 1.0
@@ -462,10 +487,10 @@ static func plant(p: Dictionary, rises: Vector2) -> void:
 		j[k] = two(root, j[k + 1], 0.42, 0.42, Vector3(side * 0.08, 0, 1))
 	p.j = j
 
-static func saddle(p: Dictionary, time: float, moving: float) -> void:
+static func saddle(p: Dictionary, cycle: float, moving: float) -> void:
 	var j: PackedVector3Array = p.j
 	p.feet = p.feet.duplicate()
-	var bob := absf(sin(time * 6.3)) * moving * 0.065
+	var bob := absf(sin(cycle * TAU)) * moving * 0.065
 	var lower := Vector3(0, 0.19 + bob, 0) - j[0]
 	for i in 7: j[i] += lower
 	for i in 2:

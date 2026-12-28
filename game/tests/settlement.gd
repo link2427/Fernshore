@@ -3,6 +3,8 @@ extends "res://tests/making.gd"
 
 func settlement() -> void:
 	await start()
+	var hint: String = main.mod.build.locked(main.me, "leanto")
+	check("first shelter suggests materials the player can gather", hint.contains("stick") and hint.contains("wood"), hint)
 	wise()
 	var build_mod: Build = main.mod.build
 	var objects: Objects = main.mod.objects
@@ -44,6 +46,17 @@ func settlement() -> void:
 	check("cannot dig upstairs", not build_mod.fits(a, "plot", second, 0))
 	a.position = second
 	a.goal = second
+	var bed := put("bed", second)
+	check("bed labels the respawn action", build_mod._say(a, bed) == "Set home")
+	build_mod._use(a, bed)
+	check("home set at the bed", a.camp == second and build_mod._say(a, bed) == "")
+	var camp: Variant = build_mod.save_player(a)
+	a.traits.erase("home_bed")
+	build_mod.load_player(a, camp)
+	build_mod.died(a)
+	build_mod.revived(a)
+	check("restored home above ground", build_mod.storey(a) == 1)
+	build_mod.take_down(bed, 0.5)
 	var shelf := put("shelf", second)
 	check("furnish the loft", not shelf.is_empty() and shelf.data.level == 1)
 	if not shelf.is_empty(): shelf.data.bag = {"stick": 5}
@@ -76,6 +89,14 @@ func settlement() -> void:
 	check("shared completion", chest.data.done and chest.data.crew.get("Finch", 0) == 6 and chest.data.t == 3)
 	main.drop_actor(helper.id)
 	build_mod.take_down(chest, 0.7)
+	var hearth := put("firepit", second)
+	give({"driftwood": 1, "wood": 1, "berries": 1})
+	main.ask("build_fuel", [hearth.id, "berries"])
+	check("only burn actual fuel", not build_mod.burning(hearth) and have("berries") > 0)
+	var wood := have("wood")
+	main.ask("build_fuel", [hearth.id, "driftwood"])
+	check("chosen fuel burns for its advertised duration", have("driftwood") == 0 and have("wood") == wood and is_equal_approx(hearth.data.burn - build_mod.now(), 70.0))
+	build_mod.take_down(hearth, 0.5)
 	var mill := put("grain_mill", second)
 	give({"grain": 2})
 	build_mod._use(a, mill)

@@ -106,10 +106,6 @@ func _model(key: Variant, kind: String, at: Vector2, data: Dictionary, tint := 0
 		n.rotation.y = -data.get("turn", 0) * PI * .25
 		n.rotation.x = .03 * sin(scene.elapsed * 2.2 + n.position.x)
 		n.position.y += .035 * cos(scene.elapsed*2.5+n.position.z)
-	elif kind == "big_log":
-		var count: int = data.get("held",[]).size()
-		n.position.y += .95 if count > 1 else .34 if count else 0.0
-		n.rotation.y = -data.get("turn",0.0)
 	return n
 
 func step(dt: float) -> void:
@@ -130,6 +126,8 @@ func step(dt: float) -> void:
 		var tint := 2 if o.id == build.removing() else 3 if plan and not o.data.get("done", true) else 0
 		var n := _model(o.id, kind, o.pos, o.data, tint)
 		n.visible = not plan or not build.cutaway(o)
+		if kind == "big_log": Props.sync_log(n, o, scene)
+		elif kind == "bone_chime": Props.sync_chime(n, main.mod.objects.nodes.get(o.id), scene.elapsed, main.mod.sky.wind)
 		if kind == "pile": n.position += main.mod.hands.launch_offset(o)
 		if not n.visible or tint: continue
 		if kind == "planted_torch" or plan and build.burning(o) and Buildings.KINDS[kind].has("flame"):

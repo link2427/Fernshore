@@ -6,6 +6,9 @@ render_mode world_vertex_coords, cull_disabled, diffuse_burley, specular_schlick
 uniform sampler2D noise_tex : repeat_enable, filter_linear;
 uniform sampler2D history : repeat_disable, filter_linear;
 uniform sampler2D cover : repeat_disable, filter_linear, hint_default_black;
+uniform sampler2D fs_contact : repeat_disable, filter_linear, hint_default_black;
+uniform vec4 fs_region = vec4(0.0, 0.0, 1.0, 1.0);
+uniform float dissolve;
 uniform vec2 corner;
 uniform vec2 wind;
 uniform vec4 weather; // season cold, rain, fresh snow or ash, ash
@@ -53,6 +56,13 @@ void vertex() {
 			VERTEX.y += tremble * (0.006 + strength * 0.019) * soft;
 		}
 		if (grass) {
+			// Contact also carries the fading pressure of runners, sledges,
+			// animals and falling trunks beyond the six close walker capsules.
+			vec2 footprint = (VERTEX.xz * 26.0 - fs_region.xy) / fs_region.zw;
+			if (all(greaterThan(footprint, vec2(0.0))) && all(lessThan(footprint, vec2(1.0)))) {
+				vec2 pressure = textureLod(fs_contact, footprint, 0.0).rg;
+				stamp = max(stamp, max(smoothstep(0.0, 0.63, pressure.r), pressure.g) * 0.82);
+			}
 			for (int i = 0; i < count; i++) {
 				vec2 away = VERTEX.xz - walkers[i].xz;
 				float d = dot(away, away);
@@ -106,9 +116,9 @@ void vertex() {
 void fragment() {
 	// Ordered coverage leaves the depth buffer intact. A small halo follows the
 	// projected actor, keeping the rest of the canopy and its silhouette.
-	if (reveal > 0.01) {
+	if (reveal > 0.01 || dissolve > 0.0) {
 		float grain = fract(52.982 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711, 0.005837))));
-		if (grain < reveal * 0.99) discard;
+		if (grain < max(reveal * 0.99, dissolve)) discard;
 	}
 	float mode = COLOR.a;
 	bool bark = mode < 0.06;

@@ -59,9 +59,9 @@ func done() -> void:
 
 func kinds() -> void:
 	await open()
-	check("all kinds are registered", Species.ORDER.all(func(k: String) -> bool: return Actor.FULL.has(k) and Actor.PICTURE.has(k) and (Gait.knows(k) or Actor.STRIDE.has(k)) and ResourceLoader.exists("res://art/models/%s.res" % k)))
-	check("all have models", Species.ORDER.all(func(k: String) -> bool: return Figure.files(k).all(func(f: String) -> bool: return ResourceLoader.exists(f))))
-	check("everything they give is an item", Species.ORDER.all(func(k: String) -> bool: return Species.ALL[k].loot.keys().all(func(i: String) -> bool: return Items.NAMES.has(i))))
+	check("all kinds are registered", Species.ids.all(func(k: String) -> bool: return Actor.FULL.has(k) and Actor.PICTURE.has(k) and Gait.knows(Species.of(k).rig)))
+	check("every original slot has a model", Species.ORDER.all(func(k: String) -> bool: return DinoMesh.model(k).shape.get_surface_count() > 0))
+	check("everything they give is an item", Species.ids.all(func(k: String) -> bool: return Species.ALL[k].loot.keys().all(func(i: String) -> bool: return Items.NAMES.has(i))))
 	var i := 0
 	for k: String in Species.ORDER:
 		put(k, Vector2.from_angle(i * TAU / 14.0) * 380.0)
@@ -241,7 +241,9 @@ func wounds() -> void:
 	var a := put("bellower", Vector2(60, 0))
 	a.mind.wait = 99.0
 	a.turn = 0
-	check("parts", animals.part_at(a, Vector2(48, 0)) in ["head", "eye"] and animals.part_at(a, Vector2(-50, 0)) == "tail" and animals.part_at(a, Vector2(2, 0)) == "body", [animals.part_at(a, Vector2(48, 0)), animals.part_at(a, Vector2(-50, 0)), animals.part_at(a, Vector2(2, 0))])
+	var span: float = Species.of(a.kind).length_m * Art.M * a.traits.get("size", 1.0)
+	var parts := [animals.part_at(a, Vector2.RIGHT * span * 0.30), animals.part_at(a, Vector2.LEFT * span * 0.33), animals.part_at(a, Vector2(2, 0))]
+	check("parts", parts[0] in ["head", "eye"] and parts[1] == "tail" and parts[2] == "body", parts)
 	animals.hurt(a, 25.0, main.me, {"part": "leg"})
 	check("a hit leg limps", a.traits.get("limp", 0.0) > 0.1 and a.mind.blood > 0.05, a.traits)
 	animals.hurt(a, 15.0, main.me, {"part": "eye"})
@@ -263,11 +265,13 @@ func wounds() -> void:
 	main.me.hold = "spear"
 	await stand(spot)
 	f.position = main.me.position + Vector2(20, 0)
+	f.goal = f.position
 	main.me.wind = 100.0
 	main.swing_at(Vector2(60, 0))
-	await wait(0.2)
-	check("a spear to the head", f.hp < 45.0 - 28.0, f.hp)
 	check("costs breath", main.me.wind < 99.0)
+	check("no damage at the start of a thrust", f.hp == 45.0)
+	await until(func() -> bool: return not main.mod.hunt.active.has(main.me.id), 0.6)
+	check("a spear to the head", f.hp < 45.0 - 28.0, f.hp)
 	await done()
 
 func shooting() -> void:
@@ -306,8 +310,7 @@ func bodies() -> void:
 	main.me.bag = {}
 	main.me.hold = ""
 	for i in 12:
-		main.ask("use")
-		await wait(0.45)
+		await use_hands()
 	check("bare hands get the meat", have("raw_meat") == 6 and have("bone") == 0, main.me.bag)
 	check("the rest needs a blade", main.in_reach(main.me).get("say", "") == "Needs a blade", main.in_reach(main.me))
 	main.me.bag["axe"] = 1
@@ -315,8 +318,7 @@ func bodies() -> void:
 	var id := a.id
 	for i in 18:
 		if not main.actors.has(id): break
-		main.ask("use")
-		await wait(0.45)
+		await use_hands()
 	check("a blade gets everything", have("bone") > 0 and have("sinew") > 0 and have("animal_fat") > 0 and not main.actors.has(id), main.me.bag)
 	# others eat too
 	var b := put("fernback", Vector2(500, 0))
@@ -337,12 +339,12 @@ func named() -> void:
 	a.mind.fled = 1.0
 	a.position = spot + Vector2(900, 0)
 	check("and gets a name", await watch(func() -> bool: return a.mind.name != "", 6.0), a.mind.name)
-	check("scars and a memory", a.mind.scars == 1 and a.mind.known.has("Hosty") and a.traits.has("name"), a.mind.known)
+	check("scars and a memory", a.mind.scars == 1 and a.mind.known.has(main.me.character_id) and a.traits.has("name"), a.mind.known)
 	var p: Array = main.animals.pack(a)
 	main.drop_actor(a.id)
 	main.animals.put_back(p)
 	var b: Actor = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "duskrunner")[0]
-	check("kept", b.mind.name == p[7].name and b.mind.known.has("Hosty") and b.traits.name == b.mind.name)
+	check("kept", b.mind.name == p[7].name and b.mind.known.has(main.me.character_id) and b.traits.name == b.mind.name)
 	await done()
 
 func traps() -> void:
@@ -424,8 +426,7 @@ func tracks() -> void:
 	main.ask("hunt_crouch", true)
 	await wait(0.2)
 	check("they can be read", main.in_reach(main.me).get("do", "") == "track", main.in_reach(main.me))
-	main.ask("use")
-	await wait(0.3)
+	await use_hands()
 	check("a card says what", t.card != null and t.follow == p[8])
 	main.ask("hunt_crouch", false)
 	await done()
@@ -435,14 +436,13 @@ func tame() -> void:
 	var a := put("bellower", Vector2(70, 0))
 	main.me.bag = {"berries": 40, "stone": 5}
 	main.ask("hunt_crouch", true)
-	a.mind.trust = {"Hosty": 0.4}      # it has been fed before
+	a.mind.trust = {main.me.character_id: 0.4}      # it has been fed before
 	for i in 12:
 		if not a.mind.tame.is_empty(): break
 		main.me.position = a.position + Vector2(-50, 0)
 		main.me.goal = main.me.position
-		main.ask("use")
-		await wait(0.5)
-	check("fed until it trusts me", a.mind.tame.get("owner", "") == "Hosty" and a.traits.get("tame", "") == "Hosty", [a.mind.trust, a.mind.do])
+		await use_hands()
+	check("fed until it trusts me", a.mind.tame.get("owner", "") == main.me.character_id and a.traits.get("tame", "") == main.me.character_id, [a.mind.trust, a.mind.do])
 	main.ask("hunt_crouch", false)
 	a.mind.tame.points = 9
 	main.ask("taming_train", [a.id, "ride"])
@@ -479,7 +479,7 @@ func tame() -> void:
 	await wait(0.2)
 	check("egg by the fire", main.mod.objects.of("nest").size() == 1 and have("egg_duskrunner") == 0)
 	main.mod.objects.of("nest")[0].data.left = 1.0
-	check("it hatches, mine", await watch(func() -> bool: return main.actors.values().any(func(x: Actor) -> bool: return x.kind == "duskrunner" and x.mind.tame.get("owner", "") == "Hosty" and x.traits.size < 0.5), 9.0))
+	check("it hatches, mine", await watch(func() -> bool: return main.actors.values().any(func(x: Actor) -> bool: return x.kind == "duskrunner" and x.mind.tame.get("owner", "") == main.me.character_id and x.traits.size < 0.5), 9.0))
 	var d: Array = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "duskrunner")
 	if not d.is_empty():
 		d[0].mind.age = 3.0
@@ -512,8 +512,7 @@ func life() -> void:
 	c.mind.wait = 99.0
 	main.mod.objects.add("nest", spot + Vector2(10, 0), {"kind": "ashstrider", "eggs": 3, "left": 900.0})
 	await stand(spot)
-	main.ask("use")
-	await wait(0.3)
+	await use_hands()
 	check("an egg taken", have("egg_ashstrider") == 1, main.me.bag)
 	await done()
 
@@ -550,7 +549,7 @@ func keep1() -> void:
 	a.mind.tame.order = "stay"
 	var b := put("duskrunner", Vector2(900, 0))
 	b.mind.name = "Ashjaw"
-	b.mind.known = {"Hosty": 1.0}
+	b.mind.known = {main.me.character_id: 1.0}
 	b.mind.scars = 2
 	main.animals.fewer("fernback", spot, 0.7)
 	main.mod.objects.add("nest", spot + Vector2(0, 300), {"kind": "bellower", "eggs": 2, "left": 400.0})
@@ -571,7 +570,7 @@ func keep2() -> void:
 	check("my animal is there", await until(func() -> bool: return by.call("Moss").size() == 1, 8.0))
 	if fails == 0:
 		var a: Actor = by.call("Moss")[0]
-		check("with its load and lessons", a.mind.tame.load == {"stone": 4} and a.mind.tame.learnt == ["carry"] and a.mind.tame.owner == "Hosty", a.mind.tame)
+		check("with its load and lessons", a.mind.tame.load == {"stone": 4} and a.mind.tame.learnt == ["carry"] and a.mind.tame.owner == main.me.character_id, a.mind.tame)
 	check("so is the one that got away", by.call("Ashjaw").size() == 1 and by.call("Ashjaw")[0].mind.scars == 2)
 	check("the land remembers", main.animals.people_of("fernback", main.me.position) < 0.4)
 	check("the nest", main.mod.objects.of("nest").size() >= 1)
@@ -698,8 +697,7 @@ func look() -> void:
 	main.me.position = spot + Vector2(-60, 40)
 	main.me.goal = main.me.position
 	await wait(0.4)
-	main.ask("use")
-	await wait(0.6)
+	await use_hands()
 	await shot("look_tracks")
 	main.ask("hunt_crouch", false)
 	var a := put("thornwall", Vector2(20, 120))

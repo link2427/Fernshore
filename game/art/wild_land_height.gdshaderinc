@@ -2,14 +2,19 @@
 // are continuous terrain data. Blue is a categorical World3 biome number.
 uniform sampler2D fields : repeat_disable, filter_linear;
 uniform sampler2D heights : repeat_disable, filter_linear;
-uniform sampler2D noise_tex : repeat_enable, filter_linear;
+#include "res://art/daylight.gdshaderinc"
 uniform sampler2D cells : repeat_enable, filter_linear_mipmap;
+uniform sampler2D fs_contact : filter_linear, repeat_disable, hint_default_black;
+uniform vec4 fs_region = vec4(0.0, 0.0, 1.0, 1.0);
 uniform vec2 waterline; // sea height and flood increase in rivers, in metres
 uniform vec4 climate;   // cold, rain, fresh snow/ash cover, ash in the air
 uniform float elapsed;
 uniform bool underground = false;
 uniform vec4 ledges[4]; // extents, approach, rise, relative to a CaveView chunk
 uniform sampler2D glow : repeat_disable, filter_linear;
+uniform bool surveyed = false;
+uniform vec2 survey_origin;
+uniform sampler2D river_bed : repeat_disable, filter_linear, hint_default_black;
 
 varying vec3 place;
 varying vec3 slope;
@@ -55,13 +60,34 @@ vec2 profile(vec2 uv) {
 	return vec2(y - max(0.0, cut), y + min(0.0, cut));
 }
 
+// Coordinates in RiverFlow's building squares, with a narrow level section
+// through each centre. The survey crosses terrain chunk seams continuously.
+vec2 survey_uv(vec2 uv) {
+	vec2 q = survey_origin + uv * 800.0 / vec2(52.0, 40.0) - 0.5;
+	return (floor(q) + smoothstep(vec2(0.1), vec2(0.9), fract(q)) + 0.5) / 64.0;
+}
+
+vec2 channel(vec2 uv, vec2 p, float tide) {
+	float surface = max(tide, p.y + waterline.y);
+	if (surveyed) {
+		vec4 site = textureLod(river_bed, survey_uv(uv), 0.0);
+		if (site.a > 0.1) {
+			float w = smoothstep(0.1, 0.76, site.a);
+			float bed = mix(p.x, max(p.x, p.y) + site.r / site.a, w);
+			float amount = mix(max(-0.2, surface - p.x), site.g / site.a, w);
+			return vec2(bed, bed + amount);
+		}
+	}
+	return vec2(p.x, surface);
+}
+
 float elevation(vec2 uv, bool surface) {
 	if (underground) {
 		vec2 rock = cavern(uv);
 		return surface ? rock.y : rock.x;
 	}
-	vec2 p = profile(uv);
-	return surface ? max(waterline.x, p.y + waterline.y) : p.x;
+	vec2 p = channel(uv, profile(uv), waterline.x);
+	return surface ? p.y : p.x;
 }
 
 vec3 gradient(vec2 uv, bool surface) {
@@ -73,7 +99,19 @@ vec3 gradient(vec2 uv, bool surface) {
 	return normalize(vec3(x / across.x, 1.0, z / across.y));
 }
 
-float noise_at(vec2 m) { return texture(noise_tex, m).r - 0.5; }
+float noise_at(vec2 m) { return texture(noise, m).r - 0.5; }
+
+// Dynamic impressions and small waves from the contact viewport stay in
+// island coordinates even when the camera crosses a chunk boundary.
+vec4 impressions(vec2 m) {
+	vec2 q = (m * 26.0 - fs_region.xy) / fs_region.zw;
+	if (fs_region.z <= 1.0 || any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) {
+		return vec4(0.0);
+	}
+	vec4 mark = texture(fs_contact, q);
+	mark.a -= 128.0 / 255.0;
+	return mark;
+}
 
 // A lookup on the original 32-unit grid, without interpolating biome IDs.
 // The outer ten relief samples on every side let the border wander smoothly

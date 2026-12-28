@@ -13,7 +13,7 @@ const BURSTS := {
 	"dust": [6, 0.9, 200, 11.0, 4, false, {"grow": 2.4, "drag": 3.0, "gravity": -12.0, "spin": 0.4}, 5, 34.0, 1.6, Color(0.66, 0.57, 0.42, 0.34)],
 	"splash": [8, 0.55, 240, 3.4, 4, false, {"grow": 0.6, "drag": 0.8, "gravity": 260.0}, 10, 84.0, 0.9, Color(0.78, 0.90, 0.96, 0.8)],
 	"leaves": [5, 1.7, 200, 6.0, 4, false, {"drag": 2.2, "gravity": 46.0, "spin": 1.6, "wander": 0.5, "hold": 0.6}, 7, 72.0, 1.9, Color(0.44, 0.56, 0.22)],
-	"chips": [9, 0.8, 160, 4.4, 4, false, {"drag": 1.0, "gravity": 300.0, "spin": 3.0, "hold": 0.6}, 7, 105.0, 1.0, Color(0.74, 0.56, 0.36)],
+	"chips": [11, 0.8, 160, 5.8, 4, false, {"drag": 1.0, "gravity": 300.0, "spin": 3.0, "hold": 0.6}, 7, 105.0, 1.0, Color(0.94, 0.73, 0.44)],
 	"stones": [9, 0.7, 160, 4.0, 4, false, {"drag": 1.0, "gravity": 330.0, "spin": 3.0, "hold": 0.6}, 7, 110.0, 1.0, Color(0.62, 0.61, 0.58)],
 	"spark": [7, 0.5, 240, 5.0, 5, true, {"grow": 0.3, "drag": 1.4, "gravity": 190.0, "along": 1.0}, 8, 150.0, 1.1, Color(1.0, 0.75, 0.35)],
 	"ember": [8, 2.6, 260, 2.2, 5, true, {"grow": 0.4, "drag": 0.5, "gravity": -20.0, "wander": 0.55}, 1, 26.0, 0.7, Color(1.0, 0.50, 0.16)],
@@ -30,6 +30,7 @@ const NEAR := 1100.0
 var pools := {}                # kind -> {"mesh", "node", "next", "born", "life", "cycle", "many"}
 var sheet: Texture2D
 var now := 0.0
+var pulse := 0.0
 var rng := RandomNumberGenerator.new()
 var steps := {}                # actor -> [place of the last footprint, left or right]
 var bleeding := 0.0
@@ -71,6 +72,7 @@ func _pictures() -> Texture2D:
 		'<circle cx="32" cy="32" r="24" fill="#fff"/>',
 		'<path d="M12 24 40 10 54 32 30 54 14 44z" fill="#fff"/>',
 		'<ellipse cx="32" cy="34" rx="12" ry="9" fill="#fff"/><ellipse cx="20" cy="24" rx="12" ry="6" fill="#fff" fill-opacity=".45" transform="rotate(30 20 24)"/><ellipse cx="44" cy="24" rx="12" ry="6" fill="#fff" fill-opacity=".45" transform="rotate(-30 44 24)"/>',
+		'<path d="M4 37L44 23 59 25 54 30 59 36 34 40 17 38Z" fill="#fff"/><path d="M4 37L54 30 59 36 34 40Z" fill="#ac906b"/>',
 	]
 	var all := Image.create(256, 256, false, Image.FORMAT_RGBA8)
 	for i in cells.size():
@@ -122,6 +124,7 @@ func clear() -> void:
 	for p: Dictionary in pools.values(): p.node.queue_free()
 	pools.clear()
 	steps.clear()
+	pulse = 0.0
 	felt.clear()
 	is_felt.clear()
 	trauma = 0.0
@@ -192,24 +195,50 @@ func told(what: String, d: Variant) -> bool:
 			if main.me and d[0] == main.me.id:
 				is_felt["pain"] = clampf(float(d[2]) / 22.0, 0.35, 1.0)
 				shake(0.20 + float(d[2]) / 70.0)
-		"left": _gathered(d[0], d[1])
+		"left":
+			if d.size() >= 4: _gathered(d[0], d[1], d[2], d[3])
 	return false
 
-func _gathered(id: int, n: int) -> void:
+func _gathered(id: int, n: int, from: Vector2, action: String) -> void:
 	var t: Dictionary = main.island.things.get(id, {})
 	if t.is_empty() or n >= t.left: return
+	var prop: Thing = main.spots.get(id)
+	if prop:
+		if t.kind == "tree" and n <= 0 and action in ["chop", "trample"] and not prop.landed.is_connected(_landed):
+			prop.landed.connect(_landed, CONNECT_ONE_SHOT)
+		prop.struck(from, action, n)
+	if not seen(t.pos): return
+	var near_side := (t.pos as Vector2).direction_to(from)
+	var scatter := Vector2(near_side.x * 0.8, -1.0)
 	match t.kind:
 		"tree":
-			burst("leaves", t.pos + Vector2(0, -52), Vector2.UP, 1.0)
-			burst("chips", t.pos + Vector2(0, -12), Vector2.UP, 0.7)
-			if n <= 0:
-				burst("leaves", t.pos + Vector2(0, -80), Vector2.UP, 3.0)
-				shake(0.12)
-		"rock":
-			burst("stones", t.pos + Vector2(0, -12))
-			burst("spark", t.pos + Vector2(0, -14), Vector2.UP, 0.4)
+			burst("leaves", t.pos + Vector2(0, -52), scatter, 0.6)
+			if action == "chop":
+				burst("chips", t.pos + Vector2(0, -16) + near_side * 5.0, scatter)
+				if main.me.position.distance_to(from) < 60.0: shake(0.12)
+		"clay", "driftwood", "shell", "coconut": burst("dust", t.pos, scatter, 0.38)
+		"cave_fish": burst("splash", t.pos, scatter, 0.7)
+		_ when action == "mine" or t.kind in ["rock", "flint", "salt", "obsidian"]:
+			var cut: Vector2 = t.pos + Vector2(0, -7.5) + near_side * 9.0
+			burst("stones", cut, scatter, 0.85)
+			if action == "mine": burst("spark", cut, scatter, 0.5)
 			burst("dust", t.pos, Vector2.UP, 0.5)
-		_: burst("leaves", t.pos + Vector2(0, -10), Vector2.UP, 0.5)
+		_: burst("leaves", t.pos + Vector2(0, -10), scatter, 0.5)
+
+## Only the first ground contact of a falling tree makes a thump.
+func _landed(at: Vector2, heft: float) -> void:
+	if not seen(at): return
+	var water: bool = main.mod.boats.water(at)
+	main.mod.contact.timber(at, heft, water)
+	if water:
+		mark("ring", at, Vector2.RIGHT, 2.0 * heft)
+		burst("splash", at, Vector2.UP, 2.2 * heft)
+		main.mod.sound.play("splash", at, 0.8, heft)
+	else:
+		burst("snowdust" if soil(at) == "snow" else "dust", at, Vector2.UP, 2.4 * heft)
+	burst("leaves", at, Vector2.UP, 2.0 * heft)
+	main.mod.sound.play("thump", at, 0.94 / sqrt(heft), 0.55 * heft)
+	shake(0.38 * heft * (1.0 - smoothstep(0.0, 550.0, main.me.position.distance_to(at))))
 
 # ------------------------------------------------------------ every frame
 func step(dt: float) -> void:
@@ -238,7 +267,9 @@ func step(dt: float) -> void:
 
 ## What the ground is like to walk on
 func soil(p: Vector2) -> String:
-	if p.x > 150000.0: return "water" if main.island.ground(p) in [Island.SHALLOW, Island.RIVER, Island.POND] else "stone"
+	var build: Build = main.mod.build
+	if build.floors.has(build.square(p)): return "wood"
+	if World3.in_cave(p): return "water" if main.island.ground(p) in [Island.SHALLOW, Island.RIVER, Island.POND] else "stone"
 	match main.island.ground(p):
 		Island.SHALLOW, Island.RIVER, Island.POND, Island.DEEP: return "water"
 		Island.SAND: return "sand"
@@ -248,20 +279,30 @@ func soil(p: Vector2) -> String:
 	return "leaves" if main.island.ground(p) == Island.FOREST else "grass"
 
 func _walks(a: Actor) -> void:
-	if a.dead or a.traits.get("fly", 0.0) > 0.0: return
-	var last: Array = steps.get_or_add(a.id, [a.position, 1.0])
+	var airborne: bool = a.altitude() > 0.0 or a.traits.get("alt", 0) > 0
+	if a.dead or airborne or a.traits.has("boat") or a.traits.has("ride") or a.traits.has("carried"):
+		steps.erase(a.id)
+		return
+	# Pose.person puts a foot down at each half of the walk cycle, whatever the stride.
+	var foot := -1.0 if a.walk < 0.5 else 1.0
+	var last: Array = steps.get_or_add(a.id, [a.position, foot])
 	var gone: Vector2 = a.position - last[0]
-	var size: float = 1.0 if a.person() else clampf(Actor.PICTURE[a.kind][0] / 3.8, 0.4, 3.0)
-	if gone.length() < (15.0 if a.person() else 17.0) * sqrt(size): return
+	var size: float = 1.0 if a.person() else clampf(Actor.PICTURE[a.kind][0] * a.traits.get("size", 1.0) / 3.8, 0.4, 3.0)
+	if a.person():
+		if last[1] == foot: return
+		last[1] = foot
+	else:
+		if gone.length() < 17.0 * sqrt(size): return
+		last[1] = -last[1]
 	last[0] = a.position
-	last[1] = -last[1]
-	if gone.length() > 90.0: return
+	if gone.is_zero_approx() or gone.length() > 90.0: return
 	var ground := soil(a.position)
-	var fast := a.pace > 150.0
+	var fast := a.run > 0.5
 	var at: Vector2 = a.position + gone.normalized().orthogonal() * last[1] * 3.2 * size
 	var kind := "footprint" if a.person() else "claw"
 	if a.much("crawl") + a.much("swim") + a.much("climb") <= 0.0:
 		match ground:
+			"wood": pass
 			"water":
 				mark("ring", at + Vector2(0, 2), Vector2.RIGHT, size)
 				if fast: burst("splash", at, Vector2.UP, 0.8 * size)
@@ -277,8 +318,10 @@ func _walks(a: Actor) -> void:
 				if fast and ground == "leaves" and rng.randf() < 0.4: burst("leaves", at, -gone + Vector2(0, -20), 0.25)
 	elif ground == "water": mark("ring", at, Vector2.RIGHT, size * 1.4)
 	if maxf(a.much("mud"), a.traits.get("body_look", {}).get("mud", 0.0)) > 0.4 and ground != "water": mark("mud", at, gone, 0.9)
-	var loud := size * (0.30 if a.much("crouch") > 0.0 else 1.0 if fast else 0.6)
-	main.mod.sound.play("step_" + ground, a.position, 1.0 / pow(size, 0.45), loud)
+	var quiet := a.much("crouch") + a.much("crawl") + a.much("climb") > 0.0
+	var loud := size * (0.30 if quiet else 1.0 if fast else 0.6)
+	if not a.person(): loud *= 0.65
+	main.mod.sound.play("step_" + ground, at, 1.0 / pow(size, 0.45), loud)
 	if size > 1.9:      # the ground shakes under giants
 		var d := a.position.distance_to(main.me.position)
 		if d < 700.0: shake((size - 1.6) * 0.16 * (1.0 - d / 700.0))
@@ -323,7 +366,7 @@ func _feelings(dt: float) -> void:
 	var a: Actor = main.me
 	var sky: Object = main.mod.sky
 	var air: float = sky.temperature(a.position)
-	var under := a.position.x > 150000.0
+	var under := World3.in_cave(a.position)
 	var want := {
 		"low": clampf(1.0 - a.hp / 34.0, 0.0, 1.0) if not a.dead else 0.4,
 		"gone": 1.0 if a.dead else 0.0,
@@ -336,17 +379,19 @@ func _feelings(dt: float) -> void:
 	for k: String in want: is_felt[k] = lerpf(is_felt.get(k, 0.0), want[k], 1.0 - exp(-(5.0 if k == "pain" else 1.6) * dt))
 	for k: String in is_felt: look.set_shader_parameter(k, is_felt[k])
 	var rate := lerpf(1.1, 2.0, maxf(is_felt.low, is_felt.fear))
-	var b := fmod(now * rate, 1.0)
+	pulse = fmod(pulse + dt * rate, 1.0)
+	var b := pulse
 	look.set_shader_parameter("beat", exp(-b * 6.0) + 0.6 * exp(-absf(b - 0.24) * 14.0))
 	# the light of the hour
 	var c := cos((main.clock - 0.5) * TAU)      # 1 at noon, -1 at midnight
 	var low_sun := clampf(1.0 - absf(c) * 2.4, 0.0, 1.0) * (0.0 if under else 1.0)
 	var grey := clampf(maxf(sky.rain, maxf(sky.snow, sky.storm)) + sky.fog * 0.5, 0.0, 1.0)
-	var gain := Vector3.ONE.lerp(Vector3(1.10, 0.98, 0.86), low_sun).lerp(Vector3(0.93, 0.97, 1.03), grey * 0.7)
+	var gain := Vector3.ONE.lerp(Vector3(1.07, 0.99, 0.95), low_sun).lerp(Vector3(0.91, 0.98, 1.06), grey * 0.7)
 	if main.clock < 0.5: gain = gain.lerp(Vector3(1.02, 1.0, 1.0), low_sun * 0.5)      # mornings are cooler than evenings
 	look.set_shader_parameter("gain", gain)
 	look.set_shader_parameter("lift", Vector3(0.018, 0.012, 0.030) * low_sun + Vector3(0.020, 0.026, 0.034) * grey * (1.0 - main.dark()))
-	look.set_shader_parameter("saturation", 0.90 + 0.06 * low_sun - 0.14 * grey - 0.10 * main.dark())
+	look.set_shader_parameter("saturation", 1.045 + 0.03 * low_sun - 0.12 * grey - 0.19 * main.dark())
+	look.set_shader_parameter("palette", Vector3(sky._hill(0.13, 0.20), sky._hill(0.63, 0.19), Thing.cover(main.island.climate(a.position)) / 3.0))
 	look.set_shader_parameter("middle", main.camera.get_screen_center_position())
 	look.set_shader_parameter("across", main.get_viewport_rect().size / main.camera.zoom)
 	look.set_shader_parameter("clouds", 0.0 if under else 0.9 * (1.0 - main.dark()) * (1.0 - grey))
@@ -361,9 +406,11 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 		return true
 	if what != "fx_look": return false
 	if not d is Dictionary: return true
-	var l := {}
-	for k: String in ["skin", "tone", "hair", "cloth"]: if d.get(k) is int: l[k] = posmod(d[k], Actor.LOOK[k].size())
-	l.beard = d.get("beard") == true
+	var l := Survivor.clean(d)
+	if l.get("whiskers", 0) > 0 and l.whiskers != a.traits.get("look", {}).get("whiskers", 0):
+		var p: Dictionary = main.mod.medical.of(a)
+		p.adapt.beard = 4.0
+		main.mod.medical._seen(a, p)
 	a.traits.look = l
 	return true
 
@@ -373,14 +420,16 @@ func host_tick() -> void:
 	for a: Actor in main.players():
 		if a.dead: continue
 		var p: Dictionary = main.mod.medical.of(a)
-		p.adapt.beard = minf(3.0, p.adapt.beard + 1.0)
+		p.adapt.beard = minf(4.0, p.adapt.beard + 1.0)
 		main.mod.medical._seen(a, p)
 
 func ate(a: Actor, _what: String) -> void: main.tell_all("fx_pose", [a.id, "eat", 0.8])
 func save_player(a: Actor) -> Variant: return [a.traits.get("look", {}), int(main.mod.medical.of(a).adapt.beard)]
 func load_player(a: Actor, d: Variant) -> void:
-	if not d[0].is_empty(): a.traits.look = d[0]
+	if not d is Array or d.size() < 2: return
+	var l := Survivor.clean(d[0])
+	if not l.is_empty(): a.traits.look = l
 	# Prior islands stored days since the last shave only in the FX record.
 	var p: Dictionary = main.mod.medical.of(a)
-	p.adapt.beard = clampf(d[1], 0.0, 3.0)
+	p.adapt.beard = clampf(d[1], 0.0, 4.0) if d[1] is int or d[1] is float else 0.0
 	main.mod.medical._seen(a, p)

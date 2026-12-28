@@ -191,7 +191,7 @@ func food() -> void:
 	var p := n.of(main.me)
 	main.me.bag = {"berries": 3}
 	var c: float = p.c
-	main.ask("eat", "berries")
+	await use_hands("eat", "berries")
 	check("berries give vitamin C", p.c > c + 5.0, p.c)
 	Items.add("test_hare", "Hare", {"food": [300.0, 40.0, 0.0, 20.0, 0.0], "nutrition": {"fat": 3.0}})
 	for day in 5:
@@ -267,11 +267,12 @@ func pair1() -> void:
 	check("comes along", f.position.distance_to(main.me.position) < 20.0, f.position - main.me.position)
 	main.ask("coop_x")
 	check("put down", not f.traits.has("carried") and not main.me.traits.has("carrying"))
+	med.knock(f, 12.0)      # revival must clear both conditions before X can lift a log
 	for i in 7:
 		if not main.mod.coop.is_down(f): break
-		main.ask("use")
-		await wait(0.5)
+		await use_hands()
 	check("revived", not main.mod.coop.is_down(f) and not f.dead and f.hp >= 15.0, f.hp)
+	check("awake after revival", med.awake(f), f.traits)
 	# a log
 	var id: int = main.mod.objects.add("big_log", main.me.position + Vector2(20, 10), {"left": 8, "held": [], "turn": 0.0})
 	main.ask("coop_x")
@@ -282,11 +283,14 @@ func pair1() -> void:
 	check("friend lets go too", await until(func() -> bool: return main.mod.objects.all[id].data.held.is_empty(), 6.0))
 	main.me.position = main.mod.objects.all[id].pos + Vector2(10, 5)
 	check("sawing together", await until(func() -> bool:
-		main.ask("use")
-		return main.me.bag.get("wood", 0) >= 3, 8.0), main.me.bag)
+		if have("wood") >= 3: return true
+		if main.me.hand_action.is_empty(): main.ask("use")
+		return false, 8.0), main.me.bag)
+	await hands_free()
 	# sleep and watch
 	med.of(f).tired = 80.0
-	check("friend sleeps", await until(func() -> bool: return f.traits.has("sleep"), 8.0))
+	med.of(f).calm = 90.0      # a nightmare would wake the friend before the predator does
+	check("friend sleeps", await until(func() -> bool: return f.traits.has("sleep"), 15.0), f.traits)
 	check("I keep watch, so time does not run", main.mod.coop.watcher(f) == main.me and Engine.time_scale == 1.0)
 	var d: Actor = main.add_actor(-900, "duskrunner", f.position + Vector2(300, 0))
 	d.mind = main.animals.fresh_mind(99.0)
@@ -321,12 +325,12 @@ func pair2() -> void:
 	main.ask("coop_x")
 	await until(func() -> bool: return not main.me.traits.has("hauling"), 3.0)
 	for i in 6:
-		main.ask("use")
-		await wait(0.5)
+		if main.mod.objects.of("big_log").is_empty(): break
+		await use_hands()
 	check("got wood", have("wood") >= 2, main.me.bag)
-	await until(func() -> bool: return main.mod.medical.mine.tired > 60.0, 5.0)
+	check("ready to sleep after sawing", await until(func() -> bool: return main.mod.medical.mine.tired > 60.0, 10.0))
 	main.ask("medical_sleep")
-	check("asleep", await until(func() -> bool: return main.me.traits.has("sleep"), 3.0) and not main.can_move(main.me))
+	check("asleep", await until(func() -> bool: return main.me.traits.has("sleep"), 3.0) and not main.can_move(main.me), main.me.traits)
 	check("time runs here too", await until(func() -> bool: return Engine.time_scale > 4.0, 12.0))
 	check("and stops running", await until(func() -> bool: return not main.playing or Engine.time_scale == 1.0, 300.0))
 	print("[pair2] failures: ", fails)

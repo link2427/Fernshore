@@ -73,7 +73,7 @@ func refresh(_c: Control) -> void:
 	if current.is_empty(): container = 0
 	var ages := {}
 	for k: String in f.age: ages[k] = int(f.age[k] * 20.0)
-	var now := str([me.bag, me.hold, f.worn, f.facts, f.stars, f.stowed, ages, picked, selected, sort_by, words, container, nearby.map(func(o: Dictionary) -> int: return o.id), current.get("data", {}).get("bag", {}), me.traits.get("pull", 0), me.traits.get("offhand", ""), me.traits.get("carry", ""), main.hud.game.places, main.hud.game.pinned])
+	var now := str([me.bag, me.hold, f.worn, f.facts, f.stars, f.stowed, ages, picked, selected, sort_by, words, container, nearby.map(func(o: Dictionary) -> int: return o.id), current.get("data", {}).get("bag", {}), me.traits.get("pull", 0), me.traits.get("offhand", ""), me.traits.get("carry", ""), main.hud.game.places, main.hud.game.pinned, me.body.water >= 99.5])
 	if now == was: return
 	was = now
 	bins = craft.storage(me)
@@ -138,6 +138,7 @@ func refresh(_c: Control) -> void:
 
 func _quick_slots(a: Actor, f: Dictionary) -> Array:
 	var game: Control = craft.main.hud.game
+	var compact := game.size.x < 1000
 	var list := [MakingPanel.caption("Quick slots", UI.FIRE), UI.spacer()]
 	for i: int in game.places.size():
 		var k: String = game.places[i]
@@ -146,6 +147,7 @@ func _quick_slots(a: Actor, f: Dictionary) -> Array:
 			elif game.can_use(picked): game.pin({"item": picked}, i)
 			refresh(null), k != "" and k == a.hold, f.facts.get(k, {}), f.age.get(k, 0.0))
 		b.key_name = str(i + 1)
+		if compact: b.custom_minimum_size = Vector2(42, 42)
 		if game.pinned.has(i): b.key_name += "★"
 		b.drag = func() -> Dictionary: return {"item": k, "quick": i}
 		b.may_drop = func(d: Variant) -> bool: return d is Dictionary and (d.has("bin") or d.has("quick")) and game.can_use(d.item)
@@ -158,7 +160,7 @@ func _quick_slots(a: Actor, f: Dictionary) -> Array:
 			refresh(null)
 		list.append(MakingPanel.faint(b, k != "" and not a.bag.has(k)))
 	list.append(UI.spacer())
-	list.append(UI.text("Drag to pin\nRight-click to unpin", "small", UI.QUIET))
+	list.append(UI.text("Drag to pin\nRight-click to unpin" if not compact else "Drag to pin\nRMB to unpin", "small", UI.QUIET))
 	return list
 
 func _quantity(k: String, slot: String) -> int:
@@ -261,6 +263,7 @@ func _hand(a: Actor, off: bool) -> Control:
 
 func _load(label: String, n: float, most: float, unit: String) -> Control:
 	var bar := UI.bar(n, most, UI.GOOD if n < most * 0.75 else UI.WARN if n < most else UI.BAD)
+	bar.custom_minimum_size.x = 48
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return UI.row([MakingPanel.wide(UI.text(label, "small", UI.QUIET), 48), bar, UI.text("%.1f / %d %s" % [n, most, unit], "small")])
 
@@ -315,7 +318,7 @@ func _detail(me: Actor, f: Dictionary, nearby: Array) -> Array:
 			var g: float = d.get("nutrition", {}).get(field, 0.0)
 			if g > 0.0: list.append(MakingPanel.fact(field.capitalize(), "%d g" % g))
 		if d.has("spoil"): list.append(MakingPanel.meter("Freshness", 1.0 - f.age.get(k, 0.0)))
-		if d.get("raw", 0.0) > 0.0 or food[4] < 0.0: list.append(UI.prose("Eating this may make you ill.", UI.WARN))
+		if k != "waterskin_full" and (d.get("raw", 0.0) > 0.0 or food[4] < 0.0): list.append(UI.prose("Eating this may make you ill.", UI.WARN))
 	if Items.TOOLS.has(k):
 		list.append(MakingPanel.fact("Power", "%.1f" % Bench.damage(k, about)))
 		if d.has("ranged"): list.append(MakingPanel.fact("Ammo", "%s  × %d" % [UI.item_name(d.ranged.ammo), me.bag.get(d.ranged.ammo, 0)]))
@@ -341,7 +344,12 @@ func _detail(me: Actor, f: Dictionary, nearby: Array) -> Array:
 		list.append(MakingPanel.fact("Power", "%+d%%" % roundi((d.mat[0] - 1.0) * 100)))
 		list.append(MakingPanel.fact("Tool life", "%+d%%" % roundi((d.mat[1] - 1.0) * 100)))
 	var acts := []
-	if Items.FOOD.has(k): acts.append(UI.button("Drink" if Items.FOOD[k][0] <= 0 and Items.FOOD[k][2] > 0 else "Eat", func() -> void: main.ask("use_item", k), "main"))
+	if Items.FOOD.has(k):
+		var label := "Drink untreated" if k == "waterskin_full" else "Drink" if Items.FOOD[k][0] <= 0 and Items.FOOD[k][2] > 0 else "Eat"
+		var full: bool = k in ["waterskin_clean", "waterskin_full"] and me.body.water >= 99.5
+		var use := UI.button("Hydrated" if full else label, func() -> void: main.ask("use_item", k), "main")
+		use.disabled = full
+		acts.append(use)
 	elif Items.TOOLS.has(k): acts.append(UI.button("Put away" if me.hold == k else "Hold", func() -> void:
 		main.hold("" if me.hold == k else k)
 		refresh(null), "main"))

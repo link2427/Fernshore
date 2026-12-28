@@ -3,15 +3,11 @@ extends "res://tests/bot.gd"
 
 func sounds() -> void:
 	await wait(0.1)
-	main.me = main.add_actor(1, "player", Vector2.ZERO)
-	main.me.body = Body.new()
 	var sound: Sound = main.mod.sound
-	# The dummy audio driver normally skips all sound setup. Exercise the real
-	# asset loader and playback path with it, without requiring a sound card.
-	if not sound.on:
-		sound._setup_players()
-		sound.on = true
-	sound.clear()
+	sound._start_audio()
+	main.host_game("Foley", 4242)
+	main.set_process(false)
+	sound._reset_space()
 	var total := 0
 	var failures := []
 	for bank: String in Sound.Foley.BANKS:
@@ -29,38 +25,56 @@ func sounds() -> void:
 	check("all banks load distinct, short mono WAVs and rotate takes", failures.is_empty(), [total, failures])
 
 	var at: Vector2 = main.me.position
-	var foe: Actor = main.add_actor(-1, "duskrunner", at)
+	var foe: Actor = main.animals.make("duskrunner", at)
 	sound.told("swing", foe.id)
-	sound.told("sound", ["charge_" + foe.kind, at, 1.0, 1.0])
-	check("a first encounter telegraphs without a second swing sound", sound.last.keys() == ["charge"])
+	sound.told("sound", ["charge_" + foe.kind, at, 1.0, 1.0, foe.id])
+	check("a first encounter telegraphs without a second swing sound", sound.last.size() == 1 and sound.players[0].actor == foe.id)
 	sound.told("hurt", [foe.id, at, 20, "cleave", Vector2.RIGHT, false])
-	check("weapon impact and species reaction", sound.last.has("cleave") and sound.last.has("groan") and not sound.last.has("hit"))
+	check("weapon impact and species reaction", sound.players[1].left.stream in sound.foley.takes.cleave and sound.players[2].left.stream in sound.foley.takes.groan)
 	sound.told("hurt", [foe.id, at, 30, "impale", Vector2.RIGHT, true])
-	check("finishing blow", sound.last.has("impale") and sound.last.has("die"))
+	sound.told("sound", ["die_" + foe.kind, at, 1.0, 1.0, foe.id])
+	check("finishing blow", sound.players[3].left.stream in sound.foley.takes.impale and sound.players[4].left.stream in sound.foley.takes.die)
 	sound.told("hurt", [main.me.id, at, 15, "bite"])
-	check("the player hears one impact", sound.last.has("bite") and not sound.last.has("hurt"))
+	check("the player hears one impact", sound.last.has("bite_self") and not sound.last.has("hurt_self"))
 	sound.told("hurt", [main.me.id, at, 2])
-	check("injuries with no weapon still play", sound.last.has("hurt"))
+	check("injuries with no weapon still play", sound.last.has("hurt_self"))
 	sound.play("bow", at + Vector2(690, 0))
-	sound.play("bow", at)
-	sound.play("bow", at)
+	sound.play("bow", at + Vector2(15, 0))
+	sound.play("bow", at + Vector2(15, 0))
 	sound.play("parry", at + Vector2(5000, 0))
-	check("distant events cannot steal nearby attacks", sound.last.has("bow") and sound.last.has("bow_far") and not sound.last.has("parry"))
-	var used := sound.players.filter(func(p: AudioStreamPlayer2D) -> bool: return p.playing)
+	check("distant events cannot steal nearby attacks", sound.last.has("bow_east") and sound.last.has("bow_east_far") and sound.arrivals.size() == 1)
+	sound.step(0.10)
+	var used := sound.players.filter(func(p: IslandAcoustics.Voice) -> bool: return p.left.playing)
 	check("nine separate streams, no duplicate contacts", used.size() == 9, used.size())
-	check("sample playback only", used.all(func(p: AudioStreamPlayer2D) -> bool: return p.stream.resource_path.begins_with("res://art/foley/")))
-	check("attenuated distance bus", used.any(func(p: AudioStreamPlayer2D) -> bool: return p.bus == "Far"))
-	sound.clear()
-	check("leaving play silences combat", sound.last.is_empty() and used.all(func(p: AudioStreamPlayer2D) -> bool: return not p.playing))
+	check("sample playback only", used.all(func(p: IslandAcoustics.Voice) -> bool: return p.left.stream.resource_path.begins_with("res://art/foley/")))
+	var far := sound.players[8]
+	check("distant attack travels, pans and reflects", far.pan > 0.4 and far.bounce.playing and far.left.volume_linear < sound.players[7].left.volume_linear)
+	sound._reset_space()
+	check("leaving play silences combat", sound.last.is_empty() and used.all(func(p: IslandAcoustics.Voice) -> bool: return not p.left.playing and not p.bounce.playing))
+	sound.play("step_wood", at)
+	sound.play("alarm_fernback@2", at)
+	sound.play("call_palecrest", at)
+	sound.play("die_skyrake", at)
+	check("board footsteps and regional calls keep their own recordings", sound.players[0].left.stream in sound.bank.shots.step_wood and sound.players[1].left.stream is AudioStreamMP3 and sound.players[1].region == 2)
+	check("wildlife and combat can both own a screech", sound.players[2].left.stream in sound.bank.shots.screech and sound.players[3].left.stream in sound.foley.takes.screech)
+	var routes := {"swing": "swish", "hit": "hit", "bite": "bite", "bow": "bow", "hurt": "hurt", "thump": "thump",
+		"shoot": "bow", "arrow": "bow", "pain": "hurt", "cough": "hurt"}
+	for cue: String in routes:
+		sound._reset_space()
+		sound.told("sound", [cue, at, 1.0, 1.0, 0])
+		var left := sound.players[0].left
+		check(cue + " uses the combat bank exclusively", not sound.bank.shots.has(cue) and left.playing and left.stream in sound.foley.takes[routes[cue]])
+	sound.play("heart")
+	check("heartbeat uses a centred combat sample", not sound.bank.shots.has("heart") and sound.flat.any(func(p: AudioStreamPlayer) -> bool: return p.playing and p.stream in sound.foley.takes.heart))
+	for p in sound.flat: p.stop()
+	sound._reset_space()
 	for i in Sound.VOICES:
-		sound.time += 0.1
+		sound.last.clear()
 		sound.play("thrust", at)
-	sound.play("growl", at + Vector2(690, 0))
-	check("a full pool preserves nearby cues", sound.players.all(func(p: AudioStreamPlayer2D) -> bool: return p.playing and p.position == at))
-	sound.clear()
-	main.drop_actor(foe.id)
-	main.drop_actor(main.me.id)
-	main.me = null
+	sound.play("roar_old_king", at + Vector2(690, 0), 1.0, 1.3)
+	sound.step(0.10)
+	check("a full pool preserves nearby cues", sound.players.all(func(p: IslandAcoustics.Voice) -> bool: return p.left.playing and p.at == at))
+	sound._reset_space()
 	# Verify a decoded impact actually reaches the mixer, including with the
 	# imported compression mode used in the shipped game.
 	var tap := AudioEffectCapture.new()
@@ -68,14 +82,12 @@ func sounds() -> void:
 	var bus := AudioServer.get_bus_index("Sound")
 	var index := AudioServer.get_bus_effect_count(bus)
 	AudioServer.add_bus_effect(bus, tap)
-	sound.play("parry")
+	sound.play("parry", at)
 	await wait(0.25)
 	var peak := 0.0
 	for frame: Vector2 in tap.get_buffer(tap.get_frames_available()):
 		peak = maxf(peak, absf(frame.x))
 	AudioServer.remove_bus_effect(bus, index)
 	check("WAV decodes on the effects bus", peak > 0.05, peak)
-	sound.clear()
-	await wait(0.15)
 	print("[foley] failures: ", fails)
-	get_tree().quit(fails)
+	main.request_quit()

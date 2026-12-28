@@ -20,6 +20,7 @@ func give(things: Dictionary) -> void:
 func ask(what: String, d: Variant = null) -> void:
 	main.ask(what, d)
 	await wait(0.15)
+	if what in ["use", "use_item"]: await hands_free()
 
 func facts_of(item: String) -> Dictionary: return main.mod.craft.of(main.me).facts.get(item, {})
 
@@ -194,7 +195,6 @@ func build() -> void:
 	await stand(w.pos + Vector2(0, 20))
 	for i in 6:
 		await ask("use")
-		await wait(0.35)
 	check("built with E", w.data.done, w.data)
 	b._index(true)
 	check("blocks people", b.blocks(w.pos + Vector2(10, 0)) and b.passable(main.me, w.pos) == -1)
@@ -305,6 +305,10 @@ func food() -> void:
 	for bad: Variant in [null, ["pot", {}], ["pot", {"raw_meat": 99}], ["pot", {"raw_meat": -1}], ["oven", {"raw_meat": 1}], ["pot", {"stone": 1}], [1, 2]]: await ask("food_cook", bad)
 	check("bad requests do nothing", have("raw_meat") == 2)
 	main.me.body.full = 0.0
+	main.me.body.water = 100.0
+	await ask("use_item", "waterskin_clean")
+	check("full hydration leaves the water untouched", have("waterskin_clean") == 1)
+	main.me.body.water = 50.0
 	await ask("use_item", "waterskin_clean")
 	check("the skin is kept", have("waterskin") == 1)
 	# going off
@@ -374,13 +378,17 @@ func farm() -> void:
 	await ask("use")
 	check("harvest", have("grain") >= 4 and have("straw") >= 3 and not o.data.has("crop"), main.me.bag)
 	await ask("farm_plant", [o.id, "grain_seed"])
+	# A drizzle can sustain the crop for all four simulated days.
+	main.mod.sky.rain = 0.0
+	o.data.water = 0.0
 	for i in 40: fm.grow(o, 0.1)
-	check("dies of thirst", main.mod.sky.rain > 0.1 or not o.data.has("crop"), o.data)
+	check("dies of thirst", not o.data.has("crop"), o.data)
 	var b: Actor = main.add_actor(-700, "fernback", main.me.position + Vector2(10, 0))
 	b.mind = main.animals.fresh_mind(99.0)
 	check("wild ones give no milk", not fm.milk(main.me, b))
 	b.traits["tame"] = true
-	check("tame ones do", fm.milk(main.me, b) and have("milk") == 2 and not fm.milk(main.me, b))
+	check("even tame dinosaurs give no milk", not fm.milk(main.me, b))
+	check("milk comes from nuts", Items.RECIPES.milk.has("nuts"))
 	await done("farm")
 
 func traps() -> void:
@@ -458,8 +466,7 @@ func join() -> void:
 	await wait(0.6)
 	for i in 12:
 		if main.mod.objects.all[o.id].data.done: break
-		main.ask("use")
-		await wait(0.6)
+		await use_hands()
 	check("built", main.mod.objects.all[o.id].data.done, main.mod.objects.all[o.id].data)
 	main.ask("craft_put", [o.id, "stick", 1])
 	check("chest holds it", await until(func() -> bool: return main.mod.objects.all[o.id].data.bag.get("stick", 0) == 1, 5.0))

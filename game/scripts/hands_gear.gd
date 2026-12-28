@@ -199,7 +199,8 @@ func _make(kind: String) -> void:
 			else: _tool(kind)
 
 func _tool(kind: String) -> void:
-	var h: float = {"spear": 1.23, "rod": 1.4, "knife": 0.10, "spade": 0.75, "sickle": 0.20, "saw": 0.10, "blowgun": 0.98, "shovel": 0.84, "hoe": 0.74}.get(kind, 0.53)
+	# The cutting faces must follow the contact points solved in HandPose.
+	var h: float = {"axe": 0.36, "hammer": 0.36, "pick": 0.45, "spear": 0.84, "rod": 1.4, "knife": 0.10, "spade": 0.75, "sickle": 0.20, "saw": 0.10, "blowgun": 0.98, "shovel": 0.55, "hoe": 0.54}.get(kind, 0.53)
 	var low := -0.69 if kind == "spear" else -0.33 if kind in ["shovel", "hoe"] else -0.12
 	_stick(low, h, 0.026, ASH, 0.018)
 	_bind(-0.078, 0.029, 13, GRIP)
@@ -212,7 +213,7 @@ func _tool(kind: String) -> void:
 			if kind == "knife": _tube(Vector3(0, h, -0.09), Vector3(0, h, 0.082), 0.016, 0.016, COPPER)
 			else: _bind(low, 0.03, 3, COPPER)
 		"axe", "hoe":
-			_edge([Vector3(0, h - 0.091, -0.08), Vector3(0, h + 0.05, -0.075), Vector3(0, h + 0.10, 0.158), Vector3(0, h + 0.012, 0.20), Vector3(0, h - 0.159, 0.18), Vector3(0, h - 0.083, 0.054)], Vector3(0.06, h - 0.024, 0.02))
+			_edge([Vector3(0, h - 0.091, -0.08), Vector3(0, h + 0.05, -0.075), Vector3(0, h + 0.10, 0.158), Vector3(0, h, 0.165), Vector3(0, h - 0.132, 0.146), Vector3(0, h - 0.083, 0.054)], Vector3(0.06, h - 0.024, 0.02))
 			_bind(h - 0.071, 0.05, 7, CORD)
 		"saw":
 			_edge([Vector3(0, h, -0.06), Vector3(0, h + 0.51, -0.05), Vector3(0, h + 0.51, 0.035), Vector3(0, h, 0.07)], Vector3(0.009, h + 0.24, 0.0))
@@ -229,18 +230,18 @@ func _tool(kind: String) -> void:
 		"pick":
 			for s: float in [-1.0, 1.0]:
 				_tube(Vector3(0, h, 0), Vector3(0, h - 0.018, s * 0.15), 0.049, 0.026, ROCK, 6)
-				_tube(Vector3(0, h - 0.018, s * 0.15), Vector3(0, h - 0.082, s * 0.28), 0.027, 0.003, RIM, 6)
+				_tube(Vector3(0, h - 0.018, s * 0.15), Vector3(0, h - 0.08, s * 0.29), 0.027, 0.003, RIM, 6)
 		"hammer":
-			_tube(Vector3(0, h, -0.13), Vector3(0, h, 0.15), 0.092, 0.092, ROCK, 4)
-			_tube(Vector3(0, h, 0.12), Vector3(0, h, 0.157), 0.096, 0.096, RIM, 4)
+			_tube(Vector3(0, h, -0.13), Vector3(0, h, 0.09), 0.092, 0.092, ROCK, 4)
+			_tube(Vector3(0, h, 0.07), Vector3(0, h, 0.10), 0.096, 0.096, RIM, 4)
 		"club":
 			_stick(0.19, h, 0.03, OAK, 0.081)
 			_gem(Vector3(0, h, 0), Vector3(0.089, 0.13, 0.088), OAK)
 			_bind(h - 0.09, 0.076, 4, COPPER)
 		"shovel":
 			for side: float in [-1.0, 1.0]:
-				_tri(Vector3(side * 0.13, h, 0), Vector3(0, h, -0.035), Vector3(0, h + 0.28, 0), ROCK, Vector3.BACK)
-				_tri(Vector3(side * 0.13, h, 0), Vector3(side * 0.11, h + 0.22, 0), Vector3(0, h + 0.28, 0), RIM, Vector3.BACK)
+				_tri(Vector3(side * 0.13, h, 0), Vector3(0, h, -0.035), Vector3(0, h + 0.28, 0.02), ROCK, Vector3.BACK)
+				_tri(Vector3(side * 0.13, h, 0), Vector3(side * 0.11, h + 0.22, 0), Vector3(0, h + 0.28, 0.02), RIM, Vector3.BACK)
 		"rod": _tube(Vector3(0, h, 0), Vector3(0.04, 0.14, 0.4), 0.003, 0.003, BONE, 4)
 		"atlatl": _tube(Vector3(0, h - 0.02, 0), Vector3(0, h + 0.08, 0.1), 0.026, 0.016, ASH)
 		"blowgun":

@@ -61,7 +61,7 @@ static func join(kinds: Dictionary) -> Dictionary:
 	kinds.roof.hint = "Thatch supported by a wall, post or beam. Can extend two tiles."
 	kinds.gate.hint = "A wide gate for palisades. Use E to open or close it."
 	for k: String in ["wall", "stone_wall", "door", "window"]: kinds[k].span = true
-	for k: String in ["floor", "well", "plot", "fish_trap", "cellar", "shipyard", "watchtower", "pit_trap", "snare", "deadfall", "bridge", "sledge", "leanto", "bed"]: kinds[k].ground = true
+	for k: String in ["floor", "well", "plot", "fish_trap", "cellar", "shipyard", "watchtower", "pit_trap", "snare", "deadfall", "bridge", "sledge", "leanto"]: kinds[k].ground = true
 	for k: String in kinds:
 		var b: Dictionary = kinds[k]
 		if not b.has("snap") and not b.has("turns"): b.turns = 4

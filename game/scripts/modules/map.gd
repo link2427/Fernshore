@@ -21,6 +21,8 @@ var copy: VBoxContainer
 var chart: BarkMap
 var mark_box: LineEdit
 var index_key := 0
+var passages := {}             # one route per chamber and travel direction
+const LEVELS := ["Surface", "Caves 1", "Caves 2", "The Deep"]
 
 func _ready() -> void:
 	Items.add("bark_map", "Bark map", {"weight": 0.2})
@@ -33,6 +35,7 @@ func begin() -> void:
 
 func clear() -> void:
 	known.clear()
+	passages.clear()
 	before.clear()
 	mine = {"seen": {}, "marks": []}
 	last = Vector2i.MAX
@@ -61,15 +64,64 @@ func host_tick() -> void:
 	for a: Actor in main.players():
 		if a != main.me and a.position.x < 199000.0: look_at(of(a), a.position)
 
+## A goal on another floor points to a real entrance, not its simulated position
+## hundreds of kilometres east. Re-evaluate when the traveller changes chamber.
+func route(from: Vector2, to: Vector2) -> Dictionary:
+	var c: Cave = Island.cave
+	if c == null or c.level(from) == c.level(to): return {"at": to, "via": ""}
+	var here := c.level(from)
+	var there := c.level(to)
+	var down := there > here
+	var chamber := c.square(from) if here else Vector2i((from * Cave.SCALE / Cave.GRID).floor())
+	var cache := [here, down, chamber]
+	if not passages.has(cache):
+		var nearest := Vector2.INF
+		var best := INF
+		var level := mini(here, here + (1 if down else -1))
+		var candidates := []
+		if level == 2: candidates.assign(c.gates)
+		else:
+			# All chambers know their links without sampling surface terrain.
+			var radius := 1 if level == 0 else Cave.HALF[1]
+			var centre := chamber if level == 0 else Vector2i.ZERO
+			for y in range(-radius, radius + 1):
+				for x in range(-radius, radius + 1):
+					var point := centre + Vector2i(x, y)
+					if level == 0 or c.has_link(point): candidates.append(point)
+			if level == 0:
+				if not candidates.has(c.first): candidates.append(c.first)
+				for explored: Variant in c.ways.keys():
+					if explored is Vector2i and not explored in candidates: candidates.append(explored)
+			else:
+				candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return chamber.distance_squared_to(a) < chamber.distance_squared_to(b))
+				candidates = candidates.slice(0, 4)
+		for cell_of: Vector2i in candidates:
+			for way: Dictionary in c.ways_of(cell_of):
+				var at: Vector2 = way.a if down else way.b
+				var next: Vector2 = way.b if down else way.a
+				if c.level(at) != here or c.level(next) != here + (1 if down else -1): continue
+				var gap := at.distance_squared_to(from)
+				if gap < best:
+					best = gap
+					nearest = at
+		passages[cache] = nearest
+	var description := "Cave entrance" if here == 0 else "Exit" if here == 1 and not down else "Descend" if down else "Ascend"
+	return {"at": passages[cache], "via": description + " · " + LEVELS[there]}
+
 ## The way to friends: with a map how far, without one only the direction, and only when they are near
 func ways() -> String:
 	var list := []
 	for a: Actor in main.players():
 		if a == main.me: continue
-		var t: String = main.way_to(a.title, a.position)
+		var destination := route(main.me.position, a.position)
+		var name_of: String = a.title if destination.via == "" else a.title + " · " + destination.via
+		if not destination.at.is_finite():
+			list.append(name_of)
+			continue
+		var t: String = main.way_to(name_of, destination.at)
 		if t == "": continue
-		if has_map(main.me): list.append(t)
-		elif a.position.distance_to(main.me.position) < 2600.0: list.append(a.title + "  " + t.get_slice(" ", t.get_slice_count(" ") - 1))
+		if has_map(main.me) or destination.via != "": list.append(t)
+		elif destination.at.distance_to(main.me.position) < 2600.0: list.append(a.title + "  " + t.get_slice(" ", t.get_slice_count(" ") - 1))
 	return "\n".join(list)
 
 # ------------------------------------------------------------ host
@@ -158,7 +210,13 @@ func show_place(at: Vector2, title: String, species := "") -> void:
 
 func _build() -> Control:
 	if not has_map(main.me):
-		var prompt := UI.prose("Craft a bark map with 1 wood, 1 stick and 2 fibre.\n\nYour route is already recorded. When you have a map, open it to name places and copy your discoveries for nearby companions.\n\n%s   Craft       %s   Field journal" % [main.hud.key_name(KEY_C), main.hud.key_name(KEY_J)], UI.INK, 400)
+		var prompt := UI.prose("Your route is already recorded. Make a bark map to name places and copy discoveries for nearby companions.\n\n1 wood   ·   1 stick   ·   2 fibre\n\nClick here to open the bark map recipe", UI.INK, 400)
+		prompt.mouse_filter = Control.MOUSE_FILTER_STOP
+		prompt.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		prompt.gui_input.connect(func(e: InputEvent) -> void:
+			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+				prompt.accept_event()
+				main.mod.craft.craft_screen.focus_recipe("bark_map"))
 		return prompt
 	chart = BarkMap.new()
 	chart.atlas = self

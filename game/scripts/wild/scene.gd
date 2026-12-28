@@ -153,7 +153,7 @@ func _people() -> void:
 			bodies[a.id] = holder
 			add_child(holder)
 		Portrait.display(a, holder)
-		var up: float = a.traits.get("fly", 0.0)
+		var up: float = a.altitude()
 		if a.person():
 			up = main.mod.build.feet(a) + scenery.lift(a.position)
 			var mount: Actor = main.actors.get(a.traits.get("ride", 0))
@@ -182,8 +182,8 @@ func _labels() -> void:
 	if not main or not main.playing or Prefs.get_it("immersive"): return
 	for id: int in bodies:
 		var a: Actor = main.actors.get(id)
-		if not a or a.person() or a.dead or a.hp >= Actor.FULL[a.kind] or a.since - a.hurt_at > 6: continue
+		if not a or a.person() or id == main.me.traits.get("ride",0) or a.dead or a.hp >= Actor.FULL[a.kind] or a.since - a.hurt_at > 6: continue
 		var fade := clampf(6 - (a.since - a.hurt_at), 0, 1)
-		var origin := project(a.position, a.traits.get("fly", 0.0) + clampf(Actor.PICTURE[a.kind][0] * .55, .75, 3.2)) - Vector2(20,10)
+		var origin := project(a.position, main.mod.hunt.damage_height(id)) - Vector2(20,10)
 		markers.draw_rect(Rect2(origin - Vector2.ONE, Vector2(42,5)), Color(.1,.06,.04,.8*fade))
 		markers.draw_rect(Rect2(origin,Vector2(40*a.hp/Actor.FULL[a.kind],3)),Color(.9,.34,.19,fade))

@@ -31,6 +31,17 @@ func stand(p: Vector2) -> void:
 	main.me.goal = p
 	await wait(0.6)      # let the other computer catch up
 
+## Wait for the follow-through too, so the next request is a distinct stroke.
+func hands_free() -> void:
+	var finished := await until(func() -> bool: return not main.me or main.me.hand_action.is_empty(), 3.0)
+	if not finished: check("hands finish the action", false, main.me.hand_action)
+
+func use_hands(what := "use", data: Variant = null) -> void:
+	main.ask(what, data)
+	if not main.hosting:      # the host starts the action, unless someone else took it first
+		await until(func() -> bool: return not main.me or not main.me.hand_action.is_empty(), 0.6)
+	await hands_free()
+
 ## Walks up to the closest thing of a kind and gathers until there are n of the item
 func gather(kind: String, item: String, n: int) -> void:
 	for tries in 25:
@@ -45,9 +56,9 @@ func gather(kind: String, item: String, n: int) -> void:
 				best = id
 		if best < 0: return
 		await stand(main.island.slide(main.island.things[best].pos + Vector2(0, 24), Vector2(0, 1)))
-		while main.island.things[best].left > 0 and have(item) < n:
-			main.ask("use")
-			await wait(0.55)
+		for stroke in main.island.things[best].left:
+			if main.island.things[best].left <= 0 or have(item) >= n: break
+			await use_hands("use", ["gather", best])
 
 func calm() -> void:      # no predators while other things are being tested
 	for a: Actor in main.actors.values():
@@ -95,19 +106,19 @@ func host() -> void:
 		if a.dead: break
 		main.me.position = a.position + Vector2(-30, 0)
 		main.swing_at(Vector2(30, 0))
-		await wait(0.55)
+		await wait(.55)
 	check("spear kills a fernback", a.dead, a.hp)
 	await stand(a.position)
-	main.ask("use")
-	await wait(0.5)
+	await use_hands()
 	check("meat taken", have("raw_meat") == 1, main.me.bag)
 	await stand(main.fires.values()[0].position + Vector2(0, 26))
-	main.ask("use")
-	await wait(0.5)
+	await use_hands()
+	check("camp panel opens", main.hud.open == "cook")
+	main.ask("food_cook", ["fire", {"raw_meat": 1}])
+	main.hud.close_screen()
 	check("meat cooked", have("cooked_meat") == 1, main.me.bag)
 	main.me.body.full = 0.0
-	main.ask("eat", "cooked_meat")
-	await wait(0.4)
+	await use_hands("eat", "cooked_meat")
 	check("cooked meat fills the stomach", main.me.body.full > 15.0 and main.me.body.gut_cal > 400.0, main.me.body.full)
 	var q: Vector3 = main.island.pond_near(main.me.position)
 	main.me.body.water = 30.0
@@ -116,8 +127,7 @@ func host() -> void:
 		if main.island.walkable(p):
 			await stand(p)
 			break
-	main.ask("use")
-	await wait(0.4)
+	await use_hands()
 	check("drinking", main.me.body.water > 45.0, main.me.body.water)
 	# a predator against somebody away from fire, at night
 	main.clock = 0.98
@@ -129,7 +139,9 @@ func host() -> void:
 	d.mind = main.animals.fresh_mind(99.0)
 	check("duskrunner attacks", await until(func() -> bool: return main.me.hp < 25.0, 12.0), main.me.hp)
 	check("and brings me down", await until(func() -> bool: return main.me.dead or main.mod.coop.is_down(main.me), 20.0), main.me.hp)
-	if not main.me.dead: main.harm(main.me, 999.0, false, {"kind": "too late"})      # a friend is near, so it is not over at once
+	if main.mod.coop.is_down(main.me):
+		main.mod.coop.downed[main.me.id] = 0.05
+		await until(func() -> bool: return main.me.dead, 2.0)
 	check("then I am dead", main.me.dead)
 	check("tools are kept", have("axe") == 1 and have("stick") == 0, main.me.bag)
 	check("back at the campfire", await until(func() -> bool: return not main.me.dead and main.me.position.distance_to(main.me.camp) < 80.0, 10.0))
@@ -284,29 +296,37 @@ func keys() -> void:
 	var tree: Dictionary = main.island.things.values().filter(func(t: Dictionary) -> bool: return t.kind == "tree")[0]
 	await stand(tree.pos + Vector2(0, 24))
 	press(KEY_E, true)
-	await wait(1.6)
+	await until(func() -> bool: return have("stick") >= 3, 4.0)
 	press(KEY_E, false)
+	await hands_free()
 	check("holding E gathers", have("stick") >= 3, main.me.bag)
 	main.me.bag.merge({"stone": 1, "fibre": 1, "berries": 2})
 	press(KEY_C, true)
 	press(KEY_C, false)
 	await wait(0.3)
 	check("C opens crafting", main.hud.open == "craft")
-	main.mod.craft.craft_screen.picked = "axe"
+	main.mod.craft.craft_screen.focus_recipe("axe")
 	await wait(0.6)
 	await click(button("Make", main.mod.craft.craft_screen.side).get_global_rect().get_center())
 	await wait(0.3)
 	check("click makes the axe", have("axe") == 1 and main.me.hold == "axe", main.me.bag)
+	main.hud.game.pin({"item": "berries"}, 0)
+	press(KEY_1,true)
+	press(KEY_1,false)
+	await wait(.1)
+	check("crafting protects the quick slots", have("berries") == 2)
+	press(KEY_ESCAPE, true)
+	press(KEY_ESCAPE, false)
+	await wait(.18)
 	press(KEY_Q, true)
 	press(KEY_Q, false)
 	await wait(0.2)
 	check("Q puts it away", main.me.hold == "")
 	press(KEY_1, true)
 	press(KEY_1, false)
-	await wait(0.3)
+	Input.flush_buffered_events()
+	await hands_free()
 	check("1 eats berries", have("berries") == 1 and main.me.body.full > 5.0, main.me.body.full)
-	press(KEY_ESCAPE, true)      # first closes crafting, then opens the menu
-	press(KEY_ESCAPE, false)
 	press(KEY_ESCAPE, true)
 	press(KEY_ESCAPE, false)
 	await wait(0.3)
@@ -318,7 +338,8 @@ func keys() -> void:
 	await click(button("Create", main.hud).get_global_rect().get_center())
 	check("and a second island works", await until(func() -> bool: return main.playing, 10.0) and main.me.bag.is_empty())
 	print("[keys] failures: ", fails)
-	get_tree().quit()
+	main.stop()
+	get_tree().quit(fails)
 
 ## What the island looks like, to compare before and after
 func facts() -> Dictionary:
@@ -332,7 +353,7 @@ func facts() -> Dictionary:
 	beasts.sort()
 	var people := {}
 	for a: Actor in main.players(): people[a.title] = [a.bag.duplicate(), a.position.round()]
-	for w: String in main.left_behind: people[w] = [main.left_behind[w].bag, main.left_behind[w].at.round()]
+	for w: String in main.left_behind: people[main.left_behind[w].title] = [main.left_behind[w].bag, main.left_behind[w].at.round()]
 	return {"seed": main.world_seed, "days": main.days, "gone": gone, "fires": fires, "beasts": beasts, "people": people}
 
 func compare(was: Dictionary) -> void:
@@ -375,9 +396,10 @@ func save2() -> void:
 	check("shown in the menu", button("Continue", main.hud) != null and Saves.all()[0].days == 4 and Saves.all()[0].friends == ["Buddy"], Saves.all())
 	if DisplayServer.get_name() != "headless": await shot("menu_saved")
 	main.hud.name_box.text = "Hosty"
+	# Compare the save before the first simulation tick can change the island.
+	main.set_process(false)
 	await click(button("Continue", main.hud).get_global_rect().get_center())
 	check("opens", await until(func() -> bool: return main.playing, 10.0))
-	main.set_process(false)
 	compare(was)
 	check("same time of day", absf(main.clock - clock) < 0.01, main.clock)
 	check("holds the axe", main.me.hold == "axe")

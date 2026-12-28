@@ -5,6 +5,11 @@ render_mode blend_mix, depth_draw_never, diffuse_burley, specular_schlick_ggx;
 
 uniform vec2 wind;
 uniform vec3 diver;
+uniform sampler2D river_flow : repeat_disable, filter_linear, hint_default_black;
+uniform sampler2D water_mirror : filter_linear, repeat_disable, hint_default_black;
+uniform vec4 water_window = vec4(0.0, 0.0, 1.0, 1.0);
+uniform vec4 water_fire[4];
+uniform vec2 water_drift;
 uniform vec4 rings[8]; // centre XZ, time of footfall, strength
 
 void vertex() {
@@ -17,7 +22,8 @@ void vertex() {
 	swell += 0.56 * sin(dot(m, vec2(-1.24, 0.39)) + elapsed * 0.83);
 	float ice = smoothstep(0.37, 0.45, textureLod(fields, facts_uv(UV), 0.0).a + climate.x);
 	tide += swell * (0.013 + length(wind) * 0.023) * (1.0 - ice);
-	VERTEX.y = underground ? y.y : max(tide, river);
+	if (!underground) { y = channel(UV, y, tide); }
+	VERTEX.y = y.y;
 	depth = VERTEX.y - y.x;
 	place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	slope = gradient(UV, true);
@@ -46,7 +52,14 @@ void fragment() {
 	float t = elapsed;
 	vec4 field = texture(fields, facts_uv(UV));
 	float fresh = underground ? 1.0 : smoothstep(-0.09, 0.04, inland);
-	vec2 flow = wind * t * 0.13;
+	vec4 current = vec4(0.0);
+	vec4 bank = vec4(0.0);
+	if (surveyed) {
+		current = texture(river_flow, survey_uv(UV));
+		bank = texture(river_bed, survey_uv(UV));
+		fresh = max(fresh, smoothstep(0.1, 0.76, bank.a));
+	}
+	vec2 flow = wind * t * 0.13 - (1.0 - fresh) * water_drift * t * 0.036;
 	vec2 a = m + flow + vec2(0.29, -0.22) * t;
 	vec2 b = m + vec2(-0.11, 0.19) * t;
 	float tide = noise_at(a * 0.077);
@@ -56,6 +69,16 @@ void fragment() {
 	// Short ripples catch the light at different speeds to the broad swell.
 	vec2 ripples = m + 0.08 * vec2(wave, small) + t * (wind * 0.17 + vec2(0.08, 0.21));
 	float ripple = noise_at(ripples * vec2(0.22, 1.52));
+	// Offset two copies out of phase, keeping distortions bounded even after
+	// hours of play and carrying small eddies through bends and open gates.
+	float speed = length(current.xy);
+	if (speed > 0.01) {
+		float turn = fract(t * 0.5);
+		vec2 drift = current.xy * 2.0;
+		float p = noise_at((m - drift * turn) * 0.52);
+		float q = noise_at((m - drift * fract(turn + 0.5)) * 0.52);
+		ripple = mix(ripple, mix(p, q, abs(turn * 2.0 - 1.0)), min(1.0, speed * 3.4));
+	}
 	vec2 coords = UV * 25.0 + 5.0 + vec2(noise_at(m * 0.069), noise_at(m * 0.062 + 0.39)) * 1.25;
 	vec4 ids = underground ? vec4(24.0) : kinds(coords);
 	vec4 w = shares(coords);
@@ -67,6 +90,7 @@ void fragment() {
 	float cold = field.a + climate.x + noise_at(m * 0.29) * 0.036;
 	float freeze_at = mix(1.0, 0.4, max(lake, step(0.0, field.r)));
 	float ice = underground ? 0.0 : smoothstep(freeze_at - 0.02, freeze_at + 0.02, cold);
+	ice = mix(ice, current.a, smoothstep(0.1, 0.76, bank.a));
 	float breeze = length(wind);
 	float gust = (1.0 - fresh * 0.54) * (0.54 + breeze * 0.62);
 	float falling = smoothstep(0.06, 0.58, 1.0 - normalize(slope).y) * fresh;
@@ -85,12 +109,14 @@ void fragment() {
 			wake += swell * (1.0 - smoothstep(0.06, 1.42, age)) * rings[i].w;
 		}
 	}
-	tilt += wake * 0.022;
+	float crossed = underground ? 0.0 : impressions(m).a;
+	tilt += wake * 0.022 + crossed * 0.094;
 	vec3 n = bump(VERTEX, NORMAL, mix(tilt, noise_at(m * 0.31) * 0.004, ice));
 	vec3 world_n = (INV_VIEW_MATRIX * vec4(n, 0.0)).xyz;
 	float fresnel = pow(clamp(1.0 - dot(VIEW, n), 0.0, 1.0), 3.0);
 	float reflection = 0.062 + 0.51 * fresnel + 0.09 * smoothstep(-0.34, 0.17, world_n.z + world_n.x * 0.58);
 	vec3 sky = mix(vec3(0.71, 0.85, 0.92), vec3(0.50, 0.57, 0.59), climate.y);
+	sky = mix(sky, vec3(0.98, 0.72, 0.49), fs_gold.x * 0.85);
 
 	// Clear, bright shallows become opaque at swimming depth. Near-bank detail,
 	// including feet and submerged rocks, comes from the real geometry below.
@@ -103,11 +129,29 @@ void fragment() {
 	vec3 tint = mix(shallow, deep, 1.0 - exp(-depth * 1.83));
 	tint = mix(tint, vec3(0.086, 0.70, 0.73) * (1.0 + tide * 0.4), spring);
 	tint = mix(tint, vec3(0.039, 0.033, 0.044), tar);
+	tint = mix(tint, vec3(0.52, 0.41, 0.25), smoothstep(0.022, 0.34, bank.b) * 0.7);
 	tint *= 1.0 + 0.12 * tide + 0.23 * wave - 0.24 * world_n.x + 0.21 * world_n.z + ripple * 0.12;
 	tint = mix(tint, sky, reflection);
+	tint = mix(tint, vec3(0.49, 0.39, 0.24), min(1.0, abs(crossed) * 3.0) * fresh * exp(-depth * 1.7));
+	if (!underground && water_window.z > 1.0 && tar < 0.5) {
+		vec2 distortion = world_n.xz * vec2(13.0, 22.0) + vec2(ripple, wave) * 4.0;
+		vec2 q = (m * 26.0 - water_window.xy + distortion) / water_window.zw;
+		vec4 mirror = texture(water_mirror, q);
+		vec2 inset = min(q, 1.0 - q);
+		float image = mirror.a * smoothstep(0.0, 0.03, min(inset.x, inset.y));
+		tint = mix(tint, mirror.rgb / max(0.015, mirror.a) * vec3(0.53, 0.68, 0.77), image * (0.42 - climate.y * 0.16));
+		for (int i = 0; i < 4; i++) {
+			vec4 flame = water_fire[i];
+			if (flame.z <= 0.0) { break; }
+			vec2 p = (m * 26.0 - flame.xy + distortion * 1.9) / flame.zw;
+			float streak = max(0.0, 1.0 - abs(p.x) - abs(p.y - 0.2)) * smoothstep(-0.25, 0.12, p.y);
+			tint += vec3(0.94, 0.45, 0.09) * streak * (1.2 - fs_gold.y * 0.89);
+		}
+	}
 	float shine = pow(max(0.0, dot(world_n, normalize(vec3(-0.23, 0.91, -0.28)))), 97.0);
 	shine += smoothstep(0.37, 0.52, ripple + small * 0.41 + wave * 0.36) * 0.46;
-	tint += vec3(0.58, 0.55, 0.42) * shine * (1.0 - climate.y);
+	tint += mix(vec3(0.58, 0.55, 0.42), vec3(0.82, 0.44, 0.16), fs_gold.x) * shine * (1.0 - climate.y);
+	if (!underground) { tint *= mix(vec3(1.0), fs_light(m * 26.0, 0.0), 0.53); }
 	float opacity = 1.0 - exp(-depth * (2.8 - 0.89 * fresh + 3.0 * bog));
 	opacity = mix(0.17, 0.96, opacity) + reflection * 0.28 + tar + 0.27 * spring;
 
@@ -126,9 +170,20 @@ void fragment() {
 	foam += crest * 0.53 * smoothstep(0.31, 0.74, depth) * (1.0 - pond);
 	float streaks = noise_at(vec2((m.x + m.y) * 1.42, place.y * 0.41 + t * 0.85));
 	foam += falling * (0.67 + streaks * 0.59);
+	foam += smoothstep(0.19, 0.43, ripple + lace * 0.66) * smoothstep(0.11, 0.86, speed) * 0.72;
 	foam += 0.41 * wake + rain * 0.29;
 	foam = clamp(foam, 0.0, 1.0) * (1.0 - tar);
 	tint = mix(tint, vec3(0.64, 0.73, 0.74), foam);
+	if (current.z > 0.02 && ice < 0.5) {
+		// A migrating shoal moves against the measured flow.
+		vec2 dir = speed > 0.03 ? current.xy / speed : vec2(0.66, 0.75);
+		vec2 q = vec2(dot(m, dir), dot(m, vec2(-dir.y, dir.x)));
+		q.x += t * 0.24;
+		vec2 fish = fract(q * vec2(0.86, 1.8)) - 0.5;
+		fish.y += sin(fish.x * 14.0 + t * 7.0) * 0.037;
+		float fin = 1.0 - smoothstep(0.04, 0.1, length(fish * vec2(0.48, 1.0)));
+		tint *= 1.0 - fin * current.z * 0.55;
+	}
 	float fault = texture(cells, m / 28.0 + noise_at(m * 0.14) * 0.05).r;
 	vec3 sheet = mix(vec3(0.60, 0.77, 0.84), vec3(0.84, 0.91, 0.96), smoothstep(-0.14, 0.19, noise_at(m * 0.056)));
 	sheet += (1.0 - smoothstep(0.001, 0.037, fault)) * 0.15;

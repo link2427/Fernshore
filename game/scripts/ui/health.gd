@@ -48,6 +48,8 @@ var main: Node2D
 var who := 0
 var part := ""
 var gear := false
+var focus_icon := ""
+var focus_wound := -1
 var shown := 0
 var meals_shown := 0
 var figure := BodyFigure.new()
@@ -57,6 +59,7 @@ var stores := {}
 var build := {}
 var section := UI.text("", "heading")
 var prognosis := UI.text("", "small", UI.QUIET)
+var pace_note := UI.text("", "small", UI.WARN)
 var flip := UI.button("Show back", _turn, "quiet")
 var wardrobe := UI.button("Clothing", _wardrobe, "quiet")
 var overview := UI.button("All regions", _clear_part, "quiet")
@@ -84,9 +87,10 @@ func _init(m: Node2D, friend := 0) -> void:
 		rows.append(UI.split(measure(vitals, pair[0], UI.GOOD, 50), measure(vitals, pair[1], UI.GOOD, 50)))
 	section.size_flags_horizontal = SIZE_EXPAND_FILL
 	prognosis.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pace_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	care_scroll = UI.scroll(wounds, 246)
 	care_scroll.size_flags_vertical = SIZE_EXPAND_FILL
-	var right := UI.column([UI.row([section, overview]), UI.column(rows, 4), prognosis, UI.line(), care_scroll], 7)
+	var right := UI.column([UI.row([section, overview]), UI.column(rows, 4), prognosis, pace_note, UI.line(), care_scroll], 7)
 	right.custom_minimum_size.x = WIDE
 	var injuries := UI.row([atlas, right], 17)
 	if who != 0:
@@ -182,6 +186,8 @@ func put(to: Dictionary, label: String, value: float, words: String, danger := f
 	line[1].add_theme_color_override("font_color", UI.BAD if danger else UI.INK)
 
 func _pick(k: String) -> void:
+	focus_wound = -1
+	focus_icon = ""
 	part = k
 	care_scroll.scroll_vertical = 0
 	refresh()
@@ -201,6 +207,31 @@ func _wardrobe() -> void:
 	refresh()
 
 func _clear_part() -> void: _pick("")
+
+## Called after a player chooses a status icon. Jump to the matching wound
+## even when a different, more severe injury would normally sort first.
+func focus_effect(icon: String) -> void:
+	if who != 0 or main.me == null: return
+	var pages: TabContainer = get_child(0)
+	gear = false
+	wardrobe.text = "Clothing"
+	part = ""
+	focus_wound = -1
+	focus_icon = icon
+	care_scroll.scroll_vertical = 0
+	var needs := icon in ["energy", "stomach", "water", "protein", "salt", "fat", "vitamin", "hunger", "thirst"]
+	pages.current_tab = 1 if needs else 2 if icon in ["stamina", "strength", "breath"] else 0
+	if icon in ["pain", "injured", "blood", "bleeding", "infection", "broken_bone", "limp"]:
+		var best := -1.0
+		for w: Dictionary in main.mod.medical.of(main.me).wounds:
+			if icon == "broken_bone" and w.kind != "fracture" or icon == "limp" and not w.part.ends_with("leg"): continue
+			var n: float = w.bleed if icon in ["blood", "bleeding"] else w.germs if icon == "infection" else _urgency(w)
+			if n <= best: continue
+			best = n
+			part = w.part
+			focus_wound = w.id
+			if w.part in ["chest", "belly"] and w.back != figure.rear: figure.turn()
+	refresh()
 
 func _swap() -> void:
 	var is_left: bool = main.mod.medical.of(main.me).adapt.left
@@ -233,13 +264,20 @@ func refresh() -> void:
 	elif cap < 99.5: status += "   ·   Recovery limited to %d%% health." % roundi(cap)
 	else: status += "   ·   Select a region to inspect it."
 	prognosis.text = status
+	var slower := PackedStringArray()
+	med.movement(p, slower)
+	if who == 0:
+		var load_factor: float = main.mod.craft.speed(main.me)
+		if load_factor < 0.995: slower.append("Load −%d%%" % roundi(100 * (1.0 - load_factor)))
+	pace_note.visible = not slower.is_empty()
+	pace_note.text = "Movement   ·   " + "   ·   ".join(slower)
 	if who == 0: _numbers(p)
 	var list := []
 	for w: Dictionary in p.wounds:
 		list.append([w, med.options(main.me, on, w, med.of(main.me).known)])
-	list.sort_custom(func(m: Array, n: Array) -> bool: return _urgency(m[0]) > _urgency(n[0]))
+	list.sort_custom(func(m: Array, n: Array) -> bool: return _priority(m[0]) > _priority(n[0]))
 	# Keep buttons and scroll position stable through network updates.
-	var now := hash([part, gear, figure.rear, main.me.bag, on.traits.get("clothes", {}), p.marks, p.sleep, p.adapt.left, p.tired > 15.0 or main.dark() > 0.5,
+	var now := hash([part, gear, figure.rear, focus_icon, focus_wound, main.me.bag, med.of(main.me).known, on.traits.get("clothes", {}), p.marks, p.sleep, p.adapt.left, p.tired > 15.0 or main.dark() > 0.5,
 		p.ill.keys().map(func(i: String) -> Array: return [i, roundi(p.ill[i] * 20.0)]),
 		list.map(func(l: Array) -> Array: return [l[0].id, state_of(l[0]), roundi(l[0].bad * 20.0), l[1]])])
 	_figure(p, on)
@@ -252,12 +290,18 @@ func refresh() -> void:
 static func _urgency(w: Dictionary) -> float:
 	return w.bleed * 5.0 + w.germs + w.bad
 
+func _priority(w: Dictionary) -> float:
+	return _urgency(w) + (10.0 if w.id == focus_wound else 0.0)
+
 static func _empty(node: Control) -> void:
 	for n in node.get_children():
 		node.remove_child(n)
 		n.queue_free()
 
 func _conditions(p: Dictionary, list: Array) -> void:
+	var treated := {}
+	var illness_first: bool = part == "" and (focus_icon in ["poison", "sick"] or p.ill.has("poison"))
+	if illness_first: _illnesses(p, treated)
 	if part != "":
 		var group := part.get_slice("_", 1) if "_" in part else part
 		wounds.add_child(UI.prose(REGIONS[group], UI.QUIET))
@@ -270,29 +314,27 @@ func _conditions(p: Dictionary, list: Array) -> void:
 		if part == "" or entry[0].part == part:
 			wounds.add_child(_wound(entry[0], entry[1]))
 			count += 1
-	if count == 0:
+	if count == 0 and (part != "" or p.ill.is_empty()):
 		wounds.add_child(UI.text("No injuries here" if part != "" else "No injuries", "body", UI.GOOD))
-	if part == "":
-		for i: String in p.ill:
-			var level: float = p.ill[i]
-			wounds.add_child(UI.card(UI.column([UI.field(Medical.ILLS[i].name, UI.text("%d%%" % roundi(level * 100.0), "small", UI.BAD)), UI.prose(GUIDES[i], UI.QUIET)], 4)))
+	if part == "" and not illness_first: _illnesses(p, treated)
 	if who == 0:
 		var actions := UI.flow([])
+		var rest_key: String = main.hud.key_name(KEY_Z)
+		var sleep_ready: bool = p.tired > 15.0 or main.dark() > 0.5
 		if p.sleep == 0:
-			actions.add_child(UI.button("Sit and rest", func() -> void: main.ask("medical_care", "rest"), "quiet"))
-			if p.tired > 15.0 or main.dark() > 0.5:
-				actions.add_child(UI.button("Sleep", func() -> void: main.ask("medical_sleep"), "quiet"))
-		else: actions.add_child(UI.button("Wake up" if p.sleep == 2 else "Stand up", func() -> void: main.ask("medical_wake")))
+			actions.add_child(UI.button("Sit and rest" if sleep_ready else "Sit and rest   ·   " + rest_key, func() -> void: main.ask("medical_care", "rest"), "quiet"))
+			if sleep_ready: actions.add_child(UI.button("Sleep   ·   " + rest_key, func() -> void: main.ask("medical_sleep"), "quiet"))
+		else: actions.add_child(UI.button(("Wake up" if p.sleep == 2 else "Stand up") + "   ·   " + rest_key, func() -> void: main.ask("medical_wake")))
 		wounds.add_child(actions)
 		if count == 0 and p.ill.is_empty() and part == "":
-			wounds.add_child(UI.prose("Rest helps wounds heal. A bed, walls and a nearby fire improve recovery.", UI.QUIET))
+			wounds.add_child(UI.prose("Press %s to rest or wake. Set home at a bed to return there after death. A bed, walls and a nearby fire improve recovery." % rest_key, UI.QUIET))
 	var medicines := UI.flow([])
 	var gifts := UI.flow([])
 	for i: String in Items.ORDER:
 		var n: int = main.me.bag.get(i, 0)
 		if n <= 0: continue
 		if who != 0: gifts.add_child(UI.slot(i, n, func() -> void: main.ask("coop_give", [who, i, 1])))
-		if Items.DATA.get(i, {}).has("medicine") and main.mod.medical.can_take(main.me, i):
+		if not treated.has(i) and Items.DATA.get(i, {}).has("medicine") and main.mod.medical.can_take(main.me, i):
 			var b := UI.button("%s  ×%d" % [Items.NAMES[i], n], func() -> void: treat(i, -1), "quiet", i)
 			b.tooltip_text = "\n".join(main.mod.medical.does(i))
 			medicines.add_child(b)
@@ -300,6 +342,31 @@ func _conditions(p: Dictionary, list: Array) -> void:
 	else: medicines.free()
 	if gifts.get_child_count() > 0: wounds.add_child(UI.section("Give an item", gifts))
 	else: gifts.free()
+
+func _illnesses(p: Dictionary, treated: Dictionary) -> void:
+	var order: Array = p.ill.keys()
+	order.sort_custom(func(i: String, j: String) -> bool:
+		if i == "poison" or j == "poison": return i == "poison" and j != i
+		return p.ill[i] > p.ill[j])
+	for i: String in order:
+		var level: float = p.ill[i]
+		var illness: Dictionary = Medical.ILLS[i]
+		var row := UI.field(illness.name, UI.text("%d%%" % roundi(level * 100.0), "small", UI.BAD))
+		var weakness := UI.text("Breath −%d%%   ·   Strength −%d%%" % [roundi(level * (1.0 - illness.breath) * 100), roundi(level * (1.0 - illness.power) * 100)], "small", UI.WARN)
+		var card := UI.column([row, weakness, UI.prose(GUIDES[i], UI.QUIET)], 4)
+		var cures: Array = main.mod.medical.remedies(main.me, i)
+		if not cures.is_empty():
+			var actions := UI.flow([])
+			for item: String in cures:
+				var label: String = ("Take " if who == 0 else "Give ") + Items.NAMES[item].to_lower()
+				var b := UI.button(label, func() -> void: treat(item, -1), "normal", item)
+				b.tooltip_text = "\n".join(main.mod.medical.does(item))
+				actions.add_child(b)
+				treated[item] = true
+			card.add_child(actions)
+		else:
+			card.add_child(UI.text("No known remedy in your bag", "small", UI.WARN))
+		wounds.add_child(UI.card(card))
 
 func _clothes(on: Actor) -> void:
 	var worn: Dictionary = on.traits.get("clothes", {})
@@ -347,7 +414,7 @@ static func state_of(w: Dictionary) -> String:
 	return "  ·  ".join(s)
 
 static func _next(w: Dictionary) -> String:
-	if w.bleed > 0.1: return "Press now to slow blood loss. Bind with two fibre or use a dressing."
+	if w.bleed > 0.1: return "Apply pressure to slow blood loss, then cover the wound."
 	if Medical.stage(w) > 1: return "Healing has stopped. Remove old wraps and apply a germ-fighting herb."
 	if w.kind == "fracture" and not w.set: return "Set the bone and splint it. An untreated leg can heal crooked."
 	if w.kind == "fracture" and w.splint <= 0.0: return "Add a splint to support the bone as it heals."
@@ -369,11 +436,15 @@ func _wound(w: Dictionary, can: Array) -> Control:
 	rows.append(guide)
 	if not can.is_empty():
 		var actions := UI.flow([])
-		for c: Array in can:
+		var available := can.filter(func(c: Array) -> bool: return c[2] == "")
+		available.append_array(can.filter(func(c: Array) -> bool: return c[2] != ""))
+		for c: Array in available:
 			var b := UI.button(c[1], func() -> void: treat(c[0], w.id), "main" if c[0] == "press" else "quiet")
 			b.disabled = c[2] != ""
 			b.tooltip_text = c[2] if c[2] != "" else Medical.ADVICE.get(c[0], "\n".join(main.mod.medical.does(c[0])))
-			actions.add_child(b)
+			if b.disabled:
+				actions.add_child(UI.column([b, UI.text(c[2], "small", UI.WARN)], 2))
+			else: actions.add_child(b)
 		rows.append(actions)
 	return UI.card(UI.column(rows, 5))
 

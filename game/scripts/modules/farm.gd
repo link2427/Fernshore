@@ -14,7 +14,7 @@ const FEEDS := {"compost": 0.6, "dung": 0.45, "ash": 0.25}
 const TICK := 3.0
 const MILK_EVERY := 0.8        # days
 
-static var MILKS := ["fernback", "goat"]      # kinds that can be milked once they are tame; the owner of the animals may add to it
+static var MILKS := ["goat"]
 
 var wait := TICK
 var past := 0.0
@@ -48,11 +48,14 @@ func _feed(a: Actor) -> String:
 		if a.bag.get(f, 0) > 0: return f
 	return ""
 
+func _irrigated(o: Dictionary) -> bool:
+	return o.data.get("level", 0) == 0 and main.mod.rivers.flow.irrigated(o.pos)
+
 func _say(a: Actor, o: Dictionary) -> String:
 	var d: Dictionary = o.data
 	if d.get("grow", 0.0) >= 1.0: return "Harvest"
 	if not d.has("crop"): return "Plant" if not seeds(a).is_empty() else "Feed soil" if d.get("soil", 0.7) < 0.7 and _feed(a) != "" else ""
-	if not d.get("wet", false) and _water(a) != "": return "Water"
+	if not d.get("wet", false) and _water(a) != "" and not _irrigated(o): return "Water"
 	if d.get("soil", 0.7) < 0.5 and _feed(a) != "": return "Feed soil"
 	return ""
 
@@ -67,6 +70,7 @@ func _use(a: Actor, o: Dictionary) -> void:
 			d.soil = maxf(0.0, d.get("soil", 0.7) - 0.22)
 			d.erase("crop")
 			d.erase("grow")
+			main.mod.sound.everywhere("leaves", o.pos)
 		"Plant":
 			var all := seeds(a)
 			if all.size() > 1:
@@ -85,6 +89,7 @@ func _use(a: Actor, o: Dictionary) -> void:
 			var f := _feed(a)
 			main.give(a, f, -1)
 			d.soil = minf(1.0, d.get("soil", 0.7) + FEEDS[f])
+			main.mod.sound.everywhere("dig", o.pos, 1.15, 0.6)
 	main.mod.objects.changed(o.id)
 
 func _plant(a: Actor, o: Dictionary, seed_: String) -> void:
@@ -93,9 +98,10 @@ func _plant(a: Actor, o: Dictionary, seed_: String) -> void:
 	o.data.crop = Items.DATA[seed_].crop
 	o.data.grow = 0.0
 	o.data.dry = 0.0
-	o.data.water = maxf(o.data.get("water", 0.0), 0.35)
+	o.data.water = maxf(o.data.get("water", 0.0), 0.8 if _irrigated(o) else 0.35)
 	o.data.wet = o.data.water > 0.3
 	main.mod.craft.learn(a, "farming", 1.0)
+	main.mod.sound.everywhere("dig", o.pos, 1.15, 0.6)
 	main.mod.objects.changed(o.id)
 
 func stage(grow: float) -> int: return 3 if grow >= 1.0 else 2 if grow > 0.45 else 1
@@ -217,7 +223,7 @@ func irrigate(days: float) -> void:
 		if o.kind == "drain": drains[c] = true
 		if o.kind == "channel":
 			channels[c] = o
-			if main.island.can_drink(o.pos) or main.island.ground(o.pos) == Island.RIVER:
+			if _irrigated(o) or main.island.can_drink(o.pos) or main.island.ground(o.pos) == Island.RIVER:
 				sources[c] = {}
 				pending.append(c)
 		if o.kind == "well":
@@ -269,13 +275,15 @@ func _drained(q: Vector2i) -> bool:
 ## Lets a field live for a while. True when it looks different
 func grow(o: Dictionary, days: float) -> bool:
 	var d: Dictionary = o.data
-	var was := [d.get("wet", false), stage(d.get("grow", 0.0)), d.has("crop")]
+	var was := _status(d)
 	var temp: float = main.mod.sky.temperature(o.pos)
 	var q: Vector2i = main.mod.build.square(o.pos)
 	var rain: float = main.mod.sky.rain if temp > 1.0 and main.mod.build.shelter(o.pos, d.get("level", 0)).roof < 0.5 else 0.0
 	var raised: bool = o.kind == "planter"
-	var loss := (0.8 + maxf(0.0, temp - 22.0) * 0.04) * (0.65 if raised else 1.0)
+	var seep: float = main.mod.rivers.flow.wetland(o.pos) if d.get("level", 0) == 0 else 0.0
+	var loss := (0.8 + maxf(0.0, temp - 22.0) * 0.04 - 0.6 * seep) * (0.65 if raised else 1.0)
 	d.water = clampf(d.get("water", 0.0) + days * (rain * 9.0 - loss), 0.0, 1.0)
+	if _irrigated(o): d.water = maxf(d.water, 0.8)
 	if waterers.has(q) and d.get("level", 0) == 0 and d.water < 0.8 and d.has("crop"):
 		var source: Dictionary = waterers[q]
 		var amount := minf(0.8 - d.water, days * 5.0)
@@ -298,7 +306,11 @@ func grow(o: Dictionary, days: float) -> bool:
 			d.erase("crop")
 			d.erase("grow")
 	elif not d.has("crop"): d.soil = minf(1.0, d.get("soil", 0.7) + days * 0.05)
-	return was != [d.wet, stage(d.get("grow", 0.0)), d.has("crop")]
+	return was != _status(d)
+
+## Keep the field card current on friends' screens without sending every growth tick.
+func _status(d: Dictionary) -> Array:
+	return [d.get("wet", false), stage(d.get("grow", 0.0)), d.has("crop"), roundi(d.get("water", 0.0) * 10.0), roundi(d.get("grow", 0.0) * 10.0)]
 
 # ------------------------------------------------------------ digging and milking
 func reach(a: Actor) -> Dictionary:
@@ -323,7 +335,6 @@ func use(a: Actor, r: Dictionary) -> bool:
 	match r.do:
 		"farm_milk": if main.actors.has(r.id): milk(a, main.actors[r.id])
 		"farm_dig":
-			main.tell_all("swing", a.id)
 			a.busy = 0.8
 			a.body.effort(1.0)
 			var more := 2 if a.hold == "spade" else 1
@@ -337,7 +348,7 @@ func use(a: Actor, r: Dictionary) -> bool:
 			main.mod.craft.learn(a, "digging")
 			main.mod.craft.worn_by_use(a)
 			main.mod.fx.everywhere("burst", "dust", a.position + a.ahead() * 22.0)
-			main.mod.sound.everywhere("stone", a.position, 0.7)
+			main.mod.sound.everywhere("dig", a.position)
 		_: return false
 	return true
 

@@ -37,25 +37,37 @@ func _process(_dt: float) -> void:
 static func copy(figure: Figure, holder: Node3D) -> void:
 	var count := figure.turn3.get_child_count()
 	for i in maxi(holder.get_child_count(), count):
-		var mesh: MeshInstance3D
-		if i >= holder.get_child_count():
-			mesh = MeshInstance3D.new()
-			mesh.custom_aabb = AABB(Vector3(-4,-3,-4), Vector3(8,7,8))
-			holder.add_child(mesh)
-		else: mesh = holder.get_child(i)
-		var original: MeshInstance3D = figure.turn3.get_child(i) if i < count else null
-		mesh.visible = original != null and original.visible
-		if not mesh.visible: continue
-		if mesh.mesh != original.mesh: mesh.mesh = original.mesh
-		if mesh.material_override != original.material_override: mesh.material_override = original.material_override
-		mesh.transform = original.transform
+		var original: Node3D = figure.turn3.get_child(i) if i < count else null
+		var item: Node3D
+		if i < holder.get_child_count():
+			item = holder.get_child(i)
+			if original and (item is Sprite3D) != (original is Sprite3D):
+				# Returning actors can recreate their tool and palm in a different order.
+				holder.remove_child(item)
+				item.queue_free()
+				item = null
+		if not item:
+			item = Sprite3D.new() if original is Sprite3D else MeshInstance3D.new()
+			if item is MeshInstance3D: item.custom_aabb = AABB(Vector3(-4,-3,-4), Vector3(8,7,8))
+			holder.add_child(item)
+			if i != item.get_index(): holder.move_child(item, i)
+		item.visible = original != null and original.visible
+		if not item.visible: continue
+		if item is Sprite3D:
+			item.billboard = original.billboard
+			item.pixel_size = original.pixel_size
+			item.texture = original.texture
+		elif original is MeshInstance3D:
+			if item.mesh != original.mesh: item.mesh = original.mesh
+			if item.material_override != original.material_override: item.material_override = original.material_override
+		item.transform = original.transform
 
 static func display(a: Actor, holder: Node3D) -> void:
 	var figure := a.figure
 	figure.view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	copy(figure, holder)
-	for child: MeshInstance3D in holder.get_children():
-		if not child.visible: continue
+	for child: Node3D in holder.get_children():
+		if not child.visible or not child is MeshInstance3D or not child.material_override is ShaderMaterial: continue
 		var paint: ShaderMaterial = child.material_override
 		paint.set_shader_parameter("outside", true)
 		paint.set_shader_parameter("impact", a.flash)

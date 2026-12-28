@@ -4,14 +4,14 @@ The part under a version's number is shown in the launcher and on its release pa
 
 ## 0.7
 
-- Explore the islands and caves in 3D. The sun casts shadows as it moves, water reveals the ground below and plants bend as you pass.
-- Sprint over low obstacles, crouch, crawl, dive, or plant your torch to free a hand. Carry a bundle, drag a heavy pile or hand supplies to a friend.
-- Time weapon contact, parry with a shield, brace or throw a spear and recover ammunition. Weapon and creature sounds use new recorded takes generated for the game.
-- Choose tool parts, save a favourite design, replace a worn component or salvage materials. Tend your fire from the cooking screen.
-- Plan settlements together. Build a two-storey lodge, furnish rooms, route water through channels and maintain the supports beneath a loft. Choose from 88 plans and five finishes.
-- See how injury, workload, food and weather affect your body over time. Inspect limbs, dress wounds and help a downed friend.
-- Find your way with a field journal, named routes and shared discoveries. Manage pockets, packs and equipment around a live preview. Change keys under Settings.
-- Use the same version on every computer when playing together. Old islands can still be opened.
+- Explore 3D islands and caves with shifting light, transparent water and seasonal vegetation. Customize your survivor and compare 1,242 Cretaceous species in the field guide with K.
+- Sprint, vault, dive and haul logs together. Tap E to interact or hold to keep working on one target. Chop a tree and saw the fallen trunk.
+- Time a swing, parry, fracture a leg or break through armour. Recover thrown spears. Listen for directional impacts and regional animal calls. Press N to learn calls and signals.
+- Choose materials, refit worn tools and save designs. U opens cooking and fuel selection. V offers 88 building choices and five finishes, including two-storey lodges.
+- Use Y for riverworks. Control sluices, catch migrating fish and power workshops with waterwheels.
+- Track injuries and recovery in Health, record discoveries in the Journal and plan a route home. F1 shows the controls. Settings lets you change keys and interface size.
+- Guests can rename their survivor and keep progress. On older islands, claim your original survivor once. Keep a backup of the islands folder, including survivor.cfg. All players need 0.7.
+- Failed saves now offer retry and cancel. Solo pause stops the clock. Co-op stays live while menus are open.
 
 ## 0.6
 

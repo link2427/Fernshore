@@ -42,10 +42,10 @@ func flame(p: Vector3, amount := 1.0) -> void:
 	fire3.scale = Vector3.ONE * heat
 	fire3.position = p + Vector3.UP * heat * .35
 	if count < 72: glow(p, heat)
+	count += 1
 
 func glow(p: Vector3, heat: float, color := Color("ff9941")) -> void:
 	lit.append([p, heat, color])
-	count += 1
 
 func start(dt: float) -> void:
 	count = 0

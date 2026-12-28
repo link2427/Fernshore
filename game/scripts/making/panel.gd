@@ -37,7 +37,10 @@ static func station(main: Node2D, o: Dictionary) -> Array:
 
 static func fact(label: String, value: String) -> Control: return UI.field(label, UI.text(value))
 static func meter(label: String, value: float, most := 1.0, color := UI.GOOD) -> Control:
-	return UI.field(label, UI.bar(value, most, UI.BAD if color == UI.GOOD and value < most * 0.2 else color))
+	var bar := UI.bar(value, most, UI.BAD if color == UI.GOOD and value < most * 0.2 else color)
+	bar.custom_minimum_size.x = 86
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return UI.field(label, bar)
 
 static func faint(c: Control, yes: bool) -> Control:
 	c.modulate.a = 0.45 if yes else 1.0
@@ -89,28 +92,78 @@ static func needs(a: Actor, need: Dictionary, choice: Dictionary, again: Callabl
 				choice[k] = i
 				again.call(), i == picked))
 		if slots.is_empty(): slots.append(faint(slot(picked, 1), true))
-		rows.append(_need(k, a.bag.get(picked, 0), need[k], slots))
+		rows.append(_need(k, a.bag.get(picked, 0), need[k], slots, picked))
 	return rows
 
-static func _need(k: String, have: int, want: int, slots: Array) -> Control:
-	var label := UI.text(Items.NAMES.get(k, k.capitalize()), "body", UI.QUIET)
+static func _need(k: String, have: int, want: int, slots: Array, picked := "") -> Control:
+	var words := UI.item_name(k)
+	if picked != "": words += " · " + UI.item_name(picked)
+	var label := UI.prose(words, UI.QUIET)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	return UI.row([label] + [UI.row(slots, 4), wide(UI.text("%d / %d" % [have, want], "body", UI.INK if have >= want else UI.BAD), 52)])
+	var count := wide(UI.text("%d / %d" % [have, want], "body", UI.INK if have >= want else UI.BAD), 52)
+	if slots.size() == 1: return UI.row([label, slots[0], count])
+	return UI.column([UI.row([label, count]), UI.flow(slots)], 4)
+
+static func clock(seconds: float) -> String:
+	var n := ceili(maxf(0.0, seconds))
+	return "%d:%02d" % [n / 60, n % 60]
+
+## The popup lives outside the refreshed station controls. A work timer tick
+## must not close it or change which resource the player selected.
+static func fuel_choices(main: Node2D, id: int, remaining: float, capacity: float, campfire := false) -> Array:
+	var options := []
+	for k: String in Items.FUEL:
+		var count: int = main.me.bag.get(k, 0)
+		if count <= 0: continue
+		var after := minf(capacity, remaining + Items.FUEL[k])
+		var preview := "%s  ×%d     +%ds  →  %s" % [UI.item_name(k), count, roundi(after - remaining), clock(after)]
+		options.append([preview, func() -> void: main.ask("food_fuel" if campfire else "build_fuel", [id, k]), k])
+	return options
+
+static func fuel_menu(main: Node2D, id: int, remaining: float, capacity: float, campfire := false) -> Array:
+	var list := [UI.field("Fuel left", UI.text(clock(remaining) if remaining > 0 else "Cold", "body", UI.FIRE)), UI.bar(remaining, capacity, UI.FIRE)]
+	var options := fuel_choices(main, id, remaining, capacity, campfire)
+	if options.is_empty():
+		list.append(UI.prose("Bring wood, sticks or dry tinder for fuel.", UI.QUIET))
+	else:
+		var full := remaining >= capacity - 1.0
+		var action := "Fuel full" if full else "Add fuel…" if remaining > 0.0 else "Light fire…"
+		var add := UI.button(action, func() -> void: UI.menu(options))
+		add.disabled = full
+		list.append(add)
+	return list
 
 ## Work going on in a place: what waits, what is ready, and the fuel
 static func place(main: Node2D, o: Dictionary) -> Array:
 	var build: Build = main.mod.build
 	var b: Dictionary = Buildings.KINDS.get(o.kind, {})
 	var list := []
+	if o.kind in Build.DRIVES:
+		var power := build.wheel(o)
+		var name: String = Build.DRIVES[o.kind]
+		if o.kind == "workbench":
+			var q: Array = o.data.get("q", [])
+			var unload := power == 0.0 and q.any(func(w: Dictionary) -> bool: return w.what == "flour")
+			var n := mini(Build.MILL_BATCH, main.me.bag.get("grain", 0))
+			var label := "Unload grain" if unload else "Mill %d grain" % n if n > 0 else "Mill grain"
+			var mill := UI.button(label, func() -> void: main.ask("build_unload" if unload else "build_mill", o.id))
+			mill.disabled = not unload and (power == 0.0 or n == 0 or q.size() >= Buildings.LINE)
+			if unload: mill.tooltip_text = "Recover grain from the idle mill."
+			elif power == 0.0: mill.tooltip_text = "Needs a turning waterwheel within 6 m."
+			elif q.size() >= Buildings.LINE: mill.tooltip_text = "Mill full"
+			elif n == 0: mill.tooltip_text = "Needs grain"
+			else: mill.tooltip_text = "%d flour · %d s" % [n, ceili(Build.mill_time(n) / power)]
+			list.append(UI.column([fact(name, "%d%%" % roundi(power * 100.0)), mill], 4))
+		else:
+			list.append(fact(name, "+%d%% speed" % roundi(power * 100.0) if power > 0.0 else "Hand powered"))
 	if b.has("burn"):
 		var left: float = maxf(0.0, o.data.get("burn", 0.0) - build.now())
-		var add := UI.button("Add fuel", func() -> void: main.ask("build_fuel", o.id), "normal", build.fuel_for(main.me))
-		add.disabled = build.fuel_for(main.me) == ""
-		list.append(UI.row([UI.text("%ds" % ceili(left), "body", UI.WARN), UI.bar(left, b.burn, UI.WARN), add]))
+		list.append_array(fuel_menu(main, o.id, left, b.burn))
 	var line := []
 	for w: Dictionary in o.data.get("q", []):
-		var left: float = w.left if w.end == 0.0 else maxf(0.0, w.end - build.now())
-		line.append(UI.column([slot(w.what, w.make.get(w.what, 1)), wide(UI.bar(w["for"] - left, w["for"]), 48, 6), UI.text("%ds" % ceili(left), "tiny", UI.QUIET)], 3))
+		var left := Build.remaining(w, build.now())
+		var eta := clock(w.end - build.now()) if w.end > 0.0 else "Waiting"
+		line.append(UI.column([slot(w.what, w.make.get(w.what, 1)), wide(UI.bar(w["for"] - left, w["for"]), 48, 6), UI.text(eta, "tiny", UI.QUIET)], 3))
 	if not line.is_empty(): list.append(UI.flow(line))
 	var out: Dictionary = o.data.get("out", {})
 	if not out.is_empty():

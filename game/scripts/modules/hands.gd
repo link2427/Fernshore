@@ -6,6 +6,8 @@ const LEFT := ["torch", "shield", "basket"]
 const REACH := 48.0
 const PUSH := 28.0
 const VAULT_TIME := 0.48
+const BRAKE := 560.0       # Stop a full sprint in one fifth of a second.
+const REVERSE := 640.0     # Plant the leading foot harder on a deliberate about-turn.
 
 var crawling := false
 var flights := {}             # pile id -> origin, travel time and time left
@@ -77,12 +79,17 @@ func can_act(a: Actor) -> bool:
 func can_move(a: Actor) -> bool:
 	return not vaults.has(a.id)
 
+func _mass(a: Actor, item: String) -> float:
+	return main.mod.craft.facts(a, item).get("kg", Items.weight(item))
+
 func speed(a: Actor) -> float:
 	if a.traits.has("crawl"): return 0.54
-	if _carried(a) != "": return clampf(0.91 - Items.weight(_carried(a)) * 0.025, 0.39, 0.91)
+	var carried := _carried(a)
+	if carried != "": return clampf(0.91 - _mass(a, carried) * 0.025, 0.39, 0.91)
 	if a.traits.has("grip"):
 		var load_: Dictionary = main.mod.objects.all.get(a.traits.grip, {})
-		return clampf(0.78 - Craft.weigh(load_.get("data", {}).get("bag", {})) * 0.012, 0.2, 0.78)
+		var data: Dictionary = load_.get("data", {})
+		return clampf(0.78 - Craft.weigh(data.get("bag", {}), data.get("about", {})) * 0.012, 0.2, 0.78)
 	if a.traits.has("pull"): return 0.73
 	return 1.0
 
@@ -185,7 +192,7 @@ func _intent(a: Actor, way: Vector2, shift: bool) -> Dictionary:
 		var o := _loose(a)
 		if not o.is_empty():
 			if o.kind == "big_log": return {"verb": "log", "say": "Haul log", "o": o}
-			if shift or Craft.weigh(o.data.bag) > 15.0: return {"verb": "drag", "say": "Drag pile", "o": o}
+			if shift or Craft.weigh(o.data.bag, o.data.get("about", {})) > 15.0: return {"verb": "drag", "say": "Drag pile", "o": o}
 			var k: String = o.data.bag.keys()[0]
 			return {"verb": "lift", "say": "Lift " + Items.NAMES[k].to_lower(), "o": o, "item": k}
 	if item == "" or a.bag.get(item, 0) < 1: return {}
@@ -315,14 +322,14 @@ func _use_hands(a: Actor, r: Dictionary, aim: Vector2) -> void:
 				var id := objects.add("pile", at, {"bag": {r.item: 1}, "about": about, "age": {r.item: age}, "level": level})
 				if r.verb == "throw":
 					main.tell_all("hands_flight", [id, a.position, 0.26 + at.distance_to(a.position) / 490.0])
-					a.body.effort(0.3 + Items.weight(r.item) * 0.09)
+					a.body.effort(0.3 + info.get("kg", Items.weight(r.item)) * 0.09)
 			main.tell_all("hands_gesture", [a.id, r.verb, 0.4, aim])
 	craft.dirty[a.id] = true
 	a.busy = 0.26
 	main.mod.sound.everywhere("craft", a.position, 0.86, 0.5)
 
 func _landing(a: Actor, aim: Vector2, toss: bool, item: String) -> Vector2:
-	var limit := clampf(190.0 * a.body.strength() / sqrt(1.0 + Items.weight(item)), PUSH, 210.0)
+	var limit := clampf(190.0 * a.body.strength() / sqrt(1.0 + _mass(a, item)), PUSH, 210.0)
 	var far := clampf(aim.length(), PUSH, limit) if toss else PUSH
 	var last := Vector2.INF
 	var path := aim.normalized()
@@ -495,6 +502,24 @@ func _slide(a: Actor, step_to: Vector2) -> Vector2:
 		if may.call(out): at = out
 	return at
 
+## Integrate the velocity ramp and the remainder of the frame separately.
+## Crossing zero during a reversal ends braking and starts normal acceleration.
+static func _travel(a: Actor, want: Vector2, traction: float, swim: bool, dt: float) -> Vector2:
+	if swim: return a.push(want, 105.0, dt) * dt
+	var delta := Vector2.ZERO
+	var start := a.speed
+	if start.dot(want) < 0.0:
+		var turn := start.direction_to(want)
+		var brake_time := minf(dt, -start.dot(want) / (turn.dot(want) * REVERSE * traction))
+		a.push(want, REVERSE * traction, brake_time)
+		delta = (start + a.speed) * (0.5 * brake_time)
+		start = a.speed
+		dt -= brake_time
+	var grip := (BRAKE if want.is_zero_approx() else Actor.GRIP) * traction
+	var ramp := minf(dt, start.distance_to(want) / grip)
+	a.push(want, grip, dt)
+	return delta + (start + a.speed) * (0.5 * ramp) + a.speed * (dt - ramp)
+
 func walk(way: Vector2, sprint: bool, dt: float) -> void:
 	var a: Actor = main.me
 	dt = minf(dt, 0.05)
@@ -538,15 +563,14 @@ func walk(way: Vector2, sprint: bool, dt: float) -> void:
 		if _over(a, way.normalized()) != Vector2.INF:
 			main.ask("hands_vault", way.normalized())
 			if vaults.has(a.id): return
-	if not aim and not a.traits.has("grip") and a.doing not in ["pass", "throw", "plant", "drop", "lift", "receive"]: a.face(way)
+	if not a.hand_action.is_empty() and a.hand_action.verb != "eat": a.face(a.hand_action.target - a.position)
+	elif not aim and not a.traits.has("grip") and a.doing not in ["pass", "throw", "plant", "drop", "lift", "receive"]: a.face(way)
 	elif aim and a.swing > 0.0: a.face(a.get_meta("swing_aim", a.ahead()))
 	if aim and a.ahead().dot(way) < -0.35: pace *= 0.79
 	var want := way.limit_length(1.0) * pace if a.moving else Vector2.ZERO
-	var grip := (490.0 if not a.moving or a.speed.dot(want) < 0.0 else 345.0)
-	if swim: grip = 105.0
-	elif g == Island.SAND or g == Island.SHALLOW: grip *= 0.85
-	if _taking(a): grip *= 0.72
+	var traction := 0.85 if g == Island.SAND or g == Island.SHALLOW else 1.0
+	if _taking(a): traction *= 0.72
 	var start := a.position
-	a.position = _slide(a, a.push(want, grip, dt) * dt)
+	a.position = _slide(a, _travel(a, want, traction, swim, dt))
 	a.goal = a.position
 	if a.position.distance_to(start) < a.speed.length() * dt * 0.5: a.speed = (a.position - start) / maxf(dt, 0.001)

@@ -11,7 +11,10 @@ const NAMES := {"wood": "wood", "rope": "rope", "fibre": "fibre", "cooked_meat":
 ## Expeditions have an island record. Personal notes only travel to the author.
 const MAX_NOTES := 48
 const MAX_EVENTS := 72
-var notebooks := {}           # host only, actor id -> private pages
+var notebooks := {}           # host only, stable character id -> private pages
+var authors := {}             # last display names, never used as ownership keys
+var directions := {}          # personal objectives set in the journal
+var sail_pending := false
 var mine := []                # local copy used on a client
 var shared := []              # island-wide notes, intentionally published
 var events := []
@@ -22,11 +25,11 @@ var found := {}                # number in Lore.FOUND -> [day, who]
 var seen := {}                 # what -> [title, day, who]
 var done := {}                 # goal -> [day, who]
 var people := []               # everybody who died for good: {"name", "from", "to", "why"}
-var tally := {}                # name -> {what: how much}
+var tally := {}                # character id -> {what: how much}
 var regions := {}
 var year := 0.0                # years lived here
 var was_year := -1.0
-var since := {}                # name -> the day they came
+var since := {}                # character id -> the day they came
 var placed := false
 var fresh := false             # something changed that the others do not know
 var wait := 0.0
@@ -40,6 +43,7 @@ var ending: Ending
 
 func _ready() -> void:
 	ending = Ending.new()
+	ending.layer = 12
 	main.add_child.call_deferred(ending)
 	Items.recipe("ship_keel", {"wood": 12, "stick": 6}, {"group": "Building", "makes": 0})
 	Items.RECIPE_NOTE["ship_keel"] = ""
@@ -79,7 +83,6 @@ func _ready() -> void:
 				main.give(a, k, -n)
 				o.data.have[k] = o.data.have.get(k, 0) + n
 				a.body.effort(2.0)
-				main.tell_all("swing", a.id)
 				main.mod.sound.everywhere("hammer", o.pos)
 				main.mod.craft.learn(a, "building", 1.0)
 				main.mod.objects.changed(o.id)
@@ -99,8 +102,9 @@ func begin() -> void:
 	main.hud.add_screen("reading", {"title": "", "build": _build_reading})
 	main.hud.add_screen("sail", {"title": "Set sail?", "build": func() -> Control:
 		return UI.row([UI.button("Set sail", func() -> void:
-			main.ask("story_sail", sailing)
-			main.hud.close_screen(), "main"), UI.button("Stay", func() -> void: main.hud.close_screen(), "quiet")])})
+			sail_pending = true
+			main.hud.close_screen()
+			main.ask("story_sail", sailing), "main"), UI.button("Stay", func() -> void: main.hud.close_screen(), "quiet")])})
 	if not main.hosting: return
 	if not placed and main.island is World: place()
 	land_regions = 0
@@ -108,7 +112,8 @@ func begin() -> void:
 		for x in range(-5, 5): for y in range(-5, 5): if _is_land(Vector2i(x, y)): land_regions += 1
 
 func clear() -> void:
-	for d: Dictionary in [found, seen, done, tally, regions, since, was, why, gone, notebooks, trails]: d.clear()
+	for d: Dictionary in [found, seen, done, tally, regions, since, was, why, gone, notebooks, trails, authors, directions]: d.clear()
+	sail_pending = false
 	people.clear()
 	mine.clear()
 	events.clear()
@@ -172,9 +177,26 @@ func _cave_spot(l: int, far: int) -> Vector2:
 	return m
 
 # ------------------------------------------------------------ host: watching what happens
+func owner_of(a: Actor) -> String:
+	return a.character_id if not a.character_id.is_empty() else "peer-%d" % a.id
+
+func totals(a: Actor) -> Dictionary:
+	return tally.get(owner_of(a), {})
+
+func name_for(owner: String) -> String:
+	return authors.get(owner, owner)
+
+func _identify(a: Actor) -> void:
+	var id := owner_of(a)
+	if authors.get(id) != a.title:
+		authors[id] = a.title
+		fresh = true
+
 func note(a: Actor, what: String, n := 1.0) -> void:
-	var s: Dictionary = tally.get_or_add(a.title, {})
+	_identify(a)
+	var s: Dictionary = tally.get_or_add(owner_of(a), {})
 	s[what] = s.get(what, 0.0) + n
+	if what in ["meals", "drinks", "fires"] and s[what] == n: fresh = true
 
 func discover(a: Actor, what: String, title: String) -> void:
 	if seen.has(what): return
@@ -197,8 +219,9 @@ func host_tick() -> void:
 	elif y == 0.0: year = maxf(year, (main.days - 1 + main.clock - 0.3) / YEAR)
 	was_year = y
 	for a: Actor in main.players():
-		if not since.has(a.title):
-			since[a.title] = main.days
+		_identify(a)
+		if not since.has(owner_of(a)):
+			since[owner_of(a)] = main.days
 			_log(a, "Came ashore", "boat")
 			fresh = true
 		if a.dead: continue
@@ -222,7 +245,7 @@ func _watch(a: Actor) -> void:
 	if c and c.zone(p):
 		var l := c.level(p)
 		var sort := c.biome(p)
-		var s: Dictionary = tally.get_or_add(a.title, {})
+		var s: Dictionary = tally.get_or_add(owner_of(a), {})
 		s["depth"] = maxf(s.get("depth", 0.0), [0.0, 40.0, 160.0, 420.0][l])
 		note(a, "below", 0.5)
 		discover(a, "cave:%d" % sort, Cave.TITLES[sort])
@@ -239,11 +262,11 @@ func _watch(a: Actor) -> void:
 			if land_regions > 0 and seen_land() >= ENOUGH: complete("map", a)
 	for b: Actor in main.actors.values():
 		if b.kind == "player" or b.dead or b.position.distance_squared_to(p) > 260.0 * 260.0: continue
-		discover(a, "beast:" + b.kind, Species.ALL.get(b.kind, {}).get("name", b.kind.capitalize()))
+		discover(a, "beast:" + b.kind, Species.of(b.kind).name)
 		_observe(a, b)
 
 func _log(a: Actor, title: String, icon: String) -> void:
-	events.push_front({"day": main.days, "time": int(main.clock * 1440), "who": a.title, "title": title, "icon": icon, "p": a.position.round()})
+	events.push_front({"day": main.days, "time": int(main.clock * 1440), "who": a.title, "owner": owner_of(a), "title": title, "icon": icon, "p": a.position.round()})
 	if events.size() > MAX_EVENTS: events.pop_back()
 	fresh = true
 
@@ -271,7 +294,7 @@ func seen_land() -> float:
 func hurt_player(_a: Actor, n: float, how: Dictionary) -> float:
 	var kind: String = how.get("kind", "")
 	var by: Actor = how.get("by")
-	why[_a.id] = by.kind.capitalize() if by and by.kind != "player" else {"fall": "Fall", "drown": "Drowned", "air": "Bad air", "crush": "Falling rock", "burn": "Burns", "cold": "Cold", "blood": "Blood loss", "": "Hunger"}.get(kind, kind.capitalize())
+	why[_a.id] = Species.of(by.kind).name if by and by.kind != "player" else {"fall": "Fall", "drown": "Drowned", "air": "Bad air", "crush": "Falling rock", "burn": "Burns", "cold": "Cold", "blood": "Blood loss", "": "Hunger"}.get(kind, kind.capitalize())
 	return n
 
 func hurt_animal(a: Actor, n: float, by: Actor, _how: Dictionary) -> float:
@@ -282,9 +305,11 @@ func gathered(a: Actor, t: Dictionary) -> void:
 	note(a, "gathered")
 	var item: String = Items.THINGS[t.kind].gives
 	discover(a, "item:" + item, Items.NAMES[item])
-func ate(a: Actor, _what: String) -> void: note(a, "meals")
+func ate(a: Actor, what: String) -> void:
+	if what not in ["waterskin_full", "waterskin_clean"]: note(a, "meals")
 func made(a: Actor, what: String) -> void:
 	note(a, "made")
+	if what == "campfire": note(a, "fires")
 	if not seen.has("made:" + what):
 		seen["made:" + what] = [UI.item_name(what), main.days, a.title]
 		_log(a, "Made " + UI.item_name(what), "craft")
@@ -312,9 +337,9 @@ func died(a: Actor) -> void:
 	note(a, "deaths")
 	_log(a, "Died  ·  " + why.get(a.id, "Unknown cause"), "skull")
 	if not main.mod.rules.set_to.permadeath: return
-	var life := {"name": a.title, "from": since.get(a.title, 1), "to": main.days, "why": why.get(a.id, "")}
+	var life := {"name": a.title, "owner": owner_of(a), "from": since.get(owner_of(a), 1), "to": main.days, "why": why.get(a.id, "")}
 	people.append(life)
-	gone[a.title] = true
+	gone[owner_of(a)] = true
 	main.mod.objects.add("castaway_grave", main.island.slide(a.position, Vector2(0, 20)), {"name": a.title, "day": main.days, "bag": a.bag.duplicate()})
 	a.bag.clear()
 	a.hold = ""
@@ -323,14 +348,14 @@ func died(a: Actor) -> void:
 
 ## Death is for good: somebody else wakes up on another beach, with nothing, and finds what is left
 func revived(a: Actor) -> void:
-	if not gone.has(a.title): return
-	gone.erase(a.title)
+	if not gone.has(owner_of(a)): return
+	gone.erase(owner_of(a))
 	a.bag.clear()
 	a.hold = ""
 	a.traits.clear()
 	a.body = Body.new()
 	a.camp = Vector2.INF
-	since[a.title] = main.days
+	since[owner_of(a)] = main.days
 	var rng := RandomNumberGenerator.new()
 	rng.seed = main.world_seed + people.size() * 31
 	var at := shore(rng, 900.0, 4200.0)
@@ -341,22 +366,24 @@ func revived(a: Actor) -> void:
 	fresh = true
 
 func local_notes() -> Array:
-	return notebooks.get_or_add(main.me.id, []) if main.hosting else mine
+	return notebooks.get_or_add(owner_of(main.me), []) if main.hosting else mine
 
-func save_player(a: Actor) -> Variant: return notebooks.get(a.id, []).duplicate(true)
+func save_player(a: Actor) -> Variant: return notebooks.get(owner_of(a), []).duplicate(true)
 func load_player(a: Actor, d: Variant) -> void:
-	if d is Array: notebooks[a.id] = d.duplicate(true)
+	if d is Array:
+		notebooks[owner_of(a)] = d.duplicate(true)
+		for n: Dictionary in notebooks[owner_of(a)]: n["owner"] = owner_of(a)
 
 func _write(a: Actor, d: Variant) -> void:
 	if not d is Array or d.size() != 2 or not d[0] is String or not d[1] is bool: return
 	var text: String = d[0].strip_edges().left(280)
 	if text.is_empty(): return
-	var book: Array = shared if d[1] else notebooks.get_or_add(a.id, [])
+	var book: Array = shared if d[1] else notebooks.get_or_add(owner_of(a), [])
 	if book.size() >= MAX_NOTES:
 		main.tell(a.id, "note", "Notebook full. Erase a note first.")
 		return
 	var note_id := "%d-%d" % [a.id, Time.get_ticks_usec()]
-	book.push_front({"id": note_id, "day": main.days, "time": int(main.clock * 1440), "who": a.title, "text": text, "p": a.position.round()})
+	book.push_front({"id": note_id, "day": main.days, "time": int(main.clock * 1440), "owner": owner_of(a), "who": a.title, "text": text, "p": a.position.round()})
 	if d[1]:
 		main.tell_all("note", a.title + " added a shared note")
 		share()
@@ -365,15 +392,20 @@ func _write(a: Actor, d: Variant) -> void:
 		main.tell(a.id, "note", "Personal note saved")
 
 func asked(a: Actor, what: String, d: Variant) -> bool:
+	if what == "story_focus":
+		if d is String and d in ["", "tracks", "water", "shelter"]:
+			directions[owner_of(a)] = d
+			fresh = true
+		return true
 	if what == "story_write":
 		_write(a, d)
 		return true
 	if what == "story_erase":
 		if not d is String or d.length() > 50: return true
-		var private_book: Array = notebooks.get(a.id, [])
+		var private_book: Array = notebooks.get(owner_of(a), [])
 		for book: Array in [private_book, shared]:
 			for n: Dictionary in book:
-				if n.id != d or n.who != a.title: continue
+				if n.id != d or n.get("owner", "") != owner_of(a): continue
 				book.erase(n)
 				if is_same(book, shared): share()
 				elif a != main.me: main.tell(a.id, "story_notes", book)
@@ -398,14 +430,29 @@ func told(what: String, d: Variant) -> bool:
 			sailing = d
 			if main.hud.open != "sail": main.hud.toggle_screen("sail")
 		"story_end":
-			main.hud.close_screen()
-			var g: Dictionary = Lore.GOALS[d]
-			ending.show_end(g.end, g.text, _numbers(main.me.title if main.me.title != "" else main.my_name), [["Leave the island", func() -> void: main.stop(), "main"], ["Stay", ending.close, "quiet"]] if d == "ship" else [["Go on", ending.close, "main"]])
+			# A remote milestone must never grab focus or interrupt a rescue.
+			var direct: bool = d == "ship" and sail_pending
+			if d == "ship": sail_pending = false
+			var alone: bool = main.hosting and main.players().size() == 1
+			if (direct or alone) and not main.hud.typing() and not main.me.dead and main.me.much("down") == 0.0:
+				show_milestone(d)
+			else:
+				main.hud.note("%s   ·   %s  Journal" % [Lore.GOALS[d].end, main.hud.key_name(KEY_J)])
 		"story_lost":
 			main.hud.close_screen()
-			ending.show_end(d.name, Lore.LOST, [["Days", str(d.to - d.from + 1)], ["Cause", d.why]] + _numbers(d.name), [["Wake up", ending.close, "main"]])
+			ending.show_end(d.name, Lore.LOST, [["Days", str(d.to - d.from + 1)], ["Cause", d.why]] + _numbers(owner_of(main.me)), [["Wake up", ending.close, "main"]])
 		_: return false
 	return true
+
+func show_milestone(goal: String) -> void:
+	if not done.has(goal): return
+	var g: Dictionary = Lore.GOALS[goal]
+	var actions := [["Go on", ending.close, "main"]]
+	if goal == "ship":
+		actions = [["Leave the island", func() -> void:
+			ending.close()
+			main.stop(), "main"], ["Stay", ending.close, "quiet"]]
+	ending.show_end(g.end, g.text, _numbers(owner_of(main.me)), actions)
 
 func _numbers(name: String) -> Array:
 	var s: Dictionary = tally.get(name, {})
@@ -415,14 +462,19 @@ func _numbers(name: String) -> Array:
 	return list
 
 func save_world() -> Variant:
-	return {"trails": trails, "shared": shared, "events": events, "found": found, "seen": seen, "done": done, "people": people, "stats": tally, "regions": regions.keys(), "year": year, "since": since, "placed": placed, "gone": gone, "land": land_regions}.duplicate(true)
+	return {"authors": authors, "directions": directions, "trails": trails, "shared": shared, "events": events, "found": found, "seen": seen, "done": done, "people": people, "stats": tally, "regions": regions.keys(), "year": year, "since": since, "placed": placed, "gone": gone, "land": land_regions}.duplicate(true)
 
 func load_world(d: Variant) -> void:
+	authors = d.get("authors", {}).duplicate()
+	directions = d.get("directions", {}).duplicate()
 	trails = d.get("trails", {}).duplicate(true)
 	shared = d.get("shared", []).duplicate(true)
 	events = d.get("events", []).duplicate(true)
 	found = d.found.duplicate()
-	seen = d.seen.duplicate()
+	seen = d.seen.duplicate(true)
+	for slot: String in Species.ORDER:
+		var key := "beast:" + slot
+		if seen.has(key): seen[key][0] = Species.of(slot).name
 	done = d.done.duplicate()
 	people = d.people.duplicate(true)
 	tally = d.stats.duplicate(true)
@@ -433,6 +485,26 @@ func load_world(d: Variant) -> void:
 	placed = d.placed
 	gone = d.gone.duplicate()
 	land_regions = d.land
+	if main.hosting and not d.has("authors"):
+		# Old islands indexed survivors by display name. Convert each table once,
+		# including absent characters whose first reconnect may be much later.
+		for table: Dictionary in [tally, since, gone]:
+			for old: String in table.keys():
+				var id: String = main.characters.owner_id(old)
+				if id == "" or id == old: continue
+				authors[id] = old
+				if table.has(id) and is_same(table, tally):
+					# A renamed host could have several history rows before IDs.
+					var counts: Dictionary = table[id]
+					for fact: String in table[old]:
+						var previous: float = counts.get(fact, 0)
+						var value: float = table[old][fact]
+						counts[fact] = maxf(previous, value) if fact == "depth" else previous + value
+				elif table.has(id) and is_same(table, since): table[id] = mini(table[id], table[old])
+				else: table[id] = table[old]
+				table.erase(old)
+		for n: Dictionary in shared:
+			if not n.has("owner"): n["owner"] = main.characters.owner_id(n.who)
 
 func world_for(a: Actor) -> Variant:
 	var data: Dictionary = save_world()

@@ -7,27 +7,29 @@ var food: Food
 var way := ""
 var things := {}
 var was := ""
-var fuel := ""
 var fire: VBoxContainer
-var heat: VBoxContainer
 var bag: VBoxContainer
 var pot: VBoxContainer
 var book: VBoxContainer
 var station_id := 0
+var fuel_only := false
 
 func build() -> Control:
 	was = ""
+	way = ""
 	things = {}
-	fuel = ""
 	station_id = food.main.mod.craft.opened
 	var size := MakingPanel.size_for(food.main)
 	var side := floorf(size.x * 0.31)
 	fire = UI.column([], 8)
-	heat = UI.column([], 8)
+	var place: Dictionary = food.main.mod.objects.all.get(station_id, {})
+	var kind: Dictionary = Buildings.KINDS.get(place.get("kind", ""), {})
+	fuel_only = kind.has("burn") and not kind.has("at")
+	if fuel_only: return MakingPanel.pane(fire, 320, minf(size.y, 260))
 	bag = UI.column([], 6)
 	pot = UI.column([], 9)
 	book = UI.column([], 6)
-	return UI.row([MakingPanel.pane(UI.column([fire, heat, UI.line(), bag], 10), side, size.y),
+	return UI.row([MakingPanel.pane(UI.column([fire, UI.line(), bag], 10), side, size.y),
 		MakingPanel.pane(pot, size.x - 2 * side - 28, size.y), MakingPanel.pane(book, side, size.y)], 14)
 
 func _count() -> int:
@@ -54,13 +56,29 @@ func _load(method: String, parts: Dictionary) -> void:
 	things = parts.duplicate()
 	refresh(null)
 
+func _home(me: Actor) -> Control:
+	var destination := "Starting beach"
+	if me.camp.is_finite():
+		var distance := me.position.distance_to(me.camp) / Art.M
+		if distance < 3.0: destination = "Here"
+		else:
+			var angle := (me.camp - me.position).angle()
+			var side: String = ["E", "SE", "S", "SW", "W", "NW", "N", "NE"][posmod(roundi(angle * 4.0 / PI), 8)]
+			destination = "%d m %s" % [roundi(distance), side]
+	var explain := "Use a bed to set home. Press %s to rest." % food.main.hud.key_name(KEY_Z)
+	return UI.column([MakingPanel.fact("Respawn", destination), UI.prose(explain, UI.QUIET)], 4)
+
 func refresh(_c: Control) -> void:
 	var main := food.main
 	var me: Actor = main.me
 	var can := food.ways(me)
 	var near := food.fire_for(me)
 	var place: Dictionary = main.mod.objects.all.get(station_id, {})
-	if place.is_empty() or not place.data.get("done", false) or place.pos.distance_to(me.position) >= Craft.FAR or place.data.get("level", 0) != me.traits.get("storey", 0) or not Buildings.KINDS.get(place.kind, {}).get("at", []).any(func(k: String) -> bool: return k in ["oven", "campfire"]): place = {}
+	if place.is_empty() or not place.data.get("done", false) or place.pos.distance_to(me.position) >= Craft.FAR or place.data.get("level", 0) != me.traits.get("storey", 0): place = {}
+	if fuel_only:
+		MakingPanel.fill(fire, MakingPanel.station(main, place) if not place.is_empty() else [UI.text("Out of reach", "body", UI.QUIET)])
+		return
+	if not place.is_empty() and not Buildings.KINDS.get(place.kind, {}).get("at", []).any(func(k: String) -> bool: return k in ["oven", "campfire"]): place = {}
 	if place.is_empty():
 		for o: Dictionary in main.mod.objects.near(me.position, 90.0):
 			if o.data.get("level", 0) != me.traits.get("storey", 0) or not o.data.get("done", false): continue
@@ -69,21 +87,20 @@ func refresh(_c: Control) -> void:
 			break
 	var source := MakingPanel.station(main, place)
 	if not near.is_empty():
-		var seconds := ceili(near.fuel)
-		source.append(UI.row([UI.picture("campfire", 30), UI.text("Campfire"), UI.spacer(), UI.text("%d:%02d" % [seconds / 60, seconds % 60] if seconds > 0 else "Cold", "body", UI.FIRE)]))
-		source.append(UI.bar(near.fuel, Items.FIRE_MAX, UI.FIRE))
+		source.append(UI.row([UI.picture("campfire", 30), MakingPanel.caption("Campfire", UI.FIRE)]))
+		source.append_array(MakingPanel.fuel_menu(main, near.id, near.fuel, Items.FIRE_MAX, true))
 	elif place.is_empty():
 		source.append(UI.prose("Build a campfire or approach a hearth to cook.", UI.WARN))
 		source.append(UI.button("Campfire recipe", main.mod.craft.craft_screen.focus_recipe.bind("campfire")))
+	source.append(_home(me))
 	MakingPanel.fill(fire, source)
 	if way == "": way = can[0] if not can.is_empty() else "fire"
 	for k: String in things.keys():
 		if me.bag.get(k, 0) < things[k]: things.erase(k)
 	var data: Dictionary = main.mod.craft.of(me)
-	var now := str([me.bag, way, can, things, data.book, fuel, near.get("id"), near.get("fuel", 0.0) >= Items.FIRE_MAX - 1.0])
+	var now := str([me.bag, way, can, things, data.book, near.get("id")])
 	if now == was: return
 	was = now
-	MakingPanel.fill(heat, _fuel(me, near))
 	var items := [MakingPanel.caption("Ingredients")]
 	for k: String in Items.ORDER:
 		var left: int = me.bag.get(k, 0) - things.get(k, 0)
@@ -97,23 +114,6 @@ func refresh(_c: Control) -> void:
 	MakingPanel.fill(bag, items)
 	MakingPanel.fill(pot, _dish(can, data.book))
 	MakingPanel.fill(book, _recipes(me, can, data.book))
-
-func _fuel(me: Actor, near: Dictionary) -> Array:
-	if near.is_empty(): return []
-	var fuels := []
-	var labels := []
-	for k: String in Items.FUEL:
-		if not me.bag.has(k): continue
-		fuels.append(k)
-		labels.append("%s  ·  +%ds" % [UI.item_name(k), Items.FUEL[k]])
-	if fuels.is_empty(): return [UI.prose("Bring wood, sticks or dry tinder.", UI.QUIET)]
-	if not fuel in fuels: fuel = fuels[0]
-	var selector := UI.choice(labels, fuels.find(fuel), func(i: int) -> void:
-		fuel = fuels[i]
-		refresh(null))
-	var add := UI.button("Add fuel" if near.fuel > 0.0 else "Light fire", func() -> void: food.main.ask("food_fuel", [near.id, fuel]), "normal", fuel)
-	add.disabled = near.fuel >= Items.FIRE_MAX - 1.0
-	return [selector, add]
 
 func _dish(can: Array, known: Dictionary) -> Array:
 	var options := []

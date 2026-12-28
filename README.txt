@@ -1,4 +1,4 @@
-FERNSHORE  0.7
+FERNSHORE  version 0.7
 
 Getting started
 
@@ -24,10 +24,14 @@ Moving and exploring
   J               Journal, discoveries, notes and the bestiary
   T               Tamed animals
   L               Appearance
+  K               Species catalogue and size comparison
+  N               Animal calls and signals
+  Y               Riverworks and water flow
 
 Hands and fighting
 
   Click / Space   Attack. Hold to draw a bow and release to shoot
+  Click a resource to gather it. Change tools or dodge to interrupt a swing.
   F / right mouse Brace a spear, guard a shield or steady your bow
   Guard + attack  Heavy attack, including a wide spear sweep
   R               Throw a spear or bash with a shield
@@ -69,15 +73,33 @@ down a support can collapse attached structures. Leave room for smoke to
 escape, and use drains or channels to manage water. The roof cuts away
 when you go inside. In co-op, hold E beside a downed player to revive them.
 
+Rivers and wildlife
+
+Use a digging stick or spade to cut a channel from the river to a field.
+Place a sluice to control the flow, or a weir to catch migrating fish.
+Waterwheels can power milling, looms and forges within six metres.
+Click to place each section. Right-click or Esc ends placement.
+
+Point at an animal and press K to open its entry. N shows regional calls.
+Listen three times to learn one. A close observation counts twice.
+Use a bone whistle or reed pipe to imitate calls. Predators may follow.
+On the horn, one blast means gather, two mean flank and three mean retreat.
+
 Playing together and saving
 
 All players need the same version. One player starts the island and uses
 Invite from the pause menu. Join with a friend invite or the host's local
 network address. The world keeps running when another player is connected.
 
-The host saves automatically every minute and on exit. Join with the same
-name to recover your position and possessions. Local saves are stored in
-%APPDATA%\Godot\app_userdata\Fernshore\islands on the host computer.
-Older islands can be opened. Back up your folder before switching versions.
+The host saves every minute and on exit. If saving fails, retry or cancel
+to keep playing. Leaving without saving discards your unsaved changes.
+
+Each guest has a local survivor profile. On older islands, choose your
+old survivor once to keep possessions, skills, animals and notes. Changing
+your display name keeps that survivor. Use separate Windows profiles for
+different players. Back up the entire folder on each computer, including
+survivor.cfg, before switching versions or moving to a new PC.
+
+%APPDATA%\Godot\app_userdata\Fernshore\islands
 
 Made with Godot Engine (MIT licence, godotengine.org/license).

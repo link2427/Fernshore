@@ -4,6 +4,7 @@ extends VBoxContainer
 
 const CHAPTERS := ["Expedition", "Animals", "Plants", "Recipes", "Notes", "History"]
 const SEASONS := ["Spring", "Summer", "Autumn", "Winter"]
+const PATHS := ["", "tracks", "water", "shelter"]
 const POINTERS := {
 	"year": "Prepare a shelter and stock food for the changing seasons.",
 	"map": "Chart new regions across the island. Follow the coast or sail beyond it.",
@@ -22,6 +23,7 @@ var tabs := TabBar.new()
 var content := VBoxContainer.new()
 var notes_list: VBoxContainer
 var notes_hash := -1
+var completed := 0
 var draft: TextEdit
 var sharing: CheckButton
 var count: Label
@@ -73,6 +75,8 @@ func show_page(page: int) -> void:
 	if is_inside_tree(): UI.appear(content, 0.995)
 
 func renew() -> void:
+	if tabs.current_tab == 0 and completed != story.done.size():
+		show_page(0)
 	if is_instance_valid(notes_list):
 		var state := hash([story.local_notes(), story.shared])
 		if state != notes_hash: _entries(state)
@@ -95,12 +99,17 @@ func _paper(kid: Control, margin := 16) -> PanelContainer:
 	return page
 
 func _expedition() -> void:
+	completed = story.done.size()
 	var goals := []
 	for goal: String in Lore.GOALS:
 		var finished := story.done.has(goal)
-		var bar := UI.bar(story.progress(goal), 1, UI.GOOD if finished else UI.FIRE)
-		bar.custom_minimum_size = Vector2(88, 5)
-		var header := UI.row([UI.picture("check" if finished else "flag", 17, UI.GOOD if finished else UI.FIRE), UI.text(Lore.GOALS[goal].title), UI.spacer(), bar])
+		var header := UI.row([UI.picture("check" if finished else "flag", 17, UI.GOOD if finished else UI.FIRE), UI.text(Lore.GOALS[goal].title), UI.spacer()])
+		if finished:
+			header.add_child(UI.button("Read", func() -> void: story.show_milestone(goal), "quiet", "journal"))
+		else:
+			var bar := UI.bar(story.progress(goal), 1, UI.FIRE)
+			bar.custom_minimum_size = Vector2(88, 5)
+			header.add_child(bar)
 		var detail: String = "Day %d   ·   %s" % story.done[goal] if finished else POINTERS[goal]
 		var hint := UI.prose(detail, UI.QUIET, 355)
 		hint.add_theme_font_size_override("font_size", 13)
@@ -109,7 +118,7 @@ func _expedition() -> void:
 	var stamp := UI.text("%s     /     DAY %d" % [SEASONS[main.mod.sky.season].to_upper(), main.days], "tiny", INK)
 	var place := UI.text(island, "title", INK)
 	place.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var miles: float = story.tally.get(main.me.title, {}).get("walked", 0.0)
+	var miles: float = story.totals(main.me).get("walked", 0.0)
 	var count_line := UI.text("%.1f km travelled   ·   %d finds" % [miles / 1000, story.seen.size()], "small", INK)
 	var title := UI.column([stamp, place, count_line], 3)
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -117,7 +126,11 @@ func _expedition() -> void:
 	rose.custom_minimum_size = Vector2(68, 78)
 	rose.draw.connect(func() -> void: UILook.rose(rose, rose.size * 0.5, 32, INK))
 	var header := _paper(UI.row([title, rose]))
-	var rows := [header, UI.text("RECOVERED WRITINGS", "tiny", UI.FIRE)]
+	var path: String = story.directions.get(story.owner_of(main.me), "")
+	var next := UI.choice(["No field goal", "Follow an animal", "Mark a water source", "Build a shelter"],
+		maxi(0, PATHS.find(path)), func(i: int) -> void: main.ask("story_focus", PATHS[i]))
+	next.tooltip_text = "Show this goal after any pinned recipe."
+	var rows := [header, UI.text("NEXT FIELD GOAL", "tiny", UI.FIRE), next, UI.line(), UI.text("RECOVERED WRITINGS", "tiny", UI.FIRE)]
 	if story.found.is_empty():
 		rows.append(UI.prose("Search the shore, old camps and caves. Writings you read there are kept here.", UI.QUIET, 284))
 	for n: int in story.found:
@@ -143,7 +156,7 @@ func _index(page: int) -> void:
 				if Nature.is_plant(k) and story.seen.has("item:" + Items.THINGS[k].gives): catalog.append(k)
 		3:
 			for k: String in Items.RECIPES:
-				if main.mod.craft.knows(main.me, k): catalog.append(k)
+				if k in Catalogue.STARTERS or main.mod.craft.knows(main.me, k): catalog.append(k)
 	var rows := UI.column([], 2)
 	var list := UI.scroll(rows, HEIGHT - 48)
 	var search := UI.search(func(query: String) -> void:
@@ -195,7 +208,7 @@ func _animal(kind: String) -> void:
 	var title: String = species.get("name", kind.capitalize())
 	var animal := UI.picture("paw", 134)
 	animal.custom_minimum_size.x = 166
-	var file := "res://art/%s.png" % kind
+	var file := "res://art/%s.png" % species.get("rig", kind)
 	if ResourceLoader.exists(file):
 		var sheet: Texture2D = load(file)
 		var plate := AtlasTexture.new()
@@ -205,10 +218,24 @@ func _animal(kind: String) -> void:
 		plate.filter_clip = true
 		animal.texture = plate
 		animal.self_modulate = Color("eddbb6")
+	var species_name := UI.prose(title, INK, 207)
+	species_name.add_theme_font_override("font", UILook.display())
+	species_name.add_theme_font_size_override("font_size", 19)
 	var info := UI.column([UI.text("FAUNA    /    %s" % {"day": "DIURNAL", "night": "NOCTURNAL", "any": "ALL HOURS", "dusk": "DUSK"}.get(species.get("awake", "any"), "ALL HOURS"), "tiny", INK),
-		UI.text(title, "title", INK), UI.text(TEMPER.get(species.get("temper", ""), "Wild animal"), "body", INK),
-		UI.text("Diet   ·   " + species.get("eats", "unknown").capitalize(), "small", INK)], 4)
+		species_name, UI.text(TEMPER.get(species.get("temper", ""), "Wild animal"), "body", INK),
+		UI.text("Diet   ·   " + species.get("diet", species.get("eats", "unknown")).capitalize(), "small", INK)], 4)
+	info.size_flags_horizontal = SIZE_EXPAND_FILL
 	chosen.add_child(_paper(UI.row([animal, info], 12), 10))
+	if Species.ALL.has(kind):
+		var guide := UI.button("View species", func() -> void:
+			main.hud.toggle_screen("guide")
+			var page: UIFieldGuide = main.hud.inside
+			page.chosen = kind
+			page._filter(), "quiet", "journal")
+		var calls := UI.button("Hear calls", func() -> void:
+			main.mod.acoustics.reading = kind
+			main.hud.toggle_screen("calls"), "quiet", "sound")
+		chosen.add_child(UI.row([guide, calls]))
 	var traits := PackedStringArray()
 	if species.has("pack"): traits.append("Hunts in a pack")
 	if species.has("fire"): traits.append("Avoids fire")
@@ -323,7 +350,7 @@ func _entries(state: int) -> void:
 			var head := UI.row([UI.text("%s   ·   %s" % [_date(n), n.who], "small", UI.QUIET), UI.spacer()])
 			if n.p.x < 199000:
 				head.add_child(UI.icon_button("pin", func() -> void: main.mod.map.show_place(n.p, "Note on day %d" % n.day), "Show on map"))
-			if n.who == main.me.title:
+			if n.get("owner", "") == story.owner_of(main.me):
 				head.add_child(UI.icon_button("trash", func() -> void:
 					UI.confirm("Erase this note?", "Erase", func() -> void:
 						main.ask("story_erase", n.id)
@@ -341,7 +368,7 @@ func _history() -> void:
 	if records.is_empty(): records.append(UI.prose("Explore the island to begin your record.", UI.QUIET, 280))
 	var stats := []
 	for who: String in story.tally:
-		var numbers := [UI.text(who, "heading")]
+		var numbers := [UI.text(story.name_for(who), "heading")]
 		for fact: Array in story._numbers(who): numbers.append(UI.field(fact[0], UI.text(fact[1])))
 		stats.append(UI.card(UI.column(numbers, 5)))
 	for p: Dictionary in story.people:

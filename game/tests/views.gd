@@ -19,11 +19,14 @@ func land() -> void:
 		if not left.has(b): continue
 		left.erase(b)
 		main.clock = 0.42
-		main.mod.sky._look_around(5.0)
 		main.me.position = p
 		main.camera.position = p
 		main.camera.reset_smoothing()
 		main.scenery.fill(p)
+		main.mod.sky._look_around(5.0)
+		if DisplayServer.get_name() != "headless":
+			main.tint.color = Color.WHITE
+			for name in ["sky", "fx", "sunlight", "contact", "atmosphere"]: main.mod[name].step(0.1)
 		for k in 6: await get_tree().process_frame
 		if DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw

@@ -18,10 +18,11 @@ var ponds: Array[Vector3] = []      # x, y, radius
 var things := {}              # everything that can be gathered in the pieces known so far, by id
 var cells := {}
 var in_chunk := {}            # ids of the things in every known chunk
-var changed := {}             # things that are not whole: id -> [left, seconds until it grows back, kind]
+var changed := {}             # id -> [left, seconds until it grows back, kind, optional felled flag]
 var sown := {}                # plants that came up since the world was made: id -> [kind, place, climate, biome]
 var edge := 2400.0            # nobody gets further from the middle than this
 var start := Vector2.ZERO
+var waterways: RiverFlow
 
 func _init(world_seed: int) -> void:
 	make(world_seed)
@@ -47,6 +48,12 @@ func height(p: Vector2) -> float:
 	return 0.55 - pow(p.length() / RADIUS, 2.5) + land.get_noise_2dv(p) * 0.55
 
 func ground(p: Vector2) -> int:
+	if waterways and not waterways.cells.is_empty():
+		var changed_ground := waterways.ground(p)
+		if changed_ground >= 0: return changed_ground
+	return natural_ground(p)
+
+func natural_ground(p: Vector2) -> int:
 	var h := height(p)
 	if h < -0.1: return DEEP
 	if h < 0.0: return SHALLOW
@@ -108,10 +115,15 @@ func remember(id: int, t: Dictionary) -> void:
 		if not k[0].has(k[1]): k[0][k[1]] = []
 		k[0][k[1]].append(id)
 
-func set_left(id: int, n: int, wait := 0.0) -> void:
+func felled(id: int) -> bool:
+	return changed.has(id) and changed[id].size() > 3 and changed[id][3]
+
+func set_left(id: int, n: int, wait := 0.0, cut := false) -> void:
 	var e: Array = changed.get(id, [n, 0.0, ""])
 	e[0] = n
 	e[1] = wait
+	if e.size() > 3: e.resize(3)
+	if n <= 0 and cut: e.append(true)
 	if things.has(id):
 		things[id].left = n
 		e[2] = things[id].kind
@@ -154,7 +166,9 @@ func slide(from: Vector2, step: Vector2, radius := 9.0, may := Callable()) -> Ve
 	for id in near(to, 40.0):
 		var t: Dictionary = things[id]
 		var solid: float = t.get("solid", Items.THINGS[t.kind].get("solid", 0.0))      # how wide it blocks the way
-		if solid == 0.0 or t.left <= 0: continue
+		if solid == 0.0: continue
+		if t.kind == "tree" and felled(id): solid = 16.0 if solid > 20.0 else 7.5
+		elif t.left <= 0: continue
 		var away: Vector2 = to - t.pos
 		var gap := solid + radius
 		if away.length() < gap:
@@ -177,7 +191,13 @@ func pond_near(p: Vector2) -> Vector3:
 	return best
 
 ## What to say about drinking here
-func can_drink(p: Vector2) -> bool: return in_pond(p, 26.0)
+func can_drink(p: Vector2) -> bool:
+	if waterways and not waterways.cells.is_empty():
+		var fresh := waterways.drink(p)
+		if fresh >= 0: return fresh == 1
+	return natural_drink(p)
+
+func natural_drink(p: Vector2) -> bool: return in_pond(p, 26.0)
 
 func _place_ponds(rng: RandomNumberGenerator) -> void:
 	for i in 2000:
@@ -244,10 +264,10 @@ func work(c: Vector2i) -> Dictionary:
 			i += 4
 	var img := Image.create_from_data(SAMPLES, SAMPLES, false, Image.FORMAT_RGBAF, data.to_byte_array())
 	img.convert(Image.FORMAT_RGBAH)
-	# Short grass and ferns that are only there to look at. Twelve numbers each: where, how big, how light
+	# Older islands keep their original distribution of low plants and ferns.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(c.x, c.y, 11))
-	var green: Array[PackedFloat32Array] = []
+	var decor := []
 	for kind in 6:
 		var spots: Array[Vector2] = []
 		for k in 235 if kind < 3 else 42:
@@ -262,7 +282,6 @@ func work(c: Vector2i) -> Dictionary:
 		for p in spots:
 			var size := rng.randf_range(0.65, 1.15)
 			var light := 1.0 - rng.randf() * 0.22
-			var dry := smoothstep(-0.12, -0.40, climate(p))
-			list.append_array([size, 0.0, 0.0, p.x - corner.x, 0.0, size, 0.0, p.y - corner.y, light * (1.0 + 0.5 * dry), light, light * (1.0 - 0.3 * dry), 1.0])
-		green.append(list)
-	return {"image": img, "green": green, "things": things_of(c)}
+			Understory.plant(list, p - corner, "blades" if kind < 3 else "fern", -1, climate(p), size, light, woods.get_noise_2dv(p * 4.8))
+		if not list.is_empty(): decor.append(["understory", list])
+	return {"image": img, "decor": decor, "things": things_of(c)}

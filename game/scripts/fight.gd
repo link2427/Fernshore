@@ -6,6 +6,10 @@ extends RefCounted
 const OPEN := 0.35
 const CLOSE := 0.62
 
+static func opening(style: String) -> float:
+	# A straight point only becomes dangerous as the arm extends.
+	return 0.45 if style in ["thrust", "jab", "punch"] else OPEN
+
 static func family(item: String) -> String:
 	var tags: Array = Items.DATA.get(item, {}).get("tags", [])
 	for key: String in ["shield", "spear", "knife", "axe", "club", "hammer", "blade", "sword"]:
@@ -69,7 +73,17 @@ static func eligible(a: Actor, b: Actor) -> bool:
 	if b.dead or b.kind == "player": return false
 	if a == null: return true
 	if b.id == a.traits.get("ride", 0) or b.mind.get("tame", {}).get("rider", 0) == a.id: return false
-	return not (a.title != "" and b.mind.get("tame", {}).get("owner", "") == a.title)
+	return a.character_id.is_empty() or b.mind.get("tame", {}).get("owner", "") != a.character_id
+
+## Both the rendered arrow and its host-side contact use the same height.
+## A raised shot crests over the cursor and descends if the quarry moves.
+static func shot_height(s: Dictionary) -> float:
+	var t := clampf(1.0 - s.left / s.duration, 0.0, 1.0)
+	if s.loft.x <= 0.0: return 1.16 * (1.0 - t) + sin(t * PI) * 0.74
+	var q := clampf((s.duration - s.left) / s.loft.y, 0.0, 1.0)
+	var peak: float = s.loft.x + 0.55
+	if q < 1.0: return lerpf(1.16, peak, 1.0 - pow(1.0 - q, 2.0))
+	return peak * clampf(s.left / maxf(s.duration - s.loft.y, 0.01), 0.0, 1.0)
 
 ## Earliest fraction along a swept segment that enters an oriented animal
 ## silhouette. Transform to a unit circle before solving for contact.

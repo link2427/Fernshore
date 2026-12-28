@@ -77,7 +77,11 @@ func age(a: Actor) -> String:
 func load_of(a: Actor) -> float: return weigh(a.bag, of(a).facts)
 static func weigh(bag: Dictionary, about := {}) -> float:
 	var n := 0.0
-	for k: String in bag: n += about.get(k, {}).get("kg", Items.weight(k)) * bag[k]
+	for k: String in bag:
+		# Containers retain one entry per unique piece. Player facts are keyed directly.
+		var record: Variant = about.get(k, {})
+		if record is Array: record = record[0] if not record.is_empty() else {}
+		n += record.get("kg", Items.weight(k)) * bag[k]
 	return n
 static func fill_of(bag: Dictionary) -> float:
 	var n := 0.0
@@ -181,7 +185,7 @@ func worn_by_use(a: Actor, item := "", much := 1.0) -> void:
 	if a.traits.get("offhand", "") == item: a.traits.erase("offhand")
 	if not back.is_empty(): receive(a, back)
 	main.tell(a.id, "note", "%s broke" % Items.NAMES[item] + (" · Salvaged " + Workshop.describe(back) if not back.is_empty() else ""))
-	main.mod.sound.everywhere("hit", a.position, 0.7)
+	main.mod.sound.everywhere("crack", a.position)
 
 func work_out(used: Dictionary, need: Dictionary, a: Actor, what: String) -> Dictionary:
 	var f := {"of": [], "parts": used.duplicate(), "dmg": 1.0, "last": 1.0, "kg": 0.0, "wear": 0.0}
@@ -368,7 +372,7 @@ func batches(a: Actor, what: String, choice: Dictionary) -> int:
 	if cost.is_empty(): return 1
 	for k: String in cost: n = mini(n, int(a.bag[k] / cost[k]))
 	var rule: Dictionary = Items.RULES.get(what, {})
-	if rule.has("time"):
+	if rule.has("time") and rule.has("at"):
 		var place: Dictionary = main.mod.build.station(a.position, rule.at, a.traits.get("storey", 0))
 		n = mini(n, Buildings.LINE - place.get("data", {}).get("q", []).size())
 	return maxi(0, n)
@@ -393,6 +397,9 @@ func near_water(p: Vector2, sort := "") -> bool:
 		if main.island.ground(p + Vector2.from_angle(i * TAU / 8) * 44.0) in [Island.DEEP, Island.SHALLOW] and not fresh_: return true
 	return false if sort == "sea" else fresh_
 
+func work_time(a: Actor, what: String) -> float:
+	return Items.RULES[what].time / (1.0 + 0.5 * skill(a, skill_for(what)))
+
 func _make(a: Actor, what: String, choice: Dictionary) -> void:
 	if missing(a, what, choice) != "" or not knows(a, what) and not Items.can_make(what, a.bag): return
 	var rule: Dictionary = Items.RULES.get(what, {})
@@ -411,13 +418,13 @@ func _make(a: Actor, what: String, choice: Dictionary) -> void:
 		main.tell(a.id, "note", "No room")
 		return
 	for k: String in used: main.give(a, used[k], -need[k])
+	var duration := work_time(a, what) if not place.is_empty() else 0.0
 	learn(a, skill_for(what), 1.0 + need.size() * 0.3)
 	var process := Workshop.process(what)
 	if process != "" and not of(a).processes.has(process):
 		of(a).processes[process] = true
 		main.tell(a.id, "note", "%s learned · Batch production unlocked" % process)
-	main.mod.sound.everywhere("craft", a.position)
-	if not place.is_empty(): main.mod.build.put_in_line(place, what, made, rule.time / (1.0 + 0.5 * skill(a, skill_for(what))), made_of if Items.one_only(what) else {})
+	if not place.is_empty(): main.mod.build.put_in_line(place, what, made, duration, made_of if Items.one_only(what) else {})
 	else:
 		if Items.NAMES.has(what): receive(a, made, {what: [made_of]} if Items.one_only(what) else {})
 		if what == "shield": main.mod.hands.asked(a, "hands_left", what)
@@ -601,6 +608,9 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 ## Something in the bag is used. Food, medicine and clothes go where they belong; other modules may answer "use_item" for their own items first
 func _use(a: Actor, item: String) -> void:
 	var d: Dictionary = Items.DATA.get(item, {})
+	if item in ["waterskin_clean", "waterskin_full"] and a.body.water >= 99.5:
+		main.tell(a.id, "note", "You're already hydrated.")
+		return
 	if Items.FOOD.has(item): main._eat(a, item)
 	elif d.has("medicine"): main.mod.medical.treat(a, a, item)
 	elif d.has("clothes"): _wear(a, item)
@@ -619,7 +629,7 @@ func told(what: String, d: Variant) -> bool:
 			main.hud.update_screen()
 		"craft_open":      # [screen, object]
 			opened = d[1]
-			if main.hud.open != "": main.hud.close_screen()
+			main.hud.close_screen(false)
 			main.hud.toggle_screen(d[0])
 		_: return false
 	return true
@@ -658,8 +668,10 @@ func _pile_node(o: Dictionary) -> Node2D:
 			for dark: bool in [true, false]:
 				var s := Sprite2D.new()
 				s.texture = load("res://art/icons/%s.png" % kinds[0])
-				s.scale = Vector2(0.34, 0.30)
-				s.position = Vector2([0, 9, -8][i], [-5, -1, 0][i]) + (Vector2(2, 2) if dark else Vector2.ZERO)
+				# Match the size in the palm at the instant of the pickup.
+				var span := 0.68 if Items.TOOLS.has(kinds[0]) else 0.54
+				s.scale = Vector2(1.0, 0.88) * span * Art.M / s.texture.get_width()
+				s.position = Vector2([0, 7, -6][i], [-3, 0, 1][i]) + (Vector2(1, 1) if dark else Vector2.ZERO)
 				if dark:
 					s.modulate = Color(0, 0, 0, 0.35)
 					s.z_index = -4

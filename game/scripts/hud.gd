@@ -85,7 +85,7 @@ func show_menu(why := "") -> void:
 func show_game() -> void:
 	menu.hide()
 	pause.hide()
-	close_screen()
+	close_screen(false)
 	for n in top.get_children(): n.queue_free()
 	UIBasic.fill_in(self)
 	game.start()
@@ -97,7 +97,10 @@ func typing() -> bool:
 
 func editing() -> bool:
 	var current := get_viewport().gui_get_focus_owner()
-	return pause.visible or menu.visible or top.get_child_count() > 0 or current is LineEdit or current is TextEdit
+	return pause.visible or menu.visible or milestone() or top.get_child_count() > 0 or current is LineEdit or current is TextEdit
+
+func milestone() -> bool:
+	return main.mod.has("story") and is_instance_valid(main.mod.story.ending) and main.mod.story.ending.visible
 
 func key_name(code: Key) -> String:
 	return main.bindings.label(code)
@@ -134,7 +137,7 @@ func add_screen(name: String, what: Dictionary) -> void: screens[name] = what
 
 func toggle_screen(name: String) -> void:
 	var was := open
-	close_screen()
+	close_screen(was == name or not screens.has(name))
 	if was == name or not screens.has(name): return
 	var s: Dictionary = screens[name]
 	open = name
@@ -159,8 +162,9 @@ func toggle_screen(name: String) -> void:
 	(func() -> void: if is_instance_valid(frame): UI.appear(frame)).call_deferred()      # it may be closed again by then
 	UI.sound("open")
 
-func close_screen() -> void:
+func close_screen(audible := true) -> void:
 	if open == "": return
+	if audible: UI.sound("close")
 	var s: Dictionary = screens.get(open, {})
 	open = ""
 	game.veil.hide()
@@ -175,8 +179,22 @@ func close_screen() -> void:
 
 func update_screen() -> void:
 	if open != "" and is_instance_valid(inside) and screens[open].has("refresh"): screens[open].refresh.call(inside)
+	if is_instance_valid(frame) and frame is UIFrame:
+		# Announcements take precedence, then return to the live co-op status.
+		if frame.fade and frame.fade.is_running(): return
+		var online: bool = main.playing and main.players().size() > 1
+		if online:
+			frame.notice.text = "Live co-op   ·   Time is passing"
+			frame.notice.modulate.a = 1.0
+		if frame.notice.visible != online:
+			frame.notice.visible = online
+			frame.rule.queue_redraw()
 
 func press(code: Key) -> bool:
+	if code == KEY_NONE: return false
+	if milestone():
+		if code == KEY_ESCAPE: main.mod.story.ending.close()
+		return true
 	if code == KEY_ESCAPE and open != "":
 		close_screen()
 		return true
@@ -201,6 +219,7 @@ func toggle_pause() -> void:
 	if open != "" and not pause.visible: close_screen()
 	else:
 		pause.visible = not pause.visible
+		UI.sound("open" if pause.visible else "close")
 		if pause.visible: pause.open("pause")
 		else: get_viewport().gui_release_focus()
 
@@ -211,7 +230,7 @@ func note(text: String) -> void:
 	if is_instance_valid(frame) and frame is UIFrame: frame.announce(text)
 	game.toasts.say(text)
 
-func pop(at: Vector2, text: String, c: Color) -> void:
+func pop(at: Vector2, text: String, c: Color, height := 1.8) -> void:
 	if main.me and main.me.position.distance_to(at) > 1200.0: return
 	if not at.is_finite() or not game.visible: return
 	var l := UI.text(text, "world", c)
@@ -219,12 +238,14 @@ func pop(at: Vector2, text: String, c: Color) -> void:
 	game.add_child(l)
 	l.reset_size()
 	l.pivot_offset = l.size * 0.5
-	var drift := randf_range(-18, 18)
+	var side := -1.0 if main.me and at.x < main.me.position.x else 1.0
+	var drift := side * randf_range(14, 24)
 	var float_up := func(age: float) -> void:
 		if not is_instance_valid(main.me):
 			l.hide()
 			return
-		l.position = game.on_screen(at, 1.65) - l.pivot_offset + Vector2(drift * (1.0 + age), -11.0 - 44.0 * sqrt(age))
+		var projected := game.on_screen(at, height) + Vector2(drift * (1.0 + age), -30.0 - 44.0 * sqrt(age))
+		l.position = game.name_point(projected, l.size.x, false) - l.pivot_offset
 		l.scale = Vector2.ONE * (0.95 + 0.50 * exp(-age * 14.0))
 		l.modulate.a = 1.0 - smoothstep(0.48, 1.0, age)
 		l.visible = open.is_empty() and not pause.visible and not Prefs.get_it("immersive")

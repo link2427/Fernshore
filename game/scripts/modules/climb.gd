@@ -137,10 +137,10 @@ func use(a: Actor, r: Dictionary) -> bool:
 			main.mod.craft.learn(a, "climbing", 1.0)
 		"lower":
 			var b: Actor = main.actors[r.who]
-			_start(b, _foot(r.e, b.position.x), r.e.high * 0.7)
+			_climb(b, _foot(r.e, b.position.x), r.e.high * 0.7)
 			a.body.effort(3.0)
 		"scramble":
-			_start(a, r.to, 0.83)
+			_climb(a, r.to, 0.83)
 			main.mod.craft.learn(a, "climbing", 0.2)
 			a.body.effort(1.3)
 		"cliff":
@@ -161,13 +161,14 @@ func _go(a: Actor, where: Vector2, high: float, risk: float) -> void:
 		main.tell(a.id, "climb_go", [down, 0.4])
 		_land(a, high * randf_range(0.5, 1.0))
 		return
-	_start(a, where, high * lerpf(0.55, 0.35, skill))
+	_climb(a, where, high * lerpf(0.55, 0.35, skill))
 	main.mod.craft.learn(a, "climbing", high * 0.2)
 
-func _start(a: Actor, where: Vector2, duration: float) -> void:
+func _climb(a: Actor, where: Vector2, duration: float) -> void:
 	a.busy = maxf(0.2, duration)
 	a.traits.climb = true
 	climbing[a.id] = a.busy
+	main.tell_all("fx_pose", [a.id, "climb", a.busy])
 	main.tell(a.id, "climb_go", [where, a.busy])
 	main._send_traits()
 

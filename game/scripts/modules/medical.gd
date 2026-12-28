@@ -25,7 +25,7 @@ const FROM := {
 	"stomp": ["bruise", "fracture"], "blunt": ["bruise", "fracture"], "horn": ["puncture", "puncture"], "peck": ["puncture", "puncture"],
 	"thorn": ["cut", "puncture"], "blade": ["cut", "cut"], "burn": ["burn", "burn"], "fire": ["burn", "burn"], "frost": ["frostbite", "frostbite"], "": ["bite", "bite"],
 }
-const INSIDE := ["blood", "hunger", "thirst", "food", "cold", "heat", "illness", "poison", "drown", "too late", "air", "smoke"]
+const INSIDE := ["blood", "hunger", "thirst", "food", "cold", "heat", "illness", "poison", "drown", "air", "smoke"]
 const STAGES := ["Clean", "Inflamed", "Infected", "Blood poisoning"]
 const STAGE_AT := [0.25, 0.5, 0.8]
 
@@ -42,7 +42,7 @@ const ILLS := {
 }
 
 # What can be done about a wound without anything from the bag
-const HANDS := {"press": "Press", "wash": "Wash", "set": "Set bone", "sear": "Cauterise", "unwrap": "Unwrap", "wrap": "Bind with fibre"}
+const HANDS := {"press": "Apply pressure", "wash": "Wash", "set": "Set bone", "sear": "Cauterise", "unwrap": "Unwrap", "wrap": "Bind with fibre"}
 const ADVICE := {
 	"press": "Slows bleeding immediately. Repeat if needed.",
 	"wash": "Use nearby water to clean the wound before closing it.",
@@ -263,12 +263,25 @@ func _on(p: Dictionary, parts: Array) -> float:      # how bad some parts are to
 func _marked(p: Dictionary, what: String) -> bool: return p.marks.any(func(m: Array) -> bool: return m[1] == what)
 
 func speed(a: Actor) -> float:
-	var p := of(a)
-	var n := 1.0 - 0.7 * clampf(_on(p, ["left_leg", "right_leg"]), 0.0, 1.0)
-	if _marked(p, "limp"): n *= 0.92
-	if p.core < 35.0: n *= 0.85
-	if p.tired > 92.0: n *= 0.88
-	if p.blood < 60.0: n *= 0.85
+	return movement(of(a))
+
+## The health screen can ask the same calculation for the active penalties.
+func movement(p: Dictionary, reasons: Variant = null) -> float:
+	var leg_loss := 0.7 * clampf(_on(p, ["left_leg", "right_leg"]), 0.0, 1.0)
+	var n := 1.0 - leg_loss
+	if reasons != null and leg_loss >= 0.005: reasons.append("Leg injury −%d%%" % roundi(leg_loss * 100.0))
+	if _marked(p, "limp"):
+		n *= 0.92
+		if reasons != null: reasons.append("Limp −8%")
+	if p.core < 35.0:
+		n *= 0.85
+		if reasons != null: reasons.append("Cold −15%")
+	if p.tired > 92.0:
+		n *= 0.88
+		if reasons != null: reasons.append("Exhaustion −12%")
+	if p.blood < 60.0:
+		n *= 0.85
+		if reasons != null: reasons.append("Blood loss −15%")
 	return maxf(0.28, n * (1.0 + Vitals.legs(p.adapt) * 0.07))
 
 func stamina(a: Actor) -> float:
@@ -311,6 +324,7 @@ func hurt_player(a: Actor, n: float, how: Dictionary) -> float:
 	if not PART_NAMES.has(part): part = any_part()
 	var heavy := n >= 16.0 and rng.randf() < n / 45.0
 	var what: String = FROM.get(kind, FROM[""])[1 if heavy else 0]
+	if KINDS.has(how.get("wound", "")): what = how.wound
 	if part == "head" and what in ["bruise", "fracture"] and n >= 9.0: what = "concussion"
 	var before: int = p.next
 	last_blow = [0, 0, 0]
@@ -349,9 +363,10 @@ func options(a: Actor, on: Actor, w: Dictionary, known: Array) -> Array:
 	var k: Dictionary = KINDS[w.kind]
 	if w.bleed > 0.01: list.append(["press", HANDS.press, ""])
 	if w.dress > 0.0 and (w.age > 300.0 or w.dirt > 0.18 or w.germs > 0.05): list.append(["unwrap", HANDS.unwrap, ""])
-	if w.bleed > 0.02 and w.dress <= 0.0 and a.bag.get("fibre", 0) >= 2: list.append(["wrap", HANDS.wrap, ""])
+	if w.bleed > 0.02 and w.dress <= 0.0: list.append(["wrap", HANDS.wrap, "" if a.bag.get("fibre", 0) >= 2 else "Needs 2 fibre"])
 	if k.open and w.dirt > 0.08 and w.dress <= 0.0: list.append(["wash", HANDS.wash, "" if main.island.can_drink(a.position) else "Needs water"])
 	if w.kind == "fracture" and not w.set: list.append(["set", HANDS.set, ""])
+	if w.kind == "fracture" and w.splint <= 0.0 and a.bag.get("splint", 0) <= 0: list.append(["splint", "Splint", "Needs a splint"])
 	if k.open and w.kind != "burn" and (w.bleed > 0.03 or stage(w) > 0): list.append(["sear", HANDS.sear, "" if near_fire(a.position) else "Needs a fire"])
 	for i: String in Items.ORDER:
 		if a.bag.get(i, 0) <= 0: continue
@@ -375,6 +390,16 @@ func helps(m: Dictionary, w: Dictionary) -> bool:
 func can_take(a: Actor, item: String) -> bool:
 	var m: Dictionary = Items.DATA.get(item, {}).get("medicine", {})
 	return HERBS.has(item) and not of(a).known.has(item) or ["cure", "still", "calm", "drowsy", "poison"].any(func(k: String) -> bool: return m.has(k))
+
+## Preserve the discovery of unknown herbs. Only identify a remedy after
+## the player has learned its properties.
+func remedies(a: Actor, illness: String) -> Array:
+	var choices := []
+	for i: String in Items.ORDER:
+		if a.bag.get(i, 0) <= 0 or HERBS.has(i) and not of(a).known.has(i): continue
+		var cures: Dictionary = Items.DATA.get(i, {}).get("medicine", {}).get("cure", {})
+		if cures.has(illness): choices.append(i)
+	return choices
 
 func near_fire(p: Vector2) -> bool: return main.fires.values().any(func(f: Thing) -> bool: return f.fuel > 0.0 and f.position.distance_to(p) < 80.0)
 
@@ -402,7 +427,9 @@ func treat(a: Actor, on: Actor, item: String, where: Variant = "") -> bool:
 				w.age = 0.0
 				w.bleed *= 0.32
 				w.dirt = minf(1.0, w.dirt + 0.15)
-			"wash": w.dirt *= 0.45
+			"wash":
+				w.dirt *= 0.45
+				main.mod.sound.everywhere("splash", on.position, 1.2, 0.5)
 			"set":
 				w.set = care(a, on, "set") >= 0.7 or rng.randf() < 0.5
 				p.calm -= 8.0
@@ -416,13 +443,14 @@ func treat(a: Actor, on: Actor, item: String, where: Variant = "") -> bool:
 				w.worst = maxf(w.worst, 0.6)      # always leaves a scar
 				p.calm -= 15.0
 				main.harm(on, 6.0, true, {"kind": "blood"})
-				main.mod.sound.everywhere("fire", on.position)
+				main.mod.sound.everywhere("sizzle", on.position, 1.2, 0.6)
 	else:
 		a.busy = 0.6
 		main.give(a, item, -1)
 		var m: Dictionary = Items.DATA[item].medicine
 		if not w.is_empty(): _put_on(a, on, w, m)
 		if w.is_empty() or m.has("poison"): _swallow(p, on, m, 1.0 if w.is_empty() else 0.4)
+		if w.is_empty() and item.ends_with("_tea"): main.mod.sound.everywhere("drink", on.position)
 		if HERBS.has(item):
 			for one: Actor in [a, on]:
 				if of(one).known.has(item): continue
@@ -566,10 +594,10 @@ func use(a: Actor, r: Dictionary) -> bool:
 	if r.do != "gather" or not HERBS.has(main.island.things[r.id].kind): return false
 	var t: Dictionary = main.island.things[r.id]
 	a.body.effort(0.2)
-	main.tell_all("swing", a.id)
+	a.hand_action.item = t.kind
 	main.give(a, t.kind)
 	main.tell(a.id, "medical_herb", t.kind)
-	main.tell_all("left", [r.id, t.left - 1])
+	main.tell_all("left", [r.id, t.left - 1, a.position, a.hand_action.action])
 	if t.left <= 0: main.island.changed[r.id][1] = Items.THINGS[t.kind].back
 	for m: Module in main.mod.values(): m.gathered(a, t)
 	return true
@@ -632,7 +660,7 @@ func _heat(a: Actor, p: Dictionary, dt: float) -> void:
 	var s: Dictionary = main.mod.build.shelter(a.position, a.traits.get("storey", 0))
 	var sky: Weather = main.mod.sky
 	var by_fire := near_fire(a.position)
-	var weather := sky.here if a == main.me and not sky.here.is_empty() else sky.weather_at(a.position)
+	var weather := sky.weather_at(a.position)
 	var rain: float = maxf(weather.rain, weather.snow * 0.35) * (1.0 - s.roof) * clampf(1.0 - clothes(a, "dry"), 0.1, 1.0) * main.mod.rules.set_to.weather
 	var in_water: bool = main.island.ground(a.position) in [Island.SHALLOW, Island.RIVER] and not a.traits.has("boat")
 	if in_water: p.wet = minf(1.0, p.wet + dt * 0.10)

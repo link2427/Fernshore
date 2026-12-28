@@ -7,9 +7,10 @@ const ACTIONS := {
 	KEY_G: "Off hand", KEY_B: "Handle / pass", KEY_Q: "Cycle tool", KEY_TAB: "Tool wheel",
 	KEY_I: "Inventory", KEY_C: "Craft", KEY_V: "Build", KEY_U: "Fire", KEY_H: "Health",
 	KEY_M: "Map", KEY_J: "Journal", KEY_T: "Animals", KEY_L: "Appearance", KEY_X: "Help", KEY_Z: "Rest",
+	KEY_Y: "Riverworks", KEY_K: "Species catalogue", KEY_N: "Calls and signals",
 	KEY_1: "Quick slot 1", KEY_2: "Quick slot 2", KEY_3: "Quick slot 3", KEY_4: "Quick slot 4",
 	KEY_5: "Quick slot 5", KEY_6: "Quick slot 6", KEY_7: "Quick slot 7", KEY_8: "Quick slot 8", KEY_9: "Quick slot 9",
-	KEY_MINUS: "Zoom out", KEY_EQUAL: "Zoom in", KEY_F1: "Field guide", KEY_F2: "Immersive view",
+	KEY_MINUS: "Zoom out", KEY_EQUAL: "Zoom in", KEY_F1: "Field controls", KEY_F2: "Immersive view",
 }
 var main: Node2D
 var keys := {}
@@ -23,10 +24,23 @@ func setup(game: Node2D) -> void:
 	var saved: Variant = Prefs.file.get_value("controls", "keys", {})
 	if saved is Dictionary:
 		for code: Key in ACTIONS:
-			if saved.get(code) is int: keys[code] = saved[code]
+			if saved.get(code) is int and saved[code] != KEY_NONE and not keys.values().has(saved[code]): keys[code] = saved[code]
+		# A previous build may have used a newly assigned key for another action.
+		# Complete the permutation so both actions remain reachable.
+		for code: Key in ACTIONS:
+			if keys.has(code) or not keys.values().has(code): continue
+			var displaced: Key = code
+			while keys.values().has(displaced): displaced = keys.find_key(displaced)
+			keys[code] = displaced
 
 func physical(code: Key) -> Key: return keys.get(code, code)
-func label(code: Key) -> String: return OS.get_keycode_string(physical(code))
+func label(code: Key) -> String:
+	var key := physical(code)
+	match key:
+		KEY_EQUAL: return "="
+		KEY_MINUS: return "−"
+		KEY_ESCAPE: return "Esc"
+		_: return OS.get_keycode_string(key)
 
 func action(code: Key) -> Key:
 	var k: Variant = keys.find_key(code)

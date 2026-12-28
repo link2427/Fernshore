@@ -12,7 +12,44 @@ static func make(kind: String) -> Node3D:
 	var object := MeshInstance3D.new()
 	object.mesh = library[kind]
 	host.add_child(object)
+	if kind == "big_log":
+		var mark: Node3D = make("saw_mark")
+		mark.hide()
+		host.add_child(mark)
+	elif kind == "bone_chime":
+		for i in BoneChime.LENGTHS.size():
+			var pendant: Node3D = make("chime_bone")
+			pendant.position = Vector3((i - 2) * 0.23, 2.13, 0.0)
+			pendant.scale.y = BoneChime.LENGTHS[i]
+			host.add_child(pendant)
 	return host
+
+## Reuse Timber's independent end springs so the saw kick, one-person drag
+## and two-person carry all share the same timing on every peer.
+static func sync_log(n: Node3D, o: Dictionary, scene: Node3D) -> void:
+	n.visible = not scene.main.mod.coop.falling.has(o.id)
+	if not n.visible: return
+	var timber := scene.main.mod.objects.nodes.get(o.id) as Coop.Timber
+	var lift := timber.height / Art.M if timber else Vector2.ZERO
+	var tip := Vector2.from_angle(o.data.get("turn", 0.0)) * 33.0
+	var left: Vector3 = scene.ground(o.pos - tip, lift.x)
+	var right: Vector3 = scene.ground(o.pos + tip, lift.y)
+	var axis := left.direction_to(right)
+	var normal := axis.cross(Y).normalized()
+	n.basis = Basis(axis, normal.cross(axis), normal)
+	n.position = (left + right) * 0.5
+	var cut := n.get_child(1) as Node3D
+	cut.visible = is_finite(o.data.get("kerf", INF))
+	if cut.visible:
+		cut.position.x = clampf(o.data.kerf, -30.0, 30.0) / Art.M
+		cut.scale.x = 0.75 + 0.18 * (8.0 - o.data.left)
+
+static func sync_chime(n: Node3D, source: BoneChime, elapsed: float, wind: Vector2) -> void:
+	for i in BoneChime.LENGTHS.size():
+		var pendant := n.get_child(i + 1) as Node3D
+		var breeze := sin(elapsed * 2.2 - i * 0.46) * 0.056
+		pendant.rotation.x = wind.y * breeze
+		pendant.rotation.z = wind.x * breeze - (source.bones[i].rotation if source and source.bones.size() > i else 0.0)
 
 func _shape(kind: String) -> void:
 	match kind:
@@ -24,14 +61,42 @@ func _shape(kind: String) -> void:
 			for side: float in BOTH: beam(X * side * .87 - Z, X * side * .87 + Z, .14,.15,BARK)
 		"canoe","ship","sailboat": _hull(kind)
 		"big_log":
-			log_rod(-X*1.8+Y*.22, X*1.8+Y*.22,.23,BARK,WOOD,.9,12)
+			var half := 33.0 / Art.M
+			log_rod(-X*half+Y*.24, X*half+Y*.24,.25,BARK,WOOD,.94,14)
 			for side: float in BOTH:
-				log_rod(X*1.798*side+Y*.22,X*1.82*side+Y*.22,.188,PINE)
-				log_rod(X*1.8*side+Y*.22,X*1.829*side+Y*.22,.11,OAK)
-			for i in 10:
-				var t := PI*i*.1
-				var p := .216*Vector3(0,sin(t),cos(t))+Y*.22
-				log_rod(-X*r(.8,1.75)+p,p+X*r(.45,1.68),r(.02,.034),vary(BARK,.36))
+				var end := X * half * side + Y * .24
+				for i in 5:
+					var a := end + X * .003 * side * i
+					log_rod(a,a+X*.003*side,.211-i*.039,PINE if i%2==0 else OAK,WOOD,1.,14)
+			for i in 18:
+				var t := PI*i/18.0
+				var p := .236*Vector3(0,sin(t),cos(t))+Y*.24
+				log_rod(-X*r(.56,1.24)+p,p+X*r(.45,1.24),r(.017,.032),vary(BARK,.36))
+			for i in 5:
+				var a := X*r(-.92,.92) + Y*.24
+				var d := Vector3(.24,r(.23,.52),(-1.0 if i%2 else 1.0)).normalized()
+				log_rod(a,a+d*r(.28,.39),.086,BARK,WOOD,.57)
+		"saw_mark":
+			for i in 9:
+				var a := PI*(i+.5)/10.
+				var b := PI*(i+1.5)/10.
+				var p := Y*.24+.262*Vector3(0,sin(a),cos(a))
+				var q := Y*.24+.262*Vector3(0,sin(b),cos(b))
+				log_rod(p,q,.019,DARK,WOOD)
+				log_rod(p+X*.019,q+X*.019,.011,SAND,WOOD)
+		"bone_chime":
+			for side: float in BOTH:
+				var post := X*.71*side
+				log_rod(post-Y*.08,post+Y*2.26,.063,BARK,WOOD,.7)
+				for i in 4: ring(post+Y*(2.07+i*.035),.081,.017,CORD,Y,REED)
+				for i in 4: pebble(post+radial(i*1.53)*.13,.21,.18,.2,SLATE)
+			log_rod(Y*2.13-X*.87,Y*2.13+X*.87,.064,OAK)
+		"chime_bone":
+			log_rod(Vector3.ZERO,-Y*.34,.012,CORD,REED)
+			log_rod(-Y*.32,-Y*1.12,.039,Color("e0d5b3"),STONE,.77)
+			for h: float in [.32,1.11]:
+				for side: float in BOTH: pebble(-Y*h+X*.031*side,.086,.109,.087,SAND)
+			for i in 3: ring(-Y*(.39+i*.025),.042,.012,RED,Y,LINEN)
 		"spear", "dart", "arrow":
 			var length := 1.8 if kind == "spear" else .81
 			var tip := X * length * .5 + Y * .074
