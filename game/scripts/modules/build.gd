@@ -303,7 +303,6 @@ func _use(a: Actor, o: Dictionary) -> void:
 	var b := kind_of(o)
 	var d: Dictionary = o.data
 	var say := _say(a, o)
-	main.tell_all("swing", a.id)
 	if not built(o): _build_on(a, o)
 	elif say == "Repair": _repair(a, o)
 	elif not d.get("out", {}).is_empty(): _take_out(a, o)

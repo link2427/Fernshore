@@ -121,12 +121,16 @@ func told(what: String, d: Variant) -> bool:
 
 func reach(a: Actor) -> Dictionary:
 	for o: Dictionary in near(a.position, 90.0):
-		var k: Dictionary = KINDS.get(o.kind, {})
-		var d: float = o.pos.distance_to(a.position)
-		if not k.has("say") or d > k.get("reach", 46.0): continue
-		var t: String = k.say.call(a, o)
-		if t != "": return {"do": "object", "id": o.id, "say": t, "near": d}
+		var r := offer(a, o)
+		if not r.is_empty(): return r
 	return {}
+
+func offer(a: Actor, o: Dictionary) -> Dictionary:
+	var k: Dictionary = KINDS.get(o.kind, {})
+	var d: float = o.pos.distance_to(a.position)
+	if not k.has("say") or d > k.get("reach", 46.0): return {}
+	var t: String = k.say.call(a, o)
+	return {"do": "object", "id": o.id, "say": t, "near": d} if t != "" else {}
 
 func use(a: Actor, r: Dictionary) -> bool:
 	if r.do != "object": return false

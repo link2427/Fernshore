@@ -11,6 +11,7 @@ var helped := {}               # host: network number -> how far the revival is,
 var friend := 0                # this computer: whose screen is open
 var seen := {}                 # what the host said about them: {"id", "body", "hp"}
 var sawed := {}                # host: log -> [who, when]
+var falling := {}              # log -> seconds until touchdown on this screen
 var send := 0.0
 
 func _ready() -> void:
@@ -18,8 +19,8 @@ func _ready() -> void:
 	Items.recipe("saw", {"wood": 2, "stone": 4, "fibre": 4}, {"group": "Tools"})
 	Items.RECIPE_NOTE.get_or_add("saw", "")
 	Objects.KINDS["big_log"] = {
-		"node": _draw_log, "change": func(n: Node2D, o: Dictionary) -> void: n.rotation = o.data.get("turn", 0.0),
-		"reach": 54.0, "say": func(_a: Actor, o: Dictionary) -> String: return "Saw log" if o.data.held.is_empty() else "", "use": _saw,
+		"node": _draw_log, "change": func(n: Timber, o: Dictionary) -> void: n.sync(o),
+		"reach": 84.0, "say": func(a: Actor, o: Dictionary) -> String: return "Saw log" if _can_saw(a, o) else "", "use": _saw,
 	}
 
 func begin() -> void:
@@ -31,6 +32,7 @@ func clear() -> void:
 	downed.clear()
 	helped.clear()
 	sawed.clear()
+	falling.clear()
 	seen = {}
 	friend = 0
 
@@ -81,6 +83,7 @@ func up(a: Actor, health := 20.0) -> void:
 	p.blood = maxf(p.blood, 55.0)
 	p.core = maxf(p.core, 34.5)
 	p.faint = 0.0
+	a.traits.erase("faint")
 	for w: Dictionary in p.wounds: w.bleed *= 0.25
 	main.tell_stats(a)
 
@@ -109,7 +112,6 @@ func use(a: Actor, r: Dictionary) -> bool:
 	if r.do != "coop_help": return false
 	var b: Actor = main.actors.get(r.id)
 	if b == null: return true
-	main.tell_all("swing", a.id)
 	if downed.has(b.id):
 		downed[b.id] = maxf(downed[b.id], 8.0)
 		helped[b.id] += 0.17 + 0.12 * main.mod.craft.skill(a, "healing")
@@ -161,8 +163,8 @@ func _x(a: Actor) -> void:
 			a.traits.carry = true
 			Medical.show(b, "carried", a.id)
 			return
-	for o: Dictionary in main.mod.objects.near(a.position, 64.0, "big_log"):
-		if o.data.held.size() > 1: continue
+	for o: Dictionary in main.mod.objects.near(a.position, 90.0, "big_log"):
+		if o.data.held.size() > 1 or falling.has(o.id) or a.position.distance_to(log_point(a, o)) > 60.0: continue
 		o.data.held.append(a.id)
 		Medical.show(a, "hauling", o.id)
 		a.traits.carry = true
@@ -191,6 +193,9 @@ func let_go(a: Actor) -> void:
 
 func told(what: String, d: Variant) -> bool:
 	match what:
+		"timber":
+			falling[d[0]] = d[1]
+			if main.mod.objects.nodes.has(d[0]): main.mod.objects.nodes[d[0]].hide()
 		"coop_seen": seen = d
 		"coop_open":
 			friend = d
@@ -201,8 +206,13 @@ func told(what: String, d: Variant) -> bool:
 	return true
 
 # ------------------------------------------------------------ every frame
-func step(_dt: float) -> void:
+func step(dt: float) -> void:
 	if main.me == null: return
+	for id: int in falling.keys():
+		falling[id] -= dt
+		if falling[id] <= 0.0:
+			falling.erase(id)
+			if main.mod.objects.nodes.has(id): main.mod.objects.nodes[id].show()
 	var by: Actor = main.actors.get(main.me.traits.get("carried", 0))
 	if by:
 		main.me.position = by.position + Vector2(0, 1)
@@ -218,7 +228,11 @@ func step(_dt: float) -> void:
 		if at.distance_to(o.pos) > 0.5: main.mod.objects.told("obj_move", [o.id, at])
 		var way: Vector2 = b.position - a.position if b else o.pos - a.position
 		if way.length() > 6.0: o.data.turn = way.angle()
-		if main.mod.objects.nodes.has(o.id): main.mod.objects.nodes[o.id].rotation = o.data.get("turn", 0.0)
+		var log_: Timber = main.mod.objects.nodes.get(o.id)
+		var angle: float = o.data.get("turn", 0.0)
+		if log_ and not is_equal_approx(log_.rotation, angle):
+			log_.rotation = angle
+			log_.queue_redraw()
 
 func host_step(dt: float) -> void:
 	for id: int in downed.keys():
@@ -249,37 +263,104 @@ func host_tick() -> void:
 
 # ------------------------------------------------------------ logs
 func gathered(a: Actor, t: Dictionary) -> void:      # the last of a tree is its trunk
-	if t.kind.begins_with("tree") and t.left <= 0 and a.hold == "axe": main.mod.objects.add("big_log", t.pos + Vector2(16, 22), {"left": 8, "held": [], "turn": 0.2})
+	# Craft may already have broken the axe on this blow.
+	if t.kind != "tree" or t.left > 0 or a.hand_action.get("tool", a.hold) != "axe": return
+	var way := Thing.Harvest.direction(t.pos - a.position)
+	# Save the log immediately. Only the short fall is local, so joining or
+	# loading a save mid-fall gives a settled log instead of losing the trunk.
+	var id: int = main.mod.objects.add("big_log", t.pos + way * 33.0, {"left": 8, "held": [], "turn": way.angle()})
+	main.tell_all("timber", [id, Thing.Harvest.fall_time(t.get("solid", 0.0) > 20.0)])
+
+static func log_point(a: Actor, o: Dictionary) -> Vector2:
+	return on_log(a.position, o)
+
+static func on_log(p: Vector2, o: Dictionary) -> Vector2:
+	var end := Vector2.from_angle(o.data.get("turn", 0.0)) * 30.0
+	return Geometry2D.get_closest_point_to_segment(p, o.pos - end, o.pos + end)
+
+func _can_saw(a: Actor, o: Dictionary) -> bool:
+	return not falling.has(o.id) and o.data.held.is_empty() and a.position.distance_to(log_point(a, o)) <= 54.0
 
 ## Alone it gives a little wood. Two at once get more, a saw doubles it
 func _saw(a: Actor, o: Dictionary) -> void:
+	if not _can_saw(a, o): return
 	var last: Array = sawed.get(o.id, [0, 0])
 	var now := Time.get_ticks_msec()
 	var both: bool = last[0] != 0 and last[0] != a.id and now - last[1] < 1500 and main.actors.has(last[0])
 	var saw: bool = a.bag.get("saw", 0) > 0 or both and main.actors[last[0]].bag.get("saw", 0) > 0
 	a.body.effort(0.6 if both else 1.2)
-	main.tell_all("swing", a.id)
-	main.mod.sound.everywhere("chop", o.pos)
+	var cut := log_point(a, o)
+	main.mod.sound.everywhere("chop", cut)
+	main.mod.fx.everywhere("burst", "chips", cut + Vector2.UP * 5.0, Vector2.UP, 0.6)
 	sawed[o.id] = [a.id, now]
 	main.gained(a, "wood", (2 if both else 1) * (2 if saw else 1))
+	o.data.kerf = (cut - o.pos).dot(Vector2.from_angle(o.data.get("turn", 0.0)))
 	o.data.left -= 1
-	if o.data.left <= 0: main.mod.objects.remove(o.id)
+	if o.data.left <= 0:
+		sawed.erase(o.id)
+		main.mod.objects.remove(o.id)
 	else: main.mod.objects.changed(o.id)
 
-static func _draw_log(o: Dictionary) -> Node2D:
-	var n := Node2D.new()
-	n.rotation = o.data.get("turn", 0.0)
-	n.draw.connect(func() -> void:
-		n.draw_circle(Vector2(4, 7), 9.0, Color(0.05, 0.06, 0.08, 0.35))
-		n.draw_rect(Rect2(-30, -2, 66, 13), Color(0.05, 0.06, 0.08, 0.30))
+func _draw_log(o: Dictionary) -> Node2D:
+	var n := Timber.new()
+	n.visible = not falling.has(o.id)
+	n.sync(o)
+	return n
+
+## The shadow stays on the ground as one end or both are lifted.
+class Timber extends Node2D:
+	var height := Vector2.ZERO
+	var velocity := Vector2.ZERO
+	var held := 0
+	var stock := 0
+	var kerf := INF
+
+	func _ready() -> void: set_process(held > 0)
+
+	func sync(o: Dictionary) -> void:
+		rotation = o.data.get("turn", 0.0)
+		held = o.data.held.size()
+		kerf = o.data.get("kerf", INF)
+		if stock > o.data.left: velocity[0 if kerf < 0.0 else 1] = 27.0
+		stock = o.data.left
+		set_process(true)
+		queue_redraw()
+
+	func _process(dt: float) -> void:
+		for i in 2:
+			if i < held:
+				height[i] = lerpf(height[i], 17.0, 1.0 - exp(-13.0 * dt))
+				if height[i] > 16.96: height[i] = 17.0
+				velocity[i] = 0.0
+			elif height[i] > 0.0 or velocity[i] > 0.0:
+				height[i] += (velocity[i] - 0.5 * 255.0 * dt) * dt
+				velocity[i] -= 255.0 * dt
+				if height[i] <= 0.0:
+					height[i] = 0.0
+					velocity[i] = -0.22 * velocity[i] if velocity[i] < -32.0 and dt < 0.15 else 0.0
+		queue_redraw()
+		if velocity == Vector2.ZERO and height == Vector2(17.0 if held > 0 else 0.0, 17.0 if held > 1 else 0.0): set_process(false)
+
+	func _draw() -> void:
+		var up := Vector2.UP.rotated(-rotation)
+		draw_set_transform(-up * 5.0)
+		for edge in 4:
+			draw_line(Vector2(-31 - edge, 0), Vector2(31 + edge, 0), Color(0.05, 0.06, 0.08, 0.09 - (height.x + height.y) * 0.0014), 10.0 + edge * 2.0, true)
+		var start := Vector2(-33, 0) + up * height.x
+		var end := Vector2(33, 0) + up * height.y
+		var angle := (end - start).angle()
+		draw_set_transform((start + end) * 0.5, angle, Vector2(start.distance_to(end) / 66.0, 1.0))
 		for k in 15:      # round, lit from above
 			var h := (k - 7) / 7.0
 			var light := 0.45 + 0.75 * sqrt(1.0 - h * h) * (0.62 - h * 0.38)
-			n.draw_line(Vector2(-33, k - 7), Vector2(33, k - 7), Color(0.40 * light, 0.29 * light, 0.19 * light), 1.3)
+			draw_line(Vector2(-33, k - 7), Vector2(33, k - 7), Color(0.40 * light, 0.29 * light, 0.19 * light), 1.3)
 		for k in 26:
 			var x := -31.0 + (k * 37 % 62)
 			var y := -6.0 + (k * 23 % 12)
-			n.draw_line(Vector2(x, y), Vector2(x + 5 + k % 6, y), Color(0.17, 0.12, 0.08, 0.7), 1.0)
-		n.draw_set_transform(Vector2(33, 0), 0.0, Vector2(0.55, 1.0))
-		for r: Array in [[7.5, Color(0.30, 0.22, 0.14)], [6.4, Color(0.80, 0.64, 0.42)], [4.4, Color(0.68, 0.51, 0.32)], [3.6, Color(0.80, 0.64, 0.42)], [1.6, Color(0.62, 0.45, 0.28)]]: n.draw_circle(Vector2.ZERO, r[0], r[1]))
-	return n
+			draw_line(Vector2(x, y), Vector2(minf(x + 5 + k % 6, 33), y), Color(0.17, 0.12, 0.08, 0.7), 1.0)
+		if is_finite(kerf):
+			var notch := Vector2(kerf, -7)
+			draw_line(notch, notch + Vector2.DOWN * (12.0 - stock), Color("38261b"), 2.2, true)
+			draw_line(notch + Vector2.RIGHT, notch + Vector2(1, 10.0 - stock), Color("dcb57b"), 0.8, true)
+		draw_set_transform(end, angle, Vector2(0.55, 1.0))
+		for r: Array in [[7.5, Color(0.30, 0.22, 0.14)], [6.4, Color(0.80, 0.64, 0.42)], [4.4, Color(0.68, 0.51, 0.32)], [3.6, Color(0.80, 0.64, 0.42)], [1.6, Color(0.62, 0.45, 0.28)]]: draw_circle(Vector2.ZERO, r[0], r[1])

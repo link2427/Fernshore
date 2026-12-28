@@ -100,8 +100,8 @@ func arrive(what := "arrived") -> void:
 func use_until(test: Callable, n := 6) -> bool:
 	for i in n:
 		if test.call(): return true
-		main.ask("use")
-		await wait(0.55)
+		await use_hands()
+		if main.me.busy > 0.0: await wait(0.55)      # still climbing or recovering
 	return test.call()
 
 ## In through the mouth, down to the Deep, out again, and saved on the way
@@ -128,8 +128,7 @@ func dive() -> void:
 	await wait(0.4)
 	await arrive("at the shaft")
 	check("a shaft needs a rope", main.in_reach(main.me).get("say") == "Tie rope", main.in_reach(main.me))
-	main.ask("use")
-	await wait(0.6)
+	await use_hands()
 	check("the rope stays there", have("rope") == 1 and main.in_reach(main.me).get("say") == "Climb down")
 	main.ask("use")
 	await until(func() -> bool: return c.level(main.me.position) == 3, 3.0)
@@ -181,8 +180,7 @@ func climbing() -> void:
 	main.me.bag = {"rope": 1}
 	await stand(top)
 	check("a rope can be tied", main.in_reach(main.me).get("say") == "Tie rope", main.in_reach(main.me))
-	main.ask("use")
-	await wait(0.6)
+	await use_hands()
 	check("then climbed", main.in_reach(main.me).get("say") == "Climb down" and have("rope") == 0, main.in_reach(main.me))
 	main.ask("use")
 	check("down without a scratch", await until(func() -> bool: return k.to == Vector2.INF and main.me.position.y > e.y, 8.0) and main.me.hp > 99.0)
@@ -226,8 +224,7 @@ func dangers() -> void:
 	await wait(0.4)
 	await arrive("under a cracked roof")
 	check("an ember lights the torch", main.in_reach(main.me).get("say") == "Light torch", main.in_reach(main.me))
-	main.ask("use")
-	await wait(0.6)
+	await use_hands()
 	check("lit", v.lit(main.me) and have("ember") == 0, main.me.traits)
 	main.me.hp = 100.0
 	v.loosen(main.me.position)
@@ -293,8 +290,7 @@ func one_life() -> void:
 	var g: Dictionary = main.mod.objects.of("castaway_grave")[0]
 	await stand(g.pos + Vector2(0, 26))
 	check("the grave gives back", main.in_reach(main.me).get("say") == "Take belongings", main.in_reach(main.me))
-	main.ask("use")
-	await wait(0.6)
+	await use_hands()
 	check("the axe", have("axe") == 1 and g.data.bag.is_empty())
 	main.stop()
 	main.host_game("Hosty", 0, 1)
@@ -316,8 +312,7 @@ func writings() -> void:
 		else: await stand(o.pos + Vector2(0, 80))
 		for t in main.island.near(main.me.position, 90.0): main._set_left(t, 0)      # nothing else to take beside it
 		check("can be read", main.in_reach(main.me).get("say") in ["Read", "Look"], main.in_reach(main.me))
-		main.ask("use")
-		await wait(0.6)
+		await use_hands()
 		check("opens and is kept", main.hud.open == "reading" and s.found.has(i), main.hud.open)
 		main.hud.close_screen()
 	press(KEY_J, true)
@@ -365,8 +360,7 @@ func ship() -> void:
 	main.me.bag = Story.SHIP.duplicate()
 	check("it is built", await use_until(func() -> bool: return main.mod.story.stage(o) == 3, 40), o.data)
 	check("everything went in", main.me.bag.is_empty(), main.me.bag)
-	main.ask("use")
-	await wait(0.6)
+	await use_hands()
 	check("asks before leaving", main.hud.open == "sail" and not main.mod.story.done.has("ship"))
 	button("Set sail", main.hud).pressed.emit()
 	await wait(0.4)

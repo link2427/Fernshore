@@ -469,8 +469,7 @@ func boats() -> void:
 	var o: Dictionary = main.mod.objects.of("raft")[0]
 	await stand(o.pos)
 	check("E boards it", main.in_reach(main.me).get("say", "") == "Board raft", main.in_reach(main.me))
-	main.ask("use")
-	await wait(0.6)
+	await use_hands()
 	check("aboard", b.aboard(main.me) == o.id)
 	main.ask("boats_put", "wood")
 	check("cargo", have("wood") == 0 and o.data.cargo.wood == 12 and b.load_of(o) > 2.0)
@@ -483,8 +482,7 @@ func boats() -> void:
 	b.want = Vector2.ZERO
 	# wind and sails
 	check("sails: best from the side, poor against the wind", b.pull(Vector2.UP, Vector2(0.6, 0)) > 0.5 and b.pull(Vector2.LEFT, Vector2(0.6, 0)) < 0.12 and b.pull(Vector2.RIGHT, Vector2(0.6, 0)) > 0.3)
-	main.ask("use")
-	await wait(0.6)
+	await use_hands()
 	check("and out again, swimming", b.aboard(main.me) == 0 and main.mod.objects.of("raft")[0].pos.distance_to(o.pos) < 5.0)
 	var out := place(w, "sea", func(q: Vector2) -> bool: return w.height(q) < -0.3 and w.climate(q) < 0.0)
 	go(out)
@@ -499,8 +497,7 @@ func boats() -> void:
 	go(dry)
 	var id: int = main.mod.objects.add("canoe", dry + Vector2(30, 0), {"turn": 0, "cargo": {}})
 	await wait(0.7)
-	main.ask("use")
-	await wait(0.2)
+	await use_hands()
 	check("dragged over land", main.me.traits.get("drag", 0) == id, main.in_reach(main.me))
 	check("land stops a boat", not b.floats(dry))
 	done()
@@ -554,7 +551,7 @@ func meet1() -> void:
 	f.goal = sea
 	main.tell(f.id, "put", sea)
 	await wait(1.0)
-	main.ask("use")
+	await use_hands()
 	check("I steer", main.mod.boats.aboard(main.me) == id)
 	check("friend came aboard", await until(func() -> bool: return main.mod.boats.aboard(f) == id, 10.0))
 	var at: Vector2 = main.me.position

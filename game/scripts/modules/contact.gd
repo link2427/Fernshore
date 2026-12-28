@@ -169,8 +169,33 @@ func _passage() -> void:
 				waves.append([p, 58.0 if aboard else clampf(size + 30.0, 37.0, 55.0), strength, time])
 		else:
 			bent.append([p, maxf(13.0, size * 1.40), time])
+			if a.person() and dist > 2.0 and dist < 40.0:
+				_brush(p, p - last[0], 23.0, lerpf(0.65, 1.2, a.run))
 	while not bent.is_empty() and (bent.size() > 384 or time - bent[0][2] > 3.0): bent.pop_front()
 	while not waves.is_empty() and (waves.size() > 96 or time - waves[0][3] > WAVE_TIME): waves.pop_front()
+
+func scoop(point: Vector2) -> void:
+	if view and region.has_point(point): waves.append([point, 27.0, 0.58, time])
+
+func timber(at: Vector2, heft: float, water: bool) -> void:
+	if not view or not region.has_point(at): return
+	if water: waves.append([at, 100.0 * heft, 1.0, time])
+	else:
+		bent.append([at, 42.0 * heft, time])
+		_brush(at, Vector2.ZERO, 56.0 * heft, 1.4)
+
+## The pressure map deals with the low ground cover. Individual bushes
+## and stalks also flex out to the side and release as the player passes.
+func _brush(at: Vector2, travel: Vector2, reach: float, force: float) -> void:
+	for id: int in main.island.near(at, reach):
+		var t: Thing = main.spots.get(id)
+		if not t: continue
+		var away := t.position - at
+		var push := (away.normalized() + travel.normalized() * 0.5).normalized()
+		var strength := force * (1.0 - smoothstep(0.45, 1.0, away.length() / reach))
+		if strength < 0.2 or not t.brush(push * strength): continue
+		if strength > 0.84: main.mod.fx.burst("leaves", t.position + Vector2.UP * 9, push + Vector2.UP, 0.25)
+		if not travel.is_zero_approx(): main.mod.sound.play("leaves", t.position, 1.15, 0.22 * strength)
 
 func _draw_water() -> void:
 	if not view: return

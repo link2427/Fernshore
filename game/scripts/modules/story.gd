@@ -68,7 +68,6 @@ func _ready() -> void:
 				main.give(a, k, -n)
 				o.data.have[k] = o.data.have.get(k, 0) + n
 				a.body.effort(2.0)
-				main.tell_all("swing", a.id)
 				main.mod.sound.everywhere("hammer", o.pos)
 				main.mod.craft.learn(a, "building", 1.0)
 				main.mod.objects.changed(o.id)

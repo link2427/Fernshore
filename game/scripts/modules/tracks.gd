@@ -112,15 +112,8 @@ func host_tick() -> void:
 			if list.size() >= TOLD * 80: break
 		if not list.is_empty(): main.tell(p.id, "tracks", list)
 
-func _read(a: Actor) -> void:
-	var best := 0
-	var far := 60.0
-	for id: int in near(a.position, far):
-		if all[id][0] != "" and all[id][1].distance_to(a.position) < far:
-			far = all[id][1].distance_to(a.position)
-			best = id
-	if best == 0: return
-	var t: Array = all[best]
+func _read(a: Actor, print_id: int) -> void:
+	var t: Array = all[print_id]
 	var s := Species.of(t[0])
 	var skill: float = maxf(main.mod.craft.skill(a, "tracking"), 0.6 if a.traits.get("tracker", false) else 0.0)
 	var hours: float = (now() - t[3]) / main.DAY * 24.0
@@ -153,13 +146,18 @@ func told(what: String, d: Variant) -> bool:
 
 func reach(a: Actor) -> Dictionary:
 	if not main.mod.hunt.crouch_of(a): return {}
-	for id: int in near(a.position, 46.0):
-		if all[id][0] != "": return {"do": "track", "say": "Read tracks", "near": 48.0}
-	return {}
+	var best := 0
+	var far := 46.0
+	for id: int in near(a.position, far):
+		if all[id][0] != "" and all[id][1].distance_to(a.position) < far:
+			far = all[id][1].distance_to(a.position)
+			best = id
+	if best == 0: return {}
+	return {"do": "track", "say": "Read tracks", "id": best, "pos": all[best][1], "near": 48.0}
 
 func use(a: Actor, r: Dictionary) -> bool:
 	if r.do != "track": return false
-	_read(a)
+	_read(a, r.id)
 	return true
 
 func _show_card(d: Dictionary) -> void:

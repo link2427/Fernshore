@@ -18,7 +18,7 @@ var ponds: Array[Vector3] = []      # x, y, radius
 var things := {}              # everything that can be gathered in the pieces known so far, by id
 var cells := {}
 var in_chunk := {}            # ids of the things in every known chunk
-var changed := {}             # things that are not whole: id -> [left, seconds until it grows back, kind]
+var changed := {}             # id -> [left, seconds until it grows back, kind, optional felled flag]
 var sown := {}                # plants that came up since the world was made: id -> [kind, place, climate, biome]
 var edge := 2400.0            # nobody gets further from the middle than this
 var start := Vector2.ZERO
@@ -115,10 +115,15 @@ func remember(id: int, t: Dictionary) -> void:
 		if not k[0].has(k[1]): k[0][k[1]] = []
 		k[0][k[1]].append(id)
 
-func set_left(id: int, n: int, wait := 0.0) -> void:
+func felled(id: int) -> bool:
+	return changed.has(id) and changed[id].size() > 3 and changed[id][3]
+
+func set_left(id: int, n: int, wait := 0.0, cut := false) -> void:
 	var e: Array = changed.get(id, [n, 0.0, ""])
 	e[0] = n
 	e[1] = wait
+	if e.size() > 3: e.resize(3)
+	if n <= 0 and cut: e.append(true)
 	if things.has(id):
 		things[id].left = n
 		e[2] = things[id].kind
@@ -162,6 +167,7 @@ func slide(from: Vector2, step: Vector2, radius := 9.0, may := Callable()) -> Ve
 		var t: Dictionary = things[id]
 		var solid: float = t.get("solid", Items.THINGS[t.kind].get("solid", 0.0))      # how wide it blocks the way
 		if solid == 0.0: continue
+		if t.kind == "tree" and felled(id): solid = 16.0 if solid > 20.0 else 7.5
 		var away: Vector2 = to - t.pos
 		var gap := solid + radius
 		if away.length() < gap:

@@ -128,7 +128,7 @@ func use(a: Actor, r: Dictionary) -> bool:
 			main.mod.craft.learn(a, "climbing", 1.0)
 		"lower":
 			var b: Actor = main.actors[r.who]
-			main.tell(b.id, "climb_go", [_foot(r.e, b.position.x), r.e.high * 0.7])
+			_climb(b, _foot(r.e, b.position.x), r.e.high * 0.7)
 			a.body.effort(3.0)
 		"cliff":
 			var high: float = a.position.distance_to(r.to) / Art.M
@@ -149,8 +149,12 @@ func _go(a: Actor, where: Vector2, high: float, risk: float) -> void:
 		_land(a, high * randf_range(0.5, 1.0))
 		return
 	a.busy = high * lerpf(0.55, 0.35, skill)      # both hands are full
-	main.tell(a.id, "climb_go", [where, a.busy])
+	_climb(a, where, a.busy)
 	main.mod.craft.learn(a, "climbing", high * 0.2)
+
+func _climb(a: Actor, where: Vector2, duration: float) -> void:
+	main.tell_all("fx_pose", [a.id, "climb", maxf(0.2, duration)])
+	main.tell(a.id, "climb_go", [where, duration])
 
 func _land(a: Actor, high: float) -> void:
 	var n := pow(maxf(0.0, high - 1.5), 1.55) * 3.6

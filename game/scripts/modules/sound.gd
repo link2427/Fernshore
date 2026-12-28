@@ -245,7 +245,11 @@ func told(what: String, d: Variant) -> bool:
 				play("hurt" if a.person() else "hurt_" + a.kind, d[1], 1.0, 0.8, a.id)
 		"left":
 			var t: Dictionary = main.island.things.get(d[0], {})
-			if not t.is_empty() and d[1] < t.left: play(_harvest(t.kind, d[1]), t.pos)
+			if not t.is_empty() and d[1] < t.left and d.size() >= 4:
+				var cue := _harvest(t.kind, d[1])
+				if t.kind == "tree" and d[3] == "reach": cue = "leaves"
+				if cue == "fall" and d[3] == "chop": play("chop", t.pos, 0.96)
+				play(cue, t.pos, 0.89 if cue == "fall" and t.get("solid", 0.0) > 20.0 else 1.0)
 		"fire": if d[2] > 0.0 and (not main.fires.has(d[0]) or main.fires[d[0]].fuel < d[2] - 5.0): play("ignite", d[1])
 	return false
 

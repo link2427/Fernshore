@@ -167,7 +167,6 @@ func use(a: Actor, r: Dictionary) -> bool:
 	match r.do:
 		"farm_milk": if main.actors.has(r.id): milk(a, main.actors[r.id])
 		"farm_dig":
-			main.tell_all("swing", a.id)
 			a.busy = 0.8
 			a.body.effort(1.0)
 			var more := 2 if a.hold == "spade" else 1

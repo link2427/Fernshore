@@ -265,11 +265,12 @@ func wounds() -> void:
 	main.me.hold = "spear"
 	await stand(spot)
 	f.position = main.me.position + Vector2(20, 0)
+	f.goal = f.position
 	main.me.wind = 100.0
 	main.swing_at(Vector2(60, 0))
-	await wait(0.2)
-	check("a spear to the head", f.hp < 45.0 - 28.0, f.hp)
 	check("costs breath", main.me.wind < 99.0)
+	await hands_free()
+	check("a spear to the head", f.hp < 45.0 - 28.0, f.hp)
 	await done()
 
 func shooting() -> void:
@@ -308,8 +309,7 @@ func bodies() -> void:
 	main.me.bag = {}
 	main.me.hold = ""
 	for i in 12:
-		main.ask("use")
-		await wait(0.45)
+		await use_hands()
 	check("bare hands get the meat", have("raw_meat") == 6 and have("bone") == 0, main.me.bag)
 	check("the rest needs a blade", main.in_reach(main.me).get("say", "") == "Needs a blade", main.in_reach(main.me))
 	main.me.bag["axe"] = 1
@@ -317,8 +317,7 @@ func bodies() -> void:
 	var id := a.id
 	for i in 18:
 		if not main.actors.has(id): break
-		main.ask("use")
-		await wait(0.45)
+		await use_hands()
 	check("a blade gets everything", have("bone") > 0 and have("sinew") > 0 and have("animal_fat") > 0 and not main.actors.has(id), main.me.bag)
 	# others eat too
 	var b := put("fernback", Vector2(500, 0))
@@ -426,8 +425,7 @@ func tracks() -> void:
 	main.ask("hunt_crouch", true)
 	await wait(0.2)
 	check("they can be read", main.in_reach(main.me).get("do", "") == "track", main.in_reach(main.me))
-	main.ask("use")
-	await wait(0.3)
+	await use_hands()
 	check("a card says what", t.card != null and t.follow == p[8])
 	main.ask("hunt_crouch", false)
 	await done()
@@ -442,8 +440,7 @@ func tame() -> void:
 		if not a.mind.tame.is_empty(): break
 		main.me.position = a.position + Vector2(-50, 0)
 		main.me.goal = main.me.position
-		main.ask("use")
-		await wait(0.5)
+		await use_hands()
 	check("fed until it trusts me", a.mind.tame.get("owner", "") == "Hosty" and a.traits.get("tame", "") == "Hosty", [a.mind.trust, a.mind.do])
 	main.ask("hunt_crouch", false)
 	a.mind.tame.points = 9
@@ -514,8 +511,7 @@ func life() -> void:
 	c.mind.wait = 99.0
 	main.mod.objects.add("nest", spot + Vector2(10, 0), {"kind": "ashstrider", "eggs": 3, "left": 900.0})
 	await stand(spot)
-	main.ask("use")
-	await wait(0.3)
+	await use_hands()
 	check("an egg taken", have("egg_ashstrider") == 1, main.me.bag)
 	await done()
 
@@ -700,8 +696,7 @@ func look() -> void:
 	main.me.position = spot + Vector2(-60, 40)
 	main.me.goal = main.me.position
 	await wait(0.4)
-	main.ask("use")
-	await wait(0.6)
+	await use_hands()
 	await shot("look_tracks")
 	main.ask("hunt_crouch", false)
 	var a := put("thornwall", Vector2(20, 120))

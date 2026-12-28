@@ -438,8 +438,10 @@ func _pile_node(o: Dictionary) -> Node2D:
 			for dark: bool in [true, false]:
 				var s := Sprite2D.new()
 				s.texture = load("res://art/icons/%s.png" % kinds[0])
-				s.scale = Vector2(0.34, 0.30)
-				s.position = Vector2([0, 9, -8][i], [-5, -1, 0][i]) + (Vector2(2, 2) if dark else Vector2.ZERO)
+				# Match the size in the palm at the instant of the pickup.
+				var span := 0.68 if Items.TOOLS.has(kinds[0]) else 0.54
+				s.scale = Vector2(1.0, 0.88) * span * Art.M / s.texture.get_width()
+				s.position = Vector2([0, 7, -6][i], [-3, 0, 1][i]) + (Vector2(1, 1) if dark else Vector2.ZERO)
 				if dark:
 					s.modulate = Color(0, 0, 0, 0.35)
 					s.z_index = -4

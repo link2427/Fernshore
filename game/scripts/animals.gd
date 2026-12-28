@@ -333,7 +333,7 @@ func hurt(a: Actor, n: float, by: Actor, how := {}) -> void:
 	if n <= 0.0: return
 	a.hp -= n
 	# The next snapshot may arrive after this hit. A lethal blow gets only the death cry.
-	main.tell_all("hurt", [a.id, a.position, roundi(n), a.hp <= 0.0])
+	main.tell_all("hurt", [a.id, a.position, roundi(n), a.hp <= 0.0, by.position if by else Vector2.INF])
 	main.mod.fx.everywhere("burst", "blood", a.position, Vector2.UP, clampf(n / 30.0, 0.3, 1.5))
 	if kind != "poison": m.blood = minf(1.0, m.blood + n / s.hp * (0.5 if kind == "stone" else 1.1))
 	if n > s.hp * 0.08:
@@ -1732,7 +1732,7 @@ func _trample(a: Actor) -> void:
 	for id: int in main.island.near(a.position + a.ahead() * wide(a) * 0.6, wide(a) * 0.8):
 		var th: Dictionary = main.island.things[id]
 		if th.kind != "tree" or th.left <= 0: continue
-		main.tell_all("left", [id, 0])
+		main.tell_all("left", [id, 0, a.position, "trample"])
 		if main.island.changed.has(id): main.island.changed[id][1] = Items.THINGS[th.kind].back
 		main.mod.sound.everywhere("chop", th.pos, 0.5, 1.6)
 		main.mod.fx.everywhere("burst", "leaves", th.pos, Vector2.UP, 1.5)

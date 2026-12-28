@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 #include "res://art/figure_light.gdshaderinc"
+#include "res://art/bow.gdshaderinc"
 // People and animals in the game, their clothes and tools: bends the model to the pose, then lights it. The colours are painted
 // on the model by bake/model.gd, with the gloss in the alpha. UV.x is the material (50 more on hair, fur and feathers),
 // UV.y says how open to the sky a point is.
@@ -49,7 +50,7 @@ void vertex() {
 	for (int i = 0; i < 4; i++) { int k = int(CUSTOM0[i] + 0.5) * 3; a += bones[k] * CUSTOM1[i]; b += bones[k + 1] * CUSTOM1[i]; c += bones[k + 2] * CUSTOM1[i]; }
 	colour = pow(COLOR.rgb, G); gl = COLOR.a;
 	if (mode > 0 && abs(m - 2.0) < 0.5) colour *= pow(mix(vec3(dot(cloth, vec3(0.35, 0.5, 0.15))), cloth, mode == 1 ? 0.62 : 0.85) * (mode == 1 ? 1.62 : 1.75), G);
-	vec4 p = vec4(VERTEX + NORMAL * puff, 1.0);
+	vec4 p = vec4(draw_bow(VERTEX) + NORMAL * puff, 1.0);
 	VERTEX = vec3(dot(a, p), dot(b, p), dot(c, p));
 	vec3 n = vec3(dot(a.xyz, NORMAL), dot(b.xyz, NORMAL), dot(c.xyz, NORMAL));
 	turned = mat3(MODEL_MATRIX) * n;

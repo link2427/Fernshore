@@ -366,7 +366,8 @@ func _mine(a: Actor, o: Dictionary) -> void:
 	var gives := "flint"
 	for k: String in ["iron_ore", "iron"]: if Items.NAMES.has(k): gives = k
 	main.gained(a, gives)
-	main.tell_all("swing", a.id)
+	main.mod.sound.everywhere("stone", o.pos)
+	main.mod.fx.everywhere("burst", "stones", o.pos)
 	o.data.left -= 1
 	if o.data.left <= 0: main.mod.objects.remove(o.id)
 	else: main.mod.objects.changed(o.id)

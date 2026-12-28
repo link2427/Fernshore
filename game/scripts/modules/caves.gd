@@ -56,7 +56,6 @@ func _ready() -> void:
 		"solid": 34.0, "reach": 62.0, "say": func(_a: Actor, _o: Dictionary) -> String: return "Clear rubble",
 		"use": func(a: Actor, o: Dictionary) -> void:
 			a.body.effort(2.0)
-			main.tell_all("swing", a.id)
 			main.mod.sound.everywhere("stone", o.pos)
 			o.data["left"] = o.data.get("left", 4) - 1
 			main.gained(a, "stone")
@@ -130,7 +129,7 @@ func reach(a: Actor) -> Dictionary:
 		var need := needs_rope(e.way)
 		var say: String = {"mouth": ["Enter cave", "Leave cave"], "slope": ["Go down", "Go up"], "shaft": ["Climb down", "Climb up"], "gate": ["Climb down", "Climb up"]}[e.way.sort][0 if e.down else 1]
 		if need: say = "Tie rope" if a.bag.get("rope", 0) > 0 else "Needs a rope"
-		return {"do": "way", "say": say, "near": e.at.distance_to(a.position), "id": e.way.id, "to": e.to, "rope": need}
+		return {"do": "way", "say": say, "near": e.at.distance_to(a.position), "id": e.way.id, "pos": e.at, "to": e.to, "rope": need}
 	return {}
 
 func needs_rope(w: Dictionary) -> bool: return w.sort in ["shaft", "gate"] and not roped.has(w.id)

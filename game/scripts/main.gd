@@ -6,7 +6,6 @@ const VERSION := "0.7"
 const DAY := 900.0             # seconds in a full day and night
 const WALK := Actor.WALK
 const RUN := Actor.RUN
-const USE_WAIT := 0.45
 const SAVE_EVERY := 60.0
 const ZOOM := 2.3              # how close the camera starts; the wheel changes it
 const ZOOMS := [1.35, 4.2]
@@ -44,7 +43,6 @@ var animals: Animals
 var send_wait := 0.0
 var sent := 0
 var stat_wait := 0.0
-var use_wait := 0.0
 var hint := ""
 var mod: Dictionary = {}       # every module by name: main.mod.sky, main.mod.medical ... see modules.gd
 var heard_traits := {}         # friend: the last word about each actor, which can come before the actor itself
@@ -170,7 +168,7 @@ func unpack(d: Dictionary) -> void:
 	for t: Array in d.things:
 		if t.size() < 4 and not island.things.has(t[0]): continue
 		if t.size() > 3: island.changed[t[0]] = [t[1], t[2], t[3]]
-		island.set_left(t[0], t[1], t[2])
+		island.set_left(t[0], t[1], t[2], t.size() > 4 and t[4])
 	for f: Array in d.fires:
 		_set_fire(f[0], f[1], f[2])
 		fires[f[0]].set_meta("cold", f[3])
@@ -364,8 +362,8 @@ func _asked(from: int, what: String, data: Variant) -> void:
 		if m.asked(a, what, data): return
 	if not can_act(a): return
 	match what:
-		"use": _use(a)
-		"hit": if data is Vector2: _hit(a, data)
+		"use": mod.hands.begin_use(a, data)
+		"hit": if data is Vector2 and data.is_finite(): mod.hands.strike(a, data)
 		"make": if data is String and Items.RECIPES.has(data): _make(a, data)
 		"eat": if data is String and Items.FOOD.has(data): _eat(a, data)
 		"hold": if data is String and (data == "" or Items.TOOLS.has(data) and a.bag.get(data, 0) > 0): a.hold = data
@@ -390,7 +388,7 @@ func _welcome(id: int, who: String, version: String) -> void:
 		a.position = island.slide(me.position, Vector2(34, 0))
 		a.goal = a.position
 	var changed := []
-	for t: int in island.changed: changed.append([t, island.changed[t][0]])
+	for t: int in island.changed: changed.append([t, island.changed[t][0], island.felled(t)])
 	var burning := []
 	for f: int in fires: burning.append([f, fires[f].position, fires[f].fuel])
 	var mods := {}
@@ -417,14 +415,14 @@ func _told(what: String, data: Variant) -> void:
 			me = add_player(multiplayer.get_unique_id(), my_name)
 			me.local = true
 			me.position = data[3]
-			for c: Array in data[4]: _set_left(c[0], c[1])
+			for c: Array in data[4]: _set_left(c[0], c[1], c.size() > 2 and c[2])
 			for f: Array in data[5]: _set_fire(f[0], f[1], f[2])
 			for k: String in data[8]:
 				if mod.has(k): mod[k].world_got(data[8][k])
 			begin()
 		"bye": stop(data)
 		"note": hud.note(data)
-		"left": _set_left(data[0], data[1])
+		"left": _set_left(data[0], data[1], data.size() >= 4 and data[3] in ["chop", "trample"])
 		"fire": _set_fire(data[0], data[1], data[2])
 		"stats":
 			if me == null: return
@@ -434,7 +432,10 @@ func _told(what: String, data: Variant) -> void:
 			hud.refresh()
 		"swing": if actors.has(data): actors[data].swing = 1.0
 		"hurt":
-			if actors.has(data[0]): actors[data[0]].flash = 1.0
+			var a: Actor = actors.get(data[0])
+			if a:
+				a.flash = 1.0
+				if data.size() > 4 and a.figure and a.figure.motion: a.figure.motion.impact(a, data[4], data[2])
 			hud.pop(data[1], str(data[2]), Color(1.0, 0.45, 0.35))
 		"put":
 			if me:
@@ -444,9 +445,11 @@ func _told(what: String, data: Variant) -> void:
 			heard_traits[data[0]] = data[1]
 			if actors.has(data[0]): actors[data[0]].traits = data[1]
 
-func _set_left(id: int, n: int) -> void:
-	island.set_left(id, n)
-	if spots.has(id): spots[id].change(n)
+func _set_left(id: int, n: int, cut := false) -> void:
+	island.set_left(id, n, 0.0, cut)
+	if spots.has(id):
+		spots[id].felled = island.felled(id)
+		spots[id].change(n)
 
 func _set_fire(id: int, at: Vector2, fuel: float) -> void:
 	if fuel < 0.0:
@@ -535,7 +538,7 @@ func _usual_reach(a: Actor) -> Dictionary:
 		var d: float = t.pos.distance_to(a.position)
 		if t.left > 0 and d < near:
 			near = d
-			best = {"do": "gather", "id": id, "near": d, "say": "Chop" if t.kind == "tree" and a.hold == "axe" else Items.THINGS[t.kind].say}
+			best = mod.hands.gather(a, id)
 	if not best.is_empty(): return best
 	if island.can_drink(a.position): return {"do": "drink", "say": "Drink"}
 	return {}
@@ -546,19 +549,17 @@ func give(a: Actor, item: String, n := 1) -> void:
 
 func gained(a: Actor, item: String, n := 1) -> void:
 	give(a, item, n)
+	if not a.hand_action.is_empty() and a.hand_action.get("taking", false) and a.hand_action.item == "":
+		a.hand_action.item = item
 	tell(a.id, "note", "+%d %s" % [n, Items.NAMES[item]])
 
-func _use(a: Actor) -> void:
-	if a.busy > 0.0: return
-	var r := in_reach(a)
-	if r.is_empty(): return
-	a.busy = USE_WAIT - 0.08
+## Only called by Hands at contact, after rechecking the original target.
+func finish_use(a: Actor, r: Dictionary) -> void:
 	for m: Module in mod.values():
 		if m.use(a, r):
 			tell_stats(a)
 			return
 	if r.do == "gather": a.body.effort(1.0 if island.things[r.id].kind in ["tree", "rock"] else 0.3)
-	tell_all("swing", a.id)
 	match r.do:
 		"meat":
 			var b: Actor = actors[r.id]
@@ -578,7 +579,7 @@ func _use(a: Actor) -> void:
 			var t: Dictionary = island.things[r.id]
 			gained(a, Items.THINGS[t.kind].gives)
 			if t.kind == "tree" and a.hold == "axe": gained(a, "wood")
-			tell_all("left", [r.id, t.left - 1])
+			tell_all("left", [r.id, t.left - 1, a.position, a.hand_action.action])
 			if t.left <= 0: island.changed[r.id][1] = Items.THINGS[t.kind].back
 			for m: Module in mod.values(): m.gathered(a, t)
 		"drink":
@@ -586,11 +587,8 @@ func _use(a: Actor) -> void:
 			mod.sound.everywhere("drink", a.position)
 	tell_stats(a)
 
-func _hit(a: Actor, aim: Vector2) -> void:
-	if a.busy > 0.0 or not aim.is_finite(): return
-	a.busy = 0.5
+func finish_hit(a: Actor, aim: Vector2) -> void:
 	a.body.effort(1.0)
-	tell_all("swing", a.id)
 	var tool: Array = Items.TOOLS[a.hold]
 	var best: Actor = null
 	var near: float = tool[1]
@@ -627,11 +625,13 @@ func _make(a: Actor, what: String) -> void:
 
 func _eat(a: Actor, what: String) -> void:
 	if a.busy > 0.0 or a.bag.get(what, 0) <= 0: return
-	var v: Array = Items.FOOD[what]
-	if not a.body.can_eat(v[3]):
+	if not a.body.can_eat(Items.FOOD[what][3]):
 		tell(a.id, "note", "Your stomach is full. Give it time to digest.")
 		return
-	a.busy = 0.3
+	mod.hands.eat(a, what)
+
+func finish_eat(a: Actor, what: String) -> void:
+	var v: Array = Items.FOOD[what]
 	give(a, what, -1)
 	a.body.eat(v[0], v[1], v[2], v[3])
 	if v[4] < 0.0:
@@ -773,21 +773,18 @@ func _host_step(dt: float) -> void:
 
 func _my_step(dt: float) -> void:
 	var way := Vector2.ZERO
-	use_wait -= dt
 	if not me.dead and not hud.typing():
 		way = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 		way += Vector2(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)), float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
-		if Input.is_physical_key_pressed(KEY_E) and use_wait <= 0.0:
-			use_wait = USE_WAIT
-			ask("use")
 	if not can_move(me): way = Vector2.ZERO
-	walk(way, Input.is_physical_key_pressed(KEY_SHIFT), dt)
+	if not mod.hands.step_in(way, dt):
+		walk(way, Input.is_physical_key_pressed(KEY_SHIFT), dt)
 	see_through(dt)
 	if zooming:
 		camera.zoom = camera.zoom.lerp(Vector2(zoom, zoom), 1.0 - exp(-9.0 * dt))
 		zooming = absf(camera.zoom.x - zoom) > 0.002
 	camera.position = camera.position.lerp(me.position + Vector2(0, -20), 1.0 - exp(-9.0 * dt))
-	var r := {} if me.dead else in_reach(me)
+	var r: Dictionary = {} if me.dead else mod.hands.focus(me)
 	hint = r.get("say", "")
 	hud.target = r
 
@@ -795,7 +792,7 @@ func _my_step(dt: float) -> void:
 func see_through(dt: float) -> void:
 	for id in island.near(me.position + Vector2(0, 150), 170.0):
 		var t: Dictionary = island.things[id]
-		if t.kind != "tree" or t.left <= 0 or not spots.has(id): continue
+		if t.kind != "tree" or not spots.has(id) or not spots[id].art.visible: continue
 		var tall := spots[id].art.texture.get_size() * spots[id].art.scale as Vector2      # giants hide more than saplings
 		if t.pos.y > me.position.y + 4.0 and t.pos.y < me.position.y + tall.y * 0.92 and absf(t.pos.x - me.position.x) < tall.x * 0.42: faded[id] = 0.3
 	for id: int in faded.keys():
@@ -824,9 +821,14 @@ func walk(way: Vector2, run: bool, dt: float) -> void:
 		me.speed = Vector2.ZERO
 		return
 	dt = minf(dt, 0.05)
-	var from := me.position
 	var want := way.limit_length(1.0) * speed if me.moving else Vector2.ZERO
-	me.position = island.slide(me.position, me.push(want, Actor.GRIP, dt) * dt, 9.0, func(p: Vector2) -> bool: return passable(me, p))
+	var from := me.position
+	move_by(me.push(want, Actor.GRIP, dt) * dt)
+	if me.position.distance_to(from) < me.speed.length() * dt * 0.5: me.speed = (me.position - from) / maxf(dt, 0.001)      # against a wall
+	if not mod.hunt.aiming() and me.hand_action.is_empty(): me.face(way)
+
+func move_by(delta: Vector2) -> void:
+	me.position = island.slide(me.position, delta, 9.0, func(p: Vector2) -> bool: return passable(me, p))
 	for o: Dictionary in mod.objects.near(me.position, 90.0):
 		var gap: float = mod.objects.solid(o)
 		var away: Vector2 = me.position - o.pos
@@ -834,10 +836,9 @@ func walk(way: Vector2, run: bool, dt: float) -> void:
 		var out: Vector2 = o.pos + (away.normalized() if away.length() > 0.01 else Vector2.RIGHT) * (gap + 9.0)
 		if passable(me, out): me.position = out
 	me.goal = me.position
-	if me.position.distance_to(from) < me.speed.length() * dt * 0.5: me.speed = (me.position - from) / maxf(dt, 0.001)      # against a wall
-	me.face(way)
 
 func swing_at(aim: Vector2) -> void:
+	if not me.hand_action.is_empty() or hud.typing() or hud.open != "": return
 	me.face(aim)
 	if mod.hunt.swing(): ask("hit", aim)
 

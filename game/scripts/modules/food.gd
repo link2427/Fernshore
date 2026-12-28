@@ -217,7 +217,7 @@ func reach(a: Actor) -> Dictionary:
 		if a.hold == "spear": return {"do": "food_spear", "say": "Spear fish", "near": 48.0}
 	for f: Thing in main.fires.values():      # raw meat goes on by itself; for anything else, choose
 		if f.fuel > 0.0 and f.position.distance_to(a.position) < 50.0 and a.bag.get("raw_meat", 0) == 0 and a.bag.keys().any(can_cook):
-			return {"do": "food_cook", "say": "Cook", "near": f.position.distance_to(a.position) - 1.0}
+			return {"do": "food_cook", "say": "Cook", "pos": f.position, "near": f.position.distance_to(a.position) - 1.0}
 	return {}
 
 func _line(a: Actor) -> String:
@@ -229,12 +229,10 @@ func use(a: Actor, r: Dictionary) -> bool:
 		"food_cook": main.tell(a.id, "craft_open", ["cook", 0])
 		"food_fill": fill_skins(a)
 		"food_spear":
-			main.tell_all("swing", a.id)
 			a.busy = 0.9
 			a.body.effort(0.6)
 			main.mod.craft.worn_by_use(a, "", 0.4)
-			main.mod.fx.everywhere("burst", "splash", a.position + a.ahead() * 34.0)
-			main.mod.sound.everywhere("splash", a.position)
+			main.mod.sound.everywhere("splash", a.hand_action.target)
 			if randf() < 0.14 + 0.4 * main.mod.craft.skill(a, "fishing"): main.gained(a, _fish(a.position))
 			main.mod.craft.learn(a, "fishing", 0.7)
 		"food_line":

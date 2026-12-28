@@ -16,8 +16,12 @@ static var WAYS := {"leafy": [1.0, 1.0], "conifer": [0.7, 0.12], "redwood": [0.8
 
 static var looks := {}         # materials, shared by everything that is alike
 
+const Harvest := preload("res://scripts/harvest_motion.gd")
+signal landed(at: Vector2, heft: float)
+
 var kind := ""
 var left := 1
+var felled := false
 var look := 0
 var climate := 0.0             # below 0 is warm and dry, above 0 is cold
 var biome := -1                # a number from World3.NAMES, -1 on the older islands
@@ -30,6 +34,7 @@ var art := Sprite2D.new()
 var shadow := Sprite2D.new()
 var light: PointLight2D
 var fire: Sprite2D
+var motion: Harvest
 
 func setup(k: String, p: Vector2, n: int, id: int, c := 0.0, b := -1, own := -1) -> void:
 	climate = c
@@ -74,7 +79,7 @@ func _tree() -> String:
 	else:
 		sort = "leafy" if look % 100 < clampf(34.0 - climate * 260.0, 0.0, 92.0) else "conifer"
 		if climate > 0.36: sort = "conifer_snow"
-	if left <= 0:
+	if left <= 0 and not felled:
 		match sort:
 			"leafy": return "leafy_bare" if look / 100 % 3 == 1 else "leafy_stem"      # two of the three are tree ferns
 			"acacia", "mangrove", "cypress": return "leafy_bare"
@@ -87,8 +92,41 @@ func _tree() -> String:
 	if sort == "bamboo_tall": return "bamboo_tall%d" % (look / 100 % 3)
 	return sort + str(look / 100 % (3 if sort in ["leafy", "conifer", "conifer_snow", "deadtree"] else 2))
 
+func _motion() -> Harvest:
+	if not motion:
+		motion = Harvest.new()
+		add_child(motion)
+	return motion
+
+## Capture the standing crown before the ordinary stock update replaces it.
+func struck(from: Vector2, action: String, remaining: int) -> void:
+	if left <= remaining or not art.visible or kind == "campfire": return
+	if kind == "tree" and remaining <= 0 and action in ["chop", "trample"]:
+		_motion().fell(self, position - from)
+	elif remaining > 0 or kind in ["tree", "bush", "tuft", "rock"]:
+		_motion().kick(self, position - from, action, remaining)
+
+func brush(force: Vector2) -> bool:
+	if left <= 0 or kind not in ["tuft", "bush", "reed", "bamboo"]: return false
+	if motion and motion.is_processing(): return false
+	_motion().brush(force, art.scale)
+	return true
+
+func _tree_scale() -> float:
+	return (0.82 + (look % 37) / 100.0) * (0.62 if biome == World3.ALPINE else 1.0)
+
 func change(n: int) -> void:
+	if motion and n > left:
+		motion.stop(self)
+		motion.queue_free()
+		motion = null
 	left = n
+	if kind == "tree" and left <= 0 and felled:
+		art.hide()
+		shadow.hide()
+		var radius := 16.0 if _tree().begins_with("redwood") else 7.5
+		_motion().stump(radius * _tree_scale() * (0.57 if sown else 1.0), cover(climate))
+		return
 	var name := kind
 	match kind:
 		"tree": name = _tree()
@@ -118,12 +156,13 @@ func change(n: int) -> void:
 		own_colour = art.modulate
 		tint()
 	var size := 1.0
-	if kind == "tree": size = (0.82 + (look % 37) / 100.0) * (0.62 if biome == World3.ALPINE else 1.0)
+	if kind == "tree": size = _tree_scale()
 	elif kind == "rock": size = (0.62 + 0.095 * left) * (0.9 + (look % 23) / 100.0) * (1.35 if biome in [World3.BADLANDS, World3.VOLCANO, World3.GLACIER] and look % 5 == 0 else 1.0)
 	elif kind != "campfire": size = 0.9 + (look % 29) / 100.0
 	if sown and Items.THINGS.has(kind): size *= 0.42 + 0.58 * left / Items.THINGS[kind].left
 	art.scale *= size
 	shadow.scale *= size
+	if motion: motion.rest_scale = art.scale
 
 func tint() -> void: if dry > 0.0 or art.modulate != own_colour: art.modulate = own_colour * Color.WHITE.lerp(Color(1.25, 0.92, 0.55), dry * (0.4 if kind == "tree" else 0.85))
 

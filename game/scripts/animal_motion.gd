@@ -26,6 +26,82 @@ var exertion := 0.0
 var damp := 0.0
 var shake := 0.0
 var scratch := 0.0
+var handler := 0
+var recoil := Vector3.ZERO
+var impulse := Vector3.ZERO
+
+## Called on an offer, or when a tool actually hits. Only visible animals have
+## a motion controller. The herd doesn't need to poll every player every frame.
+static func react(main: Node2D, player: Actor) -> void:
+	var act: Dictionary = player.hand_action
+	if act.verb in ["tame_feed", "farm_milk"]:
+		var animal: Actor = main.actors.get(act.id)
+		if animal and not animal.dead and animal.figure and animal.figure.motion:
+			animal.figure.motion.handler = player.id
+		return
+	if act.action not in ["chop", "mine"]: return
+	var at: Vector2 = act.get("target", player.position)
+	for a: Actor in main.actors.values():
+		if a.person() or a.dead or not a.figure or a.low > 0.5: continue
+		var d := a.position.distance_to(at)
+		if d >= 125.0: continue
+		var earshot := minf(125.0, Species.of(a.kind).hears)
+		if d < earshot:
+			var strength := (1.0 - smoothstep(0.0, earshot, d)) * (1.0 - a.go)
+			a.figure.motion.impulse.y += 14.0 * strength
+
+## The force stays in world space as the animal wheels away. A hit also
+## interrupts a feeding gesture, without changing the simulation's decision.
+func impact(a: Actor, source: Vector2, damage: float) -> void:
+	handler = 0
+	var d := a.position - source if source.is_finite() else -a.ahead()
+	d.y /= SLANT
+	d = d.normalized()
+	var strength := clampf(0.22 + 2.4 * damage / Species.of(a.kind).hp, 0.22, 1.0)
+	impulse += Vector3(d.x, 0.85, d.y) * (38.0 * strength)
+
+## Exact underdamped spring response. Heavy animals recover more slowly.
+func _spring(dt: float, tempo: float) -> void:
+	if impulse == Vector3.ZERO and recoil == Vector3.ZERO: return
+	var t := dt * tempo
+	var decay := exp(-12.0 * t)
+	var c := cos(19.0 * t) * decay
+	var s := sin(19.0 * t) * decay / 19.0
+	var old := recoil
+	recoil = old * (c + 12.0 * s) + impulse * s
+	impulse = impulse * (c - 12.0 * s) - old * ((19.0 * 19.0 + 12.0 * 12.0) * s)
+	if recoil.length_squared() < 0.000001 and impulse.length_squared() < 0.0004:
+		recoil = Vector3.ZERO
+		impulse = Vector3.ZERO
+
+## Meet the palm with the muzzle, up to the neck's comfortable reach. The
+## handler may move or abandon the offer before the jaws close.
+func _offer(a: Actor, p: Dictionary, two: bool, free: float, forward: Vector2, right: Vector2) -> void:
+	var person: Actor = a.main.actors.get(handler)
+	if not person or person.dead or person.hand_action.get("id") != a.id or person.hand_action.get("verb") not in ["tame_feed", "farm_milk"]:
+		handler = 0
+		return
+	var t: float = person.hand_action.phase
+	var w := smoothstep(0.0, 0.48, t) * (1.0 - smoothstep(0.61, 1.0, t)) * free
+	if w <= 0.0 or person.shown.is_empty(): return
+	var hand: Vector3 = person.joints()[0][6]
+	var d := (person.position - a.position) / Art.M
+	d = Vector2(d.x + hand.x, d.y / SLANT + hand.z)
+	var palm := Vector3(d.dot(right), hand.y, d.dot(forward)) / (a.figure.proportions * a.figure.unit * a.scale.x)
+	var j: PackedVector3Array = p.j
+	var head := 2 if two else 1
+	var feeding: bool = person.hand_action.verb == "tame_feed"
+	var yaw := clampf(atan2(palm.x, maxf(0.1, palm.z)), -0.94, 0.94)
+	var pitch := clampf((j[head].y - palm.y) * 0.8, -0.32, 0.55) if feeding else 0.12
+	var look := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
+	p.look = p.look.slerp(look, w)
+	if feeding:
+		var reach: float = a.figure.snout.z - Figure.rest(rig)[a.figure.head_bone][0].z
+		var shift := (palm - j[head] - look.z * reach).limit_length(0.22) * w
+		j[head] += shift
+		if two or rig == "skyrake" or Gait.FOUR[rig].has("neck"): j[1 if two else 8] += shift * 0.45
+		p.open = lerpf(p.open, 0.43 * (1.0 - smoothstep(0.46, 0.60, t)), w)
+		p.j = j
 
 ## Four samples of the actual relief, in metres. Only resample after moving.
 static func _height(island: Island, point: Vector2) -> float:
@@ -222,7 +298,9 @@ func adjust(a: Actor, p: Dictionary, dt: float, unit: float) -> float:
 	bend = lerpf(bend, clampf(a.spin * 0.16 / tempo, -0.66, 0.66), 1.0 - exp(-7.0 * tempo * dt))
 	follow = lerpf(follow, bend, 1.0 - exp(-4.5 * tempo * dt))
 	pivot = fposmod(pivot + absf(a.spin) * dt * 4.0, TAU)
+	_spring(dt, tempo)
 	_face(a, p, two, free, tempo, dt, forward, right)
+	if handler != 0: _offer(a, p, two, free, forward, right)
 	var j: PackedVector3Array = p.j
 	if not flyer: p.tip_turn = _tail(a, j, two, free, tempo)
 	var lean := bend * 0.25 * a.go * free
@@ -230,6 +308,19 @@ func adjust(a: Actor, p: Dictionary, dt: float, unit: float) -> float:
 	var tilt := (1.0 - a.low) * (1.0 - a.air) * (1.0 - swim)
 	var roll := lean + slope.dot(right) * tilt * 0.68 + sin(a.since * tempo * 21.0 - 1.0) * 0.11 * shake
 	var pitch := -slope.dot(forward) * tilt * 0.84
+	if recoil != Vector3.ZERO:
+		var push := Vector2(recoil.x, recoil.z).limit_length(1.0)
+		var side := push.dot(right)
+		var back := push.dot(forward)
+		var lift := clampf(recoil.y, -0.2, 1.0)
+		roll -= side * 0.13
+		pitch += back * 0.09
+		j[0] += Vector3(side, -0.58 * lift, back) * 0.055
+		var flinch := Vector3(side, lift, back) * 0.11
+		j[2 if two else 1] += flinch
+		if two or flyer or Gait.FOUR[rig].has("neck"): j[1 if two else 8] += flinch * 0.42
+		p.look = Basis(Vector3.RIGHT, -0.28 * lift) * Basis(Vector3.UP, side * 0.25) * p.look
+		p.open = maxf(p.open, lift * 0.38)
 	p.trunk = Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch) * Basis.from_scale(Vector3(1.0 + breath, 1.0 + breath * 0.52, 1.0))
 	j[0].x -= lean * j[0].y * 0.60 + scratch * 0.055
 	if flyer:

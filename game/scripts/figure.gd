@@ -22,6 +22,8 @@ var turn3 := Node3D.new()      # turns and lies down with everything on it
 var aside := Node3D.new()
 var body := MeshInstance3D.new()
 var body_shadow := MeshInstance3D.new()
+var arrow: MeshInstance3D
+var palm: Sprite3D
 var paint := ShaderMaterial.new()
 var dark := ShaderMaterial.new()
 var on := {}                   # what is worn or held: name -> [thing, its shadow, its paint]
@@ -166,6 +168,21 @@ func wear(place: String, name: String, tint := Color.WHITE) -> void:
 
 func shows(place: String) -> bool: return on.has(place) and on[place][0].visible
 
+## Small items share the body's depth buffer, so a berry passes behind the
+## cheek as the hand reaches the mouth. Tools have their own meshes instead.
+func in_palm(item: String, hand: Vector3, width: float) -> void:
+	if width < 0.01:
+		if palm: palm.hide()
+		return
+	if not palm:
+		palm = Sprite3D.new()
+		palm.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		turn3.add_child(palm)
+	palm.texture = UI.icon(item)
+	palm.pixel_size = width / palm.texture.get_width()
+	palm.position = hand + Vector3(0, 0.026, 0.027)
+	palm.show()
+
 ## heading: the way it faces on the ground. fall: 0 upright, 1 lying on its side
 func pose(p: Dictionary, heading: float, lean: float, fall: float) -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -188,11 +205,45 @@ func pose(p: Dictionary, heading: float, lean: float, fall: float) -> void:
 	at = at.scaled_local(proportions)
 	turn3.transform = at
 	aside.transform = at.translated(Vector3(cell * (1.0 - SHIFT), 0, 0))
+	if p.get("nocked", false) and shows("held"):
+		if not arrow:
+			arrow = MeshInstance3D.new()
+			arrow.mesh = _arrow()
+			turn3.add_child(arrow)
+		arrow.position = p.j[4]
+		arrow.show()
+	elif arrow: arrow.hide()
 	if shows("held"):
 		var d: Vector3 = p.tool
-		var grip := Transform3D(_grip(d) * _grip(Vector3.UP).inverse(), p.j[6])
-		for i in 2: on.held[i].transform = grip
+		var grip := Transform3D(p.get("grip", _grip(d) * _grip(Vector3.UP).inverse()), p.j[6])
+		for i in 2:
+			on.held[i].transform = grip
+			on.held[i].material_override.set_shader_parameter("bow_pull", p.get("bow_pull", 0.0))
 
 static func _grip(d: Vector3) -> Basis:
 	var side := d.cross(Vector3(0.31, 0.2, 0.93)).normalized()
 	return Basis(side.cross(d).normalized(), d, side)
+
+## Nock at the origin. Two crossed profiles stay visible from every angle
+## and go behind the body and the bow when the archer faces away.
+static func _arrow() -> Mesh:
+	if meshes.has("nocked_arrow"): return meshes.nocked_arrow
+	var m := ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.surface_begin(Mesh.PRIMITIVE_TRIANGLES, mat)
+	for side: Vector3 in [Vector3.RIGHT, Vector3.UP]:
+		for sign_of: float in [-1.0, 1.0]:
+			var edge := side * sign_of
+			m.surface_set_color(Color("a57849"))
+			for v: Vector2 in [Vector2(0.010, 0), Vector2(-0.010, 0.75), Vector2(-0.010, 0)]:
+				m.surface_add_vertex(edge * v.x + Vector3.BACK * (v.y if sign_of > 0.0 else 0.75 - v.y))
+			m.surface_set_color(Color("e2d6b5"))
+			for v: Vector2 in [Vector2(0, 0), Vector2(0.033, 0.022), Vector2(0, 0.145)]: m.surface_add_vertex(edge * v.x + Vector3.BACK * v.y)
+			m.surface_set_color(Color("b3b6b2"))
+			for v: Vector2 in [Vector2(0.029, 0.713), Vector2(0, 0.745), Vector2(0, 0.81)]: m.surface_add_vertex(edge * v.x + Vector3.BACK * v.y)
+	m.surface_end()
+	meshes.nocked_arrow = m
+	return m

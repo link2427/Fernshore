@@ -4,6 +4,10 @@ The part under a version's number is shown in the launcher and on its release pa
 
 ## 0.7
 
+- Tap E once or hold it to keep working. Click a nearby plant, rock, tree or dropped item to reach for it. Each action takes effect when your hands or tool make contact.
+- Chop a notch in a trunk and watch it fall away from you. Saw the log where it lands or lift it with a friend.
+- Your survivor plants their feet, leans into turns, draws a bow and crouches to pick things up. Brush through plants and watch animals react to your movements.
+
 - Dig channels, drain wetlands, build reservoirs and control the flow with dams and sluices. Press B for riverworks.
 - Catch spring and autumn fish runs with weirs. Power milling, bellows and looms with a waterwheel.
 - Hear six calls from each of 1,242 species. Press U to learn regional calls, identify danger and imitate animals.

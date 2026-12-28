@@ -238,8 +238,12 @@ func _show_prompt() -> void:
 	var on: bool = main.hint != "" and hud.open == "" and not main.me.dead and not hud.pause.visible
 	prompt.visible = on
 	if not on: return
-	prompt.say(main.hint)
-	var at := on_screen(place_of(r) + Vector2(0, -34 if place_of(r) != main.me.position else -62))
+	prompt.say(main.hint, r.get("pointed", false))
+	var point := place_of(r)
+	var at := on_screen(point + Vector2.UP * 34.0)
+	# Keep the prompt clear of the head when facing down the screen.
+	var head := on_screen(main.me.position + Vector2.UP * 43.0)
+	if absf(at.x - head.x) < prompt.size.x * 0.5 + 26.0: at.y = minf(at.y, head.y - 14.0)
 	var p := at - prompt.size * Vector2(0.5, 1.0)
 	prompt.position = p.clamp(Vector2(8, 8), size - prompt.size - Vector2(8, 90)).round()
 

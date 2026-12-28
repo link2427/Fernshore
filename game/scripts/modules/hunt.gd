@@ -34,6 +34,7 @@ var brace := false
 var brace_way := 0.0
 var send := 0.0
 var draw := -1.0               # below 0: not drawing a bow
+var drawing := ""              # putting this weapon away cancels the draw
 var again := 0.0
 var aim_line := Node2D.new()
 
@@ -62,6 +63,8 @@ func clear() -> void:
 	crouch = false
 	brace = false
 	draw = -1.0
+	drawing = ""
+	aim_line.hide()
 
 func save_world() -> Variant:
 	if king.has("id") and main.actors.has(king.id): _note_king(main.actors[king.id])
@@ -108,12 +111,17 @@ func braced(p: Actor, a: Actor) -> bool:
 # ------------------------------------------------------------ this computer
 func ranged(item: String) -> Dictionary: return Items.DATA.get(item, {}).get("ranged", {})
 
+func aiming() -> bool: return draw >= 0.0 or brace
+
 ## Asked by main before a blow. False: no blow now
 func swing() -> bool:
+	if not main.me.hand_action.is_empty() or main.me.doing in ["dodge", "climb"]: return false
 	if not ranged(main.me.hold).is_empty() and main.me.bag.get(ranged(main.me.hold).ammo, 0) > 0:
 		if draw < 0.0 and again <= 0.0:
 			draw = 0.0
-			if main.me.hold == "bow": main.mod.sound.play("quiver", main.me.position, 1.0, 0.68, main.me.id)
+			drawing = main.me.hold
+			main.ask("hunt_draw", true)
+			if main.me.held_kind() == "bow": main.mod.sound.play("quiver", main.me.position, 1.0, 0.68, main.me.id)
 		return false
 	if main.me.wind < SWING * 0.8: return false
 	main.me.wind -= SWING
@@ -128,28 +136,35 @@ func dodge(way: Vector2) -> void:
 	main.me.wind -= DODGE
 	dash = way.normalized()
 	dash_for = 0.26
+	if draw >= 0.0: _lower()
 	main.ask("hunt_dodge")
+
+func _lower() -> void:
+	draw = -1.0
+	drawing = ""
+	main.ask("hunt_draw", false)
 
 func speed(a: Actor) -> float: return (0.5 if crouch else 1.0) * (0.3 if brace and long_weapon(a) else 1.0) * (0.55 if draw >= 0.0 else 1.0)
 
 func _mine(dt: float) -> void:
 	var me: Actor = main.me
 	again -= dt
-	var free: bool = not me.dead and not main.hud.typing()
+	var free: bool = not me.dead and not main.hud.typing() and main.hud.open == ""
 	var c := free and Input.is_physical_key_pressed(KEY_CTRL)
 	if c != crouch and DisplayServer.get_name() != "headless": sneak(c)
+	free = free and me.hand_action.is_empty() and dash_for <= 0.0 and me.doing not in ["climb", "dodge"]
 	var b := free and (Input.is_physical_key_pressed(KEY_F) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
 	send -= dt
 	if DisplayServer.get_name() != "headless": hold_spear(b and long_weapon(me), (main.get_global_mouse_position() - me.position).angle())
+	if draw >= 0.0 and (not free or drawing != me.hold): _lower()
 	if draw >= 0.0:
-		if me.hold == "bow" and draw < 0.50 and draw + dt / 0.75 >= 0.50:
+		if me.held_kind() == "bow" and draw < 0.50 and draw + dt / 0.75 >= 0.50:
 			main.mod.sound.play("nock", me.position, 1.12, 0.54, me.id)
 		draw = minf(1.0, draw + dt / 0.75)
 		me.face(main.get_global_mouse_position() - me.position)
-		if not free: draw = -1.0
-		elif not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not Input.is_physical_key_pressed(KEY_SPACE):
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not Input.is_physical_key_pressed(KEY_SPACE):
 			shoot(main.get_global_mouse_position() - me.position, draw, b)
-			draw = -1.0
+			_lower()
 	if dash_for > 0.0:
 		dash_for -= dt
 		me.position = main.island.slide(me.position, dash * 300.0 * minf(dt, 0.05), 9.0, func(p: Vector2) -> bool: return main.passable(me, p))
@@ -160,7 +175,7 @@ func _mine(dt: float) -> void:
 		me.position = main.island.slide(me.position, go.limit_length(24.0), 9.0, func(p: Vector2) -> bool: return main.passable(me, p))
 		me.goal = me.position
 	aim_line.position = me.position
-	aim_line.visible = draw >= 0.0 or brace
+	aim_line.visible = aiming()
 	if aim_line.visible: aim_line.queue_redraw()
 
 func sneak(on: bool) -> void:
@@ -195,8 +210,16 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 			if d is bool: main.animals.show(a, "crouch", d, false)
 		"hunt_brace":
 			if d is Array and d.size() == 2 and d[0] is bool and d[1] is float and is_finite(d[1]): main.animals.show(a, "brace", snappedf(d[1], 0.05) if d[0] and long_weapon(a) else INF, INF)
+		"hunt_draw":
+			if d is bool:
+				var aim: bool = d and a.hand_action.is_empty() and not ranged(a.hold).is_empty() and main.can_act(a)
+				main.animals.show(a, "drawing", a.hold if aim else "", "")
 		"hunt_dodge":
-			if Time.get_ticks_msec() > safe.get(a.id, 0) + 350: safe[a.id] = Time.get_ticks_msec() + 430
+			if Time.get_ticks_msec() > safe.get(a.id, 0) + 350:
+				safe[a.id] = Time.get_ticks_msec() + 430
+			# The dash can be repeated sooner than its protection from damage.
+			if a.doing != "dodge" or a.doing_for <= 0.12:
+				main.tell_all("fx_pose", [a.id, "dodge", 0.38])
 		"hunt_shoot":
 			if d is Array and d.size() == 3 and d[0] is Vector2 and d[0].is_finite() and d[1] is float and d[2] is bool and main.can_act(a): _shoot(a, d[0], clampf(d[1], 0.2, 1.0), d[2])
 		_: return false
@@ -242,7 +265,7 @@ func _draw_shot(n: Node2D, kind: String) -> void:
 
 func _shoot(a: Actor, aim: Vector2, power: float, steady: bool) -> void:
 	var r := ranged(a.hold)
-	if a.busy > 0.0 or r.is_empty() or a.bag.get(r.ammo, 0) <= 0 or aim.length() < 4.0: return
+	if a.busy > 0.0 or not a.hand_action.is_empty() or a.doing in ["climb", "dodge"] or r.is_empty() or a.bag.get(r.ammo, 0) <= 0 or aim.length() < 4.0: return
 	a.busy = 0.5
 	a.body.effort(0.8)
 	main.give(a, r.ammo, -1)
@@ -251,7 +274,8 @@ func _shoot(a: Actor, aim: Vector2, power: float, steady: bool) -> void:
 	var way := aim.normalized().rotated(main.animals.rng.randfn(0.0, wild * 0.5))
 	var id := next_shot
 	next_shot += 1
-	main.tell_all("swing", a.id)
+	if a.held_kind() == "bow": main.tell_all("fx_pose", [a.id, "bow", 0.22])
+	else: main.tell_all("swing", a.id)
 	var from := a.position + way * 20.0
 	shots[id] = {"by": a.id, "damage": r.damage * power * main.strength(a), "ammo": r.ammo}
 	var v: Vector2 = way * r.speed * lerpf(0.5, 1.0, power)
@@ -350,7 +374,6 @@ func butcher(a: Actor, b: Actor) -> void:
 	var skill: float = main.mod.craft.skill(a, "butchering")
 	for k: String in TAKE:
 		if loot.get(k, 0) <= 0 or not (sharp or k in BY_HAND): continue
-		main.tell_all("swing", a.id)
 		var n := mini(loot[k], 2 if skill > 0.5 else 1)
 		loot[k] -= n
 		if loot[k] <= 0: loot.erase(k)
@@ -534,6 +557,7 @@ func host_tick() -> void:
 	breed += 0.5
 	_king(0.5)
 	for p: Actor in main.players():
+		if p.dead or p.traits.get("drawing", p.hold) != p.hold: p.traits.erase("drawing")
 		if not p.traits.get("mud", false): continue
 		var left: float = p.get_meta("mud", 0.0) - 0.5 * (1.0 + 6.0 * main.mod.sky.rain)
 		p.set_meta("mud", left)

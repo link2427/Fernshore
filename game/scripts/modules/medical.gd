@@ -500,10 +500,10 @@ func use(a: Actor, r: Dictionary) -> bool:
 	if r.do != "gather" or not HERBS.has(main.island.things[r.id].kind): return false
 	var t: Dictionary = main.island.things[r.id]
 	a.body.effort(0.2)
-	main.tell_all("swing", a.id)
+	a.hand_action.item = t.kind
 	main.give(a, t.kind)
 	main.tell(a.id, "medical_herb", t.kind)
-	main.tell_all("left", [r.id, t.left - 1])
+	main.tell_all("left", [r.id, t.left - 1, a.position, a.hand_action.action])
 	if t.left <= 0: main.island.changed[r.id][1] = Items.THINGS[t.kind].back
 	for m: Module in main.mod.values(): m.gathered(a, t)
 	return true

@@ -404,6 +404,7 @@ func _show_card(dt: float) -> void:
 		if called != "": about = called + " · " + about
 		fill_card(s.name, about, [["Food", n.food], ["Water", n.water], ["Rest", n.rest], ["Breath", n.wind]], "G · Field guide")
 	elif not _field(p):
+		if not main.me.hand_action.is_empty() or main.hud.target.get("pointed", false): return
 		var best := {}
 		var near := 34.0
 		for id: int in main.island.near(p, 60.0):

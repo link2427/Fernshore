@@ -107,7 +107,7 @@ func save() -> void:
 	gate(c)
 	var previous := opened(c)
 	main.me.busy = 0.0
-	main.ask("use")
+	await use_hands()
 	check("E changes the gate", opened(c) != previous)
 	work("channel", w)
 	pay("weir")
@@ -133,7 +133,7 @@ func save() -> void:
 	check("restored channel affects the island", main.island.ground(p) == Island.RIVER and main.island.can_drink(p))
 	main.me.position = p + Vector2(0, 18)
 	main.me.busy = 0.0
-	main.ask("use")
+	await use_hands()
 	check("E takes only whole fish", have("river_fish") == 3 and is_equal_approx(d.get("fish", 0.0), 0.25))
 	await wait(0.2)
 	done()

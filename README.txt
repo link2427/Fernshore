@@ -9,12 +9,20 @@ TOGETHER   1. One player clicks "Host a new island". The address is shown at the
            the game is allowed on private networks.
 
 KEYS       WASD or arrows  move        E       gather, drink, cook, feed the fire
-           Shift           run         Click   hit (or Space)
+           Shift           run         Click   work or attack
+           Space           attack
            C or Tab        craft       Q       change tool
            1 2 3           eat berries, cooked meat, raw meat
            H               your body   Esc     menu
            L               appearance  G       dinosaur field guide
            B               riverworks  U       calls and signals
+
+HANDS      Tap E for one action. Hold it to keep working on the same target.
+           Click a nearby trunk, rock, plant or dropped item to pick it out.
+           Your survivor steps closer and reaches for it. Dodge, change tools
+           or move out of reach before contact to interrupt the action.
+           Gather sticks by hand or equip an axe with Q to fell a tree.
+           Once the log lands, stand by either end and hold E to saw it.
 
 RIVERWORKS Carry a digging stick or spade. Press B or choose Riverworks under V.
            Click to place each section. Right-click or Esc finishes the job.

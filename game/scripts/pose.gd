@@ -241,7 +241,13 @@ static func _frame(i: int) -> Dictionary:
 
 ## Some of the frames as one flowing movement. round: the last one leads back to the first
 static func framed(first: int, many: int, at: float, round_again := true) -> Dictionary:
-	if many == 1: return _frame(first).duplicate()
+	if many == 1:
+		# Breathing, foot placement and hand actions edit these in place. Leave
+		# the cached joints untouched for the next frame and the next player.
+		var single := _frame(first).duplicate()
+		single.j = single.j.duplicate()
+		single.feet = single.feet.duplicate()
+		return single
 	if not round_again: at = clampf(at, 0.0, many - 1.001)
 	var i := int(floorf(at))
 	var k := at - i
@@ -293,14 +299,17 @@ static func bones(kind: String, p: Dictionary) -> Array:
 	if not p.has("chest"): full(p)
 	var turn := Basis(p.chest as Quaternion)
 	var hips := Basis(p.hips as Quaternion)
+	# Carry the local limb axes through a somersault. Otherwise a shin
+	# or thigh can twist through 180 degrees as the body passes vertical.
+	var limbs: Basis = p.get("limbs", Basis.IDENTITY)
 	var arm := turn * Vector3(0.19, 0.05, 0)
 	var hip := hips * Vector3(0.09, 0, 0)
 	var list := [[b, b, 0.15, hips], [b.lerp(j[1], 0.4), j[1], 0.15, turn], [j[2], j[2], 0.10, Basis(p.head as Quaternion)],
-		[j[1] + Vector3(-arm.x, 0.05, -arm.z), j[3], 0.05, Basis()], [j[3], j[4], 0.04, Basis()], [j[1] + arm, j[5], 0.05, Basis()], [j[5], j[6], 0.04, Basis()]]
+		[j[1] + Vector3(-arm.x, 0.05, -arm.z), j[3], 0.05, limbs], [j[3], j[4], 0.04, limbs], [j[1] + arm, j[5], 0.05, limbs], [j[5], j[6], 0.04, limbs]]
 	for s in 2:
 		var k := 7 + s * 2
 		var side := -1.0 if s == 0 else 1.0
-		list.append_array([[b + Vector3(hip.x * side, -0.02, hip.z * side), j[k], 0.08, Basis()], [j[k], j[k + 1], 0.06, Basis()], [j[k + 1], j[k + 1], 0.05, Basis(p.feet[s] as Quaternion)]])
+		list.append_array([[b + Vector3(hip.x * side, -0.02, hip.z * side), j[k], 0.08, limbs], [j[k], j[k + 1], 0.06, limbs], [j[k + 1], j[k + 1], 0.05, Basis(p.feet[s] as Quaternion)]])
 	return list
 
 ## How each bone has moved since the rest pose, as three rows of a matrix for the shader
