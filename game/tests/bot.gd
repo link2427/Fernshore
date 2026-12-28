@@ -77,10 +77,11 @@ func host() -> void:
 	check("campfire burning", main.fires.values().any(func(f: Thing) -> bool: return f.fuel > 100.0))
 	check("friend made one too", await until(func() -> bool: return main.fires.size() == 2, 20.0), main.fires.size())
 	check("friend's axe is seen", await until(func() -> bool: return main.players()[1].hold == "axe", 20.0))
-	# hunting: a fernback right next to us
-	var a: Actor = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "fernback")[0]
-	a.position = main.me.position + Vector2(60, 0)      # where the friend can see it too
-	a.goal = a.position
+	# hunting: the fernback nearest to the friend, who only sees what is near
+	var herd: Array = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "fernback")
+	var by: Vector2 = main.players()[1].position
+	herd.sort_custom(func(x: Actor, y: Actor) -> bool: return x.position.distance_to(by) < y.position.distance_to(by))
+	var a: Actor = herd[0]
 	main.hold("spear")
 	await wait(0.6)
 	for i in 12:
@@ -259,8 +260,9 @@ func button(text: String, from: Node) -> Button:
 ## The same things with real keys and clicks
 func keys() -> void:
 	await wait(0.5)
-	await click(button("Host", main.hud).get_global_rect().get_center())
-	check("Host button", await until(func() -> bool: return main.playing, 10.0))
+	await click(button("New island", main.hud).get_global_rect().get_center())
+	await click(button("Create", main.hud).get_global_rect().get_center())
+	check("a new island from the menu", await until(func() -> bool: return main.playing, 10.0))
 	calm()
 	var spot: Vector2 = main.me.position
 	for k: Key in [KEY_W, KEY_A, KEY_S, KEY_D]:      # at least two ways are open on any beach
@@ -301,7 +303,8 @@ func keys() -> void:
 	await click(button("Leave", main.hud).get_global_rect().get_center())
 	await wait(0.4)
 	check("leaving goes back to the start", main.hud.menu.visible and not main.playing)
-	await click(button("Host", main.hud).get_global_rect().get_center())
+	await click(button("New island", main.hud).get_global_rect().get_center())
+	await click(button("Create", main.hud).get_global_rect().get_center())
 	check("and a second island works", await until(func() -> bool: return main.playing, 10.0) and main.me.bag.is_empty())
 	print("[keys] failures: ", fails)
 	get_tree().quit()
@@ -358,10 +361,10 @@ func save2() -> void:
 	f.close()
 	var clock: float = was.clock
 	was.erase("clock")
-	check("shown in the menu", button("Island 1   day 4, with Buddy", main.hud) != null, Saves.all())
+	check("shown in the menu", button("Continue", main.hud) != null and Saves.all()[0].days == 4 and Saves.all()[0].friends == ["Buddy"], Saves.all())
 	if DisplayServer.get_name() != "headless": await shot("menu_saved")
 	main.hud.name_box.text = "Hosty"
-	await click(button("Island 1", main.hud).get_global_rect().get_center())
+	await click(button("Continue", main.hud).get_global_rect().get_center())
 	check("opens", await until(func() -> bool: return main.playing, 10.0))
 	main.set_process(false)
 	compare(was)
@@ -389,9 +392,10 @@ func save2() -> void:
 	main.stop()
 	check("a second island gets its own save", Saves.all().size() == 2 and Saves.read(1).seed == 777 and Saves.read(2).seed == 5)
 	await wait(0.3)
-	var x := button("Delete", main.hud)      # the newest is on top
-	await click(x.get_global_rect().get_center())
-	check("delete asks first", x.text == "Sure?" and Saves.all().size() == 2)
+	await click(button("Islands", main.hud).get_global_rect().get_center())
+	await click(button("Delete", main.hud).get_global_rect().get_center())      # the newest is on top
+	var x := button("Delete for good", main.hud)
+	check("delete asks first", x != null and Saves.all().size() == 2)
 	await click(x.get_global_rect().get_center())
 	check("then deletes only that one", Saves.all().size() == 1 and Saves.all()[0].n == 1)
 	Saves.erase(1)
@@ -422,13 +426,11 @@ func erase() -> void:
 		main.host_game("Hosty", s)
 		main.stop()
 		await wait(1.1)
-	var x := button("Delete", main.hud)
+	await click(button("Islands", main.hud).get_global_rect().get_center())
+	await click(button("Delete", main.hud).get_global_rect().get_center())
 	await shot("erase0")
-	print("[erase] ", x.get_global_rect(), " ", Saves.all(), " mouse ", get_viewport().get_mouse_position(), " window ", get_window().size, " status ", main.hud.status.text)
-	await click(x.get_global_rect().get_center())
-	await shot("erase1")
-	check("delete asks first", is_instance_valid(x) and x.text == "Sure?" and Saves.all().size() == 2, x.text if is_instance_valid(x) else "gone")
-	if is_instance_valid(x): await click(x.get_global_rect().get_center())
+	check("delete asks first", Saves.all().size() == 2)
+	await click(button("Delete for good", main.hud).get_global_rect().get_center())
 	check("then deletes only that one", Saves.all().size() == 1 and Saves.all()[0].n == 1, Saves.all())
 	Saves.erase(1)
 	print("[erase] failures: ", fails)

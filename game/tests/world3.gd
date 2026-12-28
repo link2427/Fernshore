@@ -626,7 +626,7 @@ class FakeCave extends RefCounted:
 	func wet(p: Vector2) -> float: return 1.0 - p.distance_to(Vector2(300420, 180)) / 120.0
 	func climate(_p: Vector2) -> float: return 0.0
 	func walkable(p: Vector2) -> bool: return deep(p) > 0.0
-	func biome(p: Vector2) -> String:
+	func land(p: Vector2) -> String:
 		if deep(p) <= 0.0: return "cave_wall"
 		if p.distance_to(Vector2(299700, 200)) < 110.0: return "cave_lava"
 		return "cave_crystal" if p.y < -60.0 else "cave_moss" if p.x > 300200.0 else "cave_floor"

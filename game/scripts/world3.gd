@@ -4,9 +4,9 @@ class_name World3 extends World
 ## work() and things_of() never read tide, flood, chill or lava_rise: those change with the time, the land does not.
 ##
 ## CAVES (owner 5): set Island.cave to an object with
-##   zone(p) -> bool, ground_height(p), wood(p), wet(p), climate(p) -> float, biome(p) -> String, walkable(p) -> bool, things_of(chunk) -> Array
+##   zone(p) -> bool, ground_height(p), wood(p), wet(p), climate(p) -> float, land(p) -> String, walkable(p) -> bool, things_of(chunk) -> Array
 ## Everything in the zone then comes from it, also on worker threads: only read things there that never change.
-##   * biome(p) picks the look: "cave_floor", "cave_wall", "cave_lava", "cave_crystal", "cave_moss", "cave_water" (see ground.gdshader).
+##   * land(p) picks the look: "cave_floor", "cave_wall", "cave_lava", "cave_crystal", "cave_moss", "cave_water" (see ground.gdshader).
 ##   * "cave_wall" is drawn as rock one level up. The southern FACE units of a wall show its lit face, the rest its dark top,
 ##     so walls need no extra thought: just make "cave_wall" not walkable.
 ##   * "cave_lava" and "cave_crystal" glow in the dark by themselves. Lava burns whoever stands on it.
@@ -217,7 +217,7 @@ func wet(p: Vector2, near_ponds: Array[Vector3]) -> float:
 	return maxf(super(p, near_ponds), bog(p))
 
 func biome_number(p: Vector2, h: float, t: float) -> int:
-	if in_cave(p): return maxi(CAVE_FLOOR, NAMES.find(Island.cave.biome(p)))
+	if in_cave(p): return maxi(CAVE_FLOOR, NAMES.find(Island.cave.land(p)))
 	var c := climate(p) + maxf(0.0, t - 2.8) * 0.10
 	if h < 0.0 and not (h > -0.05 and c < 0.05 and damp(p) > 0.04 and inland(p) < 5000.0): return CORAL if c < -0.06 and h > -0.30 and inland(p) < 9000.0 and inland(p) > -9000.0 else SEA if inland(p) < 7000.0 else LAKE
 	for m: Dictionary in near_raised.get(Vector2i((p / ZONE).floor()), NONE):
@@ -275,7 +275,7 @@ func can_drink(p: Vector2) -> bool:
 	return super(p) or bog(p) > -0.1
 
 func burns(p: Vector2) -> bool:
-	return Island.cave.biome(p) == "cave_lava" if in_cave(p) else lava(p) + lava_rise > 0.0
+	return Island.cave.land(p) == "cave_lava" if in_cave(p) else lava(p) + lava_rise > 0.0
 
 func _pool(c: Vector2i) -> Array[Vector3]:
 	var q := super(c)

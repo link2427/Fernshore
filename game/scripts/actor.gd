@@ -456,7 +456,7 @@ func _take_in_hand(j: Array, facing: float) -> void:
 			c = material(hold, Color(0.62, 0.62, 0.62))
 		tool_look.set_shader_parameter("cloth", Vector3(c.r, c.g, c.b))
 		tool_look.set_shader_parameter("flash", flash)
-	var lit := there and held_kind() == "torch"
+	var lit := there and held_kind() == "torch" and not traits.has("unlit")
 	if lit and light == null:
 		light = Art.glow(self, 1.9, Color(1.0, 0.66, 0.34), Vector2.ZERO)
 		flame = Art.flame(self, 13.0, 22.0)

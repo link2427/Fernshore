@@ -72,6 +72,7 @@ func in_pond(p: Vector2, margin: float) -> bool:
 	return false
 
 func walkable(p: Vector2) -> bool:
+	if cave and cave.zone(p): return cave.walkable(p)
 	var g := ground(p)
 	return g != DEEP and g != POND
 

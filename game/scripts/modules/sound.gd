@@ -56,7 +56,7 @@ func _ready() -> void:
 		AudioServer.add_bus_effect(0, most)
 	on = DisplayServer.get_name() != "headless" and AudioServer.get_driver_name() != "Dummy"
 	if not on: return
-	(func() -> void: for b: String in BUSES: set_volume(b, main.hud.settings.get_value("sound", b, BUSES[b]), false)).call_deferred()
+	(func() -> void: for b: String in BUSES: set_volume(b, Prefs.get_it(b), false)).call_deferred()
 	for i in VOICES:
 		var p := AudioStreamPlayer2D.new()
 		p.max_distance = HEAR
@@ -98,9 +98,9 @@ func set_volume(bus: String, part: float, keep := true) -> void:
 	if i < 0: return
 	AudioServer.set_bus_volume_db(i, linear_to_db(maxf(part, 0.0001)))
 	AudioServer.set_bus_mute(i, part <= 0.001)
-	if keep: main.hud.keep("sound", bus, part)
+	if keep: Prefs.store("player", bus, part)
 
-func volume(bus: String) -> float: return main.hud.settings.get_value("sound", bus, BUSES[bus])
+func volume(bus: String) -> float: return Prefs.get_it(bus)
 
 ## name: "step", "chop", "stone", "hit", "roar", "call", "bite", "splash", "fire", "eat", "drink", "door", "bow", "thunder", "hammer", "click", "craft", "hurt", "growl"... An unknown name is silent, not an error.
 ## "call_", "roar_", "growl_", "hurt_" or "die_" and any species gives that species' own voice

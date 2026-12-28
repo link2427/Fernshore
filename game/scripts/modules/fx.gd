@@ -161,7 +161,7 @@ func burst(kind: String, at: Vector2, way := Vector2.UP, much := 1.0) -> void:
 
 ## 0.2 a knock, 1 a giant beside you
 func shake(much: float) -> void:
-	if on and main.hud.settings.get_value("look", "shake", true): trauma = minf(1.0, trauma + much)
+	if on: trauma = minf(1.0, trauma + much * Prefs.get_it("shake"))
 
 ## Something the player feels, from 0 to 1, until it is set to 0 again: "fear", "blur", "cold", "heat", "deep", "low"
 func feel(what: String, much: float) -> void: felt[what] = much
