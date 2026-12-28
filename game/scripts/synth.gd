@@ -6,7 +6,7 @@ const VARIANTS := {"step_grass": 4, "step_leaves": 4, "step_sand": 4, "step_ston
 const ONCE := ["click", "hover", "open", "step_grass", "step_leaves", "step_sand", "step_stone", "step_water", "step_snow", "swing", "leaves", "chop", "stone", "hit", "bite", "eat", "drink", "craft", "hurt", "splash", "hammer", "bow", "door", "ignite", "fall", "crack", "thump",
 	"heart", "dig", "thunder", "drip", "bird0", "bird1", "bird2", "bird3", "owl", "frog", "gull", "pluck", "pad", "drum", "bell", "howl", "bubble", "fail"]
 const LOOPS := ["fire", "wind", "rain", "river", "waves", "crickets", "insects", "cave", "leaves_loop"]
-const LEVEL := {"click": -9.0, "hover": -20.0, "open": -11.0, "step": -13.0, "swing": -12.0, "heart": -5.0, "hurt": -5.0, "bird0": -8.0, "bird1": -8.0, "bird2": -8.0, "bird3": -8.0, "leaves": -7.0, "craft": -5.0, "chop": -3.0}
+const LEVEL := {"call": -8.0, "roar": -3.0, "growl": -9.0, "die": -7.0, "howl": -5.0, "click": -9.0, "hover": -20.0, "open": -11.0, "step": -13.0, "swing": -12.0, "heart": -5.0, "hurt": -5.0, "bird0": -8.0, "bird1": -8.0, "bird2": -8.0, "bird3": -8.0, "leaves": -7.0, "craft": -5.0, "chop": -3.0}
 
 static func wav(a: PackedFloat32Array, loop := false) -> AudioStreamWAV:
 	var b := PackedByteArray()
@@ -302,7 +302,7 @@ static func creature(who: String, what: String, wide: float, variant: int) -> Pa
 	var size := wide if wide > 0.0 else 3.0 + r.randf() * 3.0
 	if "king" in who or "giant" in who or "old" in who: size *= 1.35
 	var small := size < 2.2
-	var base := clampf(520.0 / pow(size, 1.35), 30.0, 900.0) * r.randf_range(0.8, 1.25)
+	var base := clampf(520.0 / pow(size, 1.25), 52.0, 900.0) * r.randf_range(0.8, 1.25)
 	var f1 := clampf(1500.0 / sqrt(size) * r.randf_range(0.6, 1.1), 180.0, 2400.0)
 	var f2 := f1 * r.randf_range(1.7, 2.9)
 	var rough := r.randf_range(0.05, 0.35)
@@ -335,7 +335,11 @@ static func creature(who: String, what: String, wide: float, variant: int) -> Pa
 		_:
 			a = silence(long * 0.8 + 0.2)
 			_throat(a, r, 0.0, long * 0.7, [[0.0, base * 1.5], [0.25, base * 1.9], [1.0, base * 0.9]], f1, f2, rough + 0.25, 0.0)
-	for i in a.size(): a[i] = tanh(a[i] * 1.6)
+	even(a, 1.3)
+	var slow := 0.0
+	for i in a.size():      # what lies too deep for a loudspeaker is taken out
+		slow += (a[i] - slow) * 0.018
+		a[i] = tanh(a[i] - slow)
 	return even(a, 0.9)
 
 ## Sounds without an end. The last second is laid over the first, so nothing is heard where they meet

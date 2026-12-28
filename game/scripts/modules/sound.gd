@@ -4,7 +4,7 @@ class_name Sound extends Module
 const RATE := Synth.RATE
 const HEAR := 1500.0
 const VOICES := 22
-const BUSES := {"Sound": 0.9, "Music": 0.5, "Ambience": 0.7}
+const BUSES := {"Sound": 0.5, "Music": 0.25, "Ambience": 0.35}
 const ALSO := {"step": "step_grass", "roar": "roar_beast", "call": "call_beast", "growl": "growl_beast", "tree": "fall", "metal": "hammer", "clang": "hammer", "pick": "stone", "build": "hammer", "water": "splash", "swim": "splash",
 	"shoot": "bow", "arrow": "bow", "break": "crack", "chew": "eat", "open": "open", "close": "click", "pain": "hurt", "cough": "hurt", "shovel": "dig", "till": "dig", "sew": "leaves", "cloth": "leaves"}
 
@@ -50,6 +50,10 @@ func _ready() -> void:
 		cave.wet = 0.35
 		AudioServer.add_bus_effect(AudioServer.get_bus_index("Sound"), cave)
 		AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index("Sound"), 0, false)
+	if AudioServer.get_bus_effect_count(0) == 0:      # nothing may ever be louder than this
+		var most := AudioEffectHardLimiter.new()
+		most.ceiling_db = -6.0
+		AudioServer.add_bus_effect(0, most)
 	on = DisplayServer.get_name() != "headless" and AudioServer.get_driver_name() != "Dummy"
 	if not on: return
 	(func() -> void: for b: String in BUSES: set_volume(b, main.hud.settings.get_value("sound", b, BUSES[b]), false)).call_deferred()
@@ -111,7 +115,7 @@ func play(name: String, at := Vector2.INF, pitch := 1.0, loud := 1.0) -> void:
 	last[name] = time
 	var s: AudioStream = made[rng.randi() % made.size()]
 	pitch = clampf(pitch * rng.randf_range(0.94, 1.06), 0.2, 4.0)
-	var db: float = linear_to_db(clampf(loud, 0.02, 2.0)) + Synth.LEVEL.get(name.get_slice("_", 0), 0.0)
+	var db: float = linear_to_db(clampf(loud, 0.02, 1.3)) + Synth.LEVEL.get(name.get_slice("_", 0), 0.0)
 	if at == Vector2.INF:
 		for p in flat:
 			if p.playing: continue

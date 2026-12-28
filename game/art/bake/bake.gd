@@ -139,29 +139,6 @@ func sheet(file: String, pose: Callable, more: Dictionary, size: int, layer: int
 	out.save_png("res://art/" + file + ".png")
 	print(file)
 
-func people() -> void:
-	# where the flame of a torch goes, for every direction and frame, in metres on the screen
-	var tips := []
-	for d in DIRS:
-		var row := []
-		for f in FRAMES:
-			var j: PackedVector3Array = person(f).j
-			var p := j[6] + j[11] * 0.42
-			var a := d * PI / 4.0 - PI / 2.0
-			var at := flat(Vector3(cos(a) * p.x - sin(a) * p.z, p.y, sin(a) * p.x + cos(a) * p.z))
-			row.append([snappedf(at.x, 0.001), snappedf(at.y, 0.001)])
-		tips.append(row)
-	FileAccess.open("res://art/torch_tips.json", FileAccess.WRITE).store_string(JSON.stringify(tips))
-	for b: String in BUILDS:
-		var m := {"fat": BUILDS[b][0], "muscle": BUILDS[b][1]}
-		await sheet("person_" + b, person, m, 160, 0)
-		await sheet("person_" + b + "_n", person, m, 80, 1)
-	await sheet("person_shadow", person, {}, 96, 2, 1.7)
-	for t in 3:
-		var m := {"tool": t + 1, "only_tool": true}
-		await sheet("tool_" + ["axe", "spear", "torch"][t], person, m, 160, 0)
-		await sheet("tool_" + ["axe", "spear", "torch"][t] + "_n", person, m, 80, 1)
-
 func beasts() -> void:
 	for k: Array in [["fernback", fernback], ["duskrunner", duskrunner]]:
 		await sheet(k[0], k[1], {}, 208, 0)
@@ -187,7 +164,6 @@ func all() -> void:
 	await plants()
 	await stones()
 	await beasts()
-	await people()
 
 # ------------------------------------------------------------ plants: thousands of small leaves, drawn from back to front
 const ELEV := 0.87

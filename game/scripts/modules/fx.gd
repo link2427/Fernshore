@@ -55,7 +55,7 @@ func _ready() -> void:
 	look.set_shader_parameter("grain", load("res://art/noise.png"))
 	over.layer = 5
 	post.material = look
-	post.set_anchors_preset(Control.PRESET_FULL_RECT)
+	post.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	post.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _pictures() -> Texture2D:

@@ -98,6 +98,8 @@ func _ready() -> void:
 	over.add_child(over_title)
 	over.add_child(over_bar)
 	over.set_anchors_and_offsets_preset(PRESET_CENTER)
+	over.anchor_top = 0.3
+	over.anchor_bottom = 0.3
 	over.grow_horizontal = GROW_DIRECTION_BOTH
 	over.grow_vertical = GROW_DIRECTION_BOTH
 	over.mouse_filter = MOUSE_FILTER_IGNORE
