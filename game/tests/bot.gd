@@ -250,7 +250,7 @@ func click(at: Vector2) -> void:
 
 func button(text: String, from: Node) -> Button:
 	for b: Button in from.find_children("*", "Button", true, false):
-		if b.text.begins_with(text) and b.is_visible_in_tree(): return b
+		if (b.title.text if b is UIRow else b.text).begins_with(text) and b.is_visible_in_tree(): return b
 	return null
 
 ## The same things with real keys and clicks
@@ -275,8 +275,8 @@ func keys() -> void:
 	press(KEY_C, true)
 	press(KEY_C, false)
 	await wait(0.3)
-	check("C opens crafting", main.hud.craft.visible)
-	await click(button("Axe", main.hud.craft).get_global_rect().get_center())
+	check("C opens crafting", main.hud.open == "craft")
+	await click(button("Axe", main.hud.frame).get_global_rect().get_center())
 	await wait(0.3)
 	check("click makes the axe", have("axe") == 1 and main.me.hold == "axe", main.me.bag)
 	press(KEY_Q, true)
