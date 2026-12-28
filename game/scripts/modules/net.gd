@@ -82,6 +82,7 @@ func _describe() -> void:
 	if lobby == 0: return
 	if main.hosting:
 		for k: Array in [["game", GAME], ["version", main.VERSION], ["name", main.island_name], ["day", str(main.days)], ["host", main.my_name], ["mode", main.mod.rules.mode]]: steam.setLobbyData(lobby, k[0], k[1])
+	if testing: return      # friends never see a test
 	steam.setRichPresence("status", "Day %d" % main.days)
 	steam.setRichPresence("connect", "+connect_lobby %d" % lobby)
 	steam.setRichPresence("steam_player_group", str(lobby))
