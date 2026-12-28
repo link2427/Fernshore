@@ -1,12 +1,26 @@
 class_name Thing extends Node2D
-## A tree, bush, tuft, rock or campfire on the ground.
+## Anything that grows or lies on the ground, or a campfire.
 
 static var night := 0.0        # lights only show when it is dark
+static var chill := 0.0        # what the season adds to the climate
+static var bare := false       # winter: broad-leaved trees have no leaves
+static var burnt := Callable() # (place) -> 0 to 1, how badly it burned here
+static var STONE := {               # what rock looks like in each kind of land
+	World3.BADLANDS: Color(1.35, 0.80, 0.55), World3.VOLCANO: Color(0.42, 0.40, 0.43), World3.GLACIER: Color(0.98, 1.22, 1.45), World3.SALT: Color(1.5, 1.42, 1.32),
+	World3.TAR: Color(0.62, 0.56, 0.50), World3.BEACH: Color(1.15, 1.08, 0.95), World3.SPRINGS: Color(1.25, 1.05, 0.80), World3.SWAMP: Color(0.75, 0.85, 0.62),
+	World3.REDWOOD: Color(0.80, 0.88, 0.66), World3.ALPINE: Color(1.10, 1.10, 1.12), World3.CORAL: Color(1.2, 1.0, 0.9),
+}
+## [how much it sways, how much its leaves turn in autumn]
+static var WAYS := {"leafy": [1.0, 1.0], "conifer": [0.7, 0.12], "redwood": [0.8, 0.08], "palm": [2.0, 0.0], "mangrove": [0.6, 0.0], "cypress": [0.8, 0.5], "bamboo": [2.4, 0.0],
+	"acacia": [0.8, 0.3], "bush": [1.0, 0.8], "tuft": [1.6, 0.3], "fern": [1.4, 0.6], "blades": [1.2, 0.5], "dryblade": [1.2, 0.0], "flower": [1.2, 0.0], "reed": [2.4, 0.4], "cattail": [2.0, 0.4]}
+
+static var looks := {}         # materials, shared by everything that is alike
 
 var kind := ""
 var left := 1
 var look := 0
 var climate := 0.0             # below 0 is warm and dry, above 0 is cold
+var biome := -1                # a number from World3.NAMES, -1 on the older islands
 var fuel := 0.0
 var flick := 0.0
 var art := Sprite2D.new()
@@ -14,12 +28,13 @@ var shadow := Sprite2D.new()
 var light: PointLight2D
 var fire: Sprite2D
 
-func setup(k: String, p: Vector2, n: int, id: int, c := 0.0) -> void:
+func setup(k: String, p: Vector2, n: int, id: int, c := 0.0, b := -1, own := -1) -> void:
 	climate = c
 	kind = k
 	position = p
 	left = n
-	look = absi(id * 7919 + id / 7)
+	biome = b
+	look = own if own >= 0 else absi(id * 7919 + id / 7)
 	add_child(shadow)
 	add_child(art)
 	if k == "campfire":
@@ -31,26 +46,67 @@ func setup(k: String, p: Vector2, n: int, id: int, c := 0.0) -> void:
 func _ready() -> void:
 	set_process(kind == "campfire")
 
+static func cover(c: float) -> int: return roundi(smoothstep(0.24, 0.50, c + chill) * 3.0)      # how much snow lies on it, 0 to 3
+
+## The material for a picture, with so much snow on it
+static func dressed(family: String, snow: int) -> ShaderMaterial:
+	var way: Array = WAYS.get(family, [0.0, 0.0])
+	var k := "%s%d" % [family if WAYS.has(family) else "still", snow]
+	if not looks.has(k):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://art/plant.gdshader")
+		m.set_shader_parameter("sway", way[0])
+		m.set_shader_parameter("leaves", way[1])
+		m.set_shader_parameter("snow", snow / 3.0)
+		looks[k] = m
+	return looks[k]
+
+func _tree() -> String:
+	var sort := ""
+	if biome >= 0: sort = World3.tree_of(biome, look, climate)
+	else:
+		sort = "leafy" if look % 100 < clampf(34.0 - climate * 260.0, 0.0, 92.0) else "conifer"
+		if climate > 0.36: sort = "conifer_snow"
+	if left <= 0:
+		match sort:
+			"leafy", "acacia", "mangrove", "cypress": return "leafy_bare"
+			"palm": return "palm_bare"
+			"bamboo_tall": return "bamboo_cut"
+			"cactus", "deadtree": return "deadtree2"
+			"redwood": return "redwood_bare"
+		return "conifer_bare"
+	if sort == "leafy" and bare: return "leafy_bare"
+	if sort == "bamboo_tall": return "bamboo_tall%d" % (look / 100 % 3)
+	return sort + str(look / 100 % (3 if sort in ["leafy", "conifer", "conifer_snow", "deadtree"] else 2))
+
 func change(n: int) -> void:
 	left = n
 	var name := kind
 	match kind:
-		"tree":
-			var sort := "leafy" if look % 100 < clampf(34.0 - climate * 260.0, 0.0, 92.0) else "conifer"
-			if climate > 0.36: sort = "conifer_snow"
-			if left <= 0: sort = sort.trim_suffix("_snow")
-			name = sort + ("_bare" if left <= 0 else str(look % 3))
+		"tree": name = _tree()
 		"bush": name = "bush%d_%d" % [look % 2, clampi(left, 0, 3)]
 		"tuft": name = "tuft%d" % (look % 3) if left > 0 else "tuft_cut"
 		"rock": name = "rock%d" % (look % 4)
-		_:      # other kinds say for themselves: THINGS[kind].picture is a Callable(thing) -> name in art/
+		_:      # other kinds say for themselves: THINGS[kind].picture is a Callable(thing) -> name in art/, "" for nothing
 			if Items.THINGS.get(kind, {}).has("picture"): name = Items.THINGS[kind].picture.call(self)
+	art.visible = name != ""
+	shadow.visible = art.visible
+	if name == "": return
 	Art.dress(art, name)
 	Art.dress(shadow, name, true)
-	if kind != "campfire": art.modulate = Color.WHITE.lerp(Color(1.30, 1.06, 0.72), smoothstep(-0.12, -0.42, climate))
+	if kind != "campfire":
+		art.modulate = Color.WHITE.lerp(Color(1.30, 1.06, 0.72), smoothstep(-0.12, -0.42, climate)) if kind in ["tree", "bush", "tuft"] else Color.WHITE
+		if kind == "rock": art.modulate = STONE.get(biome, Color.WHITE)
+		if biome in [World3.VOLCANO, World3.TAR] and kind == "tree": art.modulate = Color(0.42, 0.38, 0.38)
+		elif biome == World3.SWAMP and kind != "rock": art.modulate = Color(0.86, 0.95, 0.74)
+		elif biome == World3.BAMBOO and kind != "rock": art.modulate = Color(0.92, 1.08, 0.86)
+		if burnt.is_valid():
+			var b: float = burnt.call(position)
+			if b > 0.05: art.modulate = art.modulate.lerp(Color(0.16, 0.14, 0.14), b * 0.9)
+		art.material = dressed(Art.family(name), cover(climate))
 	var size := 1.0
-	if kind == "tree": size = 0.82 + (look % 37) / 100.0
-	elif kind == "rock": size = (0.62 + 0.095 * left) * (0.9 + (look % 23) / 100.0)
+	if kind == "tree": size = (0.82 + (look % 37) / 100.0) * (0.62 if biome == World3.ALPINE else 1.0)
+	elif kind == "rock": size = (0.62 + 0.095 * left) * (0.9 + (look % 23) / 100.0) * (1.35 if biome in [World3.BADLANDS, World3.VOLCANO, World3.GLACIER] and look % 5 == 0 else 1.0)
 	elif kind != "campfire": size = 0.9 + (look % 29) / 100.0
 	art.scale *= size
 	shadow.scale *= size

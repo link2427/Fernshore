@@ -5,6 +5,7 @@ uniform sampler2D litter : repeat_enable, filter_linear_mipmap;
 uniform sampler2D sand : repeat_enable, filter_linear_mipmap;
 uniform sampler2D noise : repeat_enable, filter_linear;
 uniform float night = 0.0;
+uniform float chill = 0.0;          // what the season adds to the climate
 varying vec2 world;
 
 void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy / 26.0; }
@@ -19,6 +20,7 @@ void fragment() {
 	vec2 m = world;
 	float N = 1.0 / TEXTURE_PIXEL_SIZE.x;
 	vec4 d = texture(TEXTURE, (UV * (N - 1.0) + 0.5) / N);          // chunks share the facts along their edges
+	d.a += chill;
 	float big = texture(noise, m * 0.011).r - 0.5, mid = texture(noise, m * 0.06).r - 0.5, small = texture(noise, m * 0.31).r - 0.5;
 	float h = d.r + mid * 0.022 + small * 0.010;
 	float pond = d.b + mid * 0.10 + small * 0.05;
