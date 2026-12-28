@@ -1,6 +1,7 @@
 class_name Actor extends Node2D
 ## A player or an animal. The host decides what they do; everybody else's screen follows smoothly.
-## People are drawn in layers: body, coat, armour, pack, hair, beard, hat, tool, and marks such as bandages.
+## Both are live 3D figures (figure.gd, pose.gd, gait.gd), so they face any way and flow from one pose into the next. Clothes, hair, hats, packs
+## and tools are models on the same bones; marks such as bandages are drawn on top.
 ##
 ## Traits that show (all optional): "clothes" {slot: item}, "wounds", "bandage", "splint", "scars" (a list of body parts, or {part: how bad}),
 ## "limp", "wet", "mud", "burnt", "pale", "cold", "faint" (0 to 1 or true), "crouch", "crawl", "swim", "climb", "sleep", "sit", "down", "aim", "dodge" (true),
@@ -10,8 +11,12 @@ static var FULL := {"player": 100.0, "fernback": 45.0, "duskrunner": 70.0}
 static var PICTURE := {      # metres wide, how far down the ground point is, how much wider the shadow picture is; then, if not 13 and 8: frames, directions
 	"player": [2.1, 0.68, 1.7, 56, 16], "fernback": [3.9, 0.62, 1.6], "duskrunner": [3.7, 0.66, 1.6],
 }
-static var STEPS := {"player": 0.125, "fernback": 0.15, "duskrunner": 0.115}      # frames for every unit walked
-const FRAMES := 13             # animals: 0 standing, 1-8 walking, 9-11 hitting, 12 lying dead
+const STRIDE := {"player": [1.10, 2.44], "fernback": [0.56, 1.09], "duskrunner": [1.10, 2.56]}      # metres covered by one full step cycle, walking and running; the others in gait.gd
+const STEP_OF := {"sneak": 0.95, "crawl": 0.52, "haul": 0.95, "climb": 0.66}
+const FREE := ["stand", "breathe", "walk", "run", "hit"]      # these are worked out in pose.gd; the others flow through the frames of person.json
+const SLOWLY := {"dead": 0.55, "sleep": 0.9, "sit": 0.6, "faint": 0.6, "dodge": 0.10, "stagger": 0.12, "draw": 0.14, "swim": 0.35}      # seconds to get into a pose
+const WALK := 125.0            # how fast people walk and run, units a second
+const RUN := 200.0
 const POSES := {               # people: first frame, how many
 	"stand": [0, 1], "walk": [1, 8], "hit": [9, 3], "dead": [12, 1], "run": [13, 8], "crouch": [21, 1], "sneak": [22, 4], "crawl": [26, 4], "swim": [30, 4], "climb": [34, 4],
 	"carry": [38, 1], "haul": [39, 4], "sleep": [43, 1], "stagger": [44, 2], "eat": [46, 2], "dodge": [48, 2], "aim": [50, 1], "bow": [51, 1], "draw": [52, 1], "faint": [53, 1], "sit": [54, 1], "breathe": [55, 1],
@@ -34,11 +39,6 @@ static var MATERIAL := {       # colours of what things are made of, by a word i
 	"grass": Color(0.72, 0.68, 0.36), "straw": Color(0.94, 0.78, 0.44), "fibre": Color(0.66, 0.66, 0.42), "bark": Color(0.46, 0.34, 0.24), "linen": Color(0.94, 0.90, 0.80), "cloth": Color(0.80, 0.72, 0.58), "feather": Color(0.46, 0.60, 0.66),
 	"scale": Color(0.42, 0.50, 0.36), "plate": Color(0.60, 0.58, 0.50), "bronze": Color(0.98, 0.66, 0.32), "copper": Color(0.98, 0.52, 0.32), "iron": Color(0.60, 0.62, 0.68), "steel": Color(0.80, 0.84, 0.92), "obsidian": Color(0.20, 0.18, 0.26), "flint": Color(0.50, 0.44, 0.40),
 }
-const WIDE := {"held_axe": 2.2, "held_spear": 2.2, "held_torch": 1.1, "held_knife": 1.1, "held_club": 1.3, "held_hammer": 1.1, "held_pick": 1.3, "held_bow": 1.5, "held_shovel": 2.0, "held_rod": 2.3, "held_hoe": 1.6, "held_pot": 1.1,
-	"pack_basket": 1.3, "pack_leather": 1.3, "pack_quiver": 1.3}
-static var where := []         # people: joints of every frame, from art/person.json
-static var spots_of := {}      # direction * 100 + frame -> joints as they lie on the screen
-static var grain: Texture2D
 
 var main: Node2D
 var traits := {}               # what everybody can see about it, set by the host: {"limp": 0.5, "bandage": ["left_arm"], ...}
@@ -46,7 +46,10 @@ var id := 0
 var kind := "player"
 var title := ""
 var goal := Vector2.ZERO       # where the other computer says it is
-var turn := 2                  # the way it faces: 0 right, 2 towards you, 4 left, 6 away
+var aim := PI / 2.0            # the way it wants to face: 0 right, a quarter turn is towards you
+var turn: int:                 # the same in eighths: 0 right, 2 towards you, 4 left, 6 away
+	get: return posmod(roundi(aim / (PI / 4.0)), 8)
+	set(v): aim = wrapf(v * PI / 4.0, -PI, PI)
 var moving := false
 var running := false
 var dead := false
@@ -63,7 +66,27 @@ var winded := false
 var camp := Vector2.INF       # where they wake up after dying
 var was := Vector2.INF
 var view := PI / 2.0           # the way it is drawn facing; turns smoothly
-var way16 := 4
+var way16: int:
+	get: return posmod(roundi(view / (TAU / 16.0)), 16)
+var speed := Vector2.ZERO      # units a second; people and animals need a moment to start and stop
+var spin := 0.0                # how fast it is turning
+var go := 0.0                  # 0 standing to 1 stepping out
+var run := 0.0                 # 0 walking to 1 running
+var fall := 0.0                # 0 upright to 1 lying on its side
+var low := 0.0                 # lying down to rest
+var threat := 0.0
+var dip := 0.0                 # head down to feed or drink
+var air := 0.0                 # 1 flying
+var shown := {}                # the pose on the screen, and the one it came from
+var before := {}
+var mixed := 1.0
+var last_pose := ""
+var heading := PI / 2.0        # as it lies on the ground, which is seen at a slant
+var unseen := 0.0
+var was_goal := Vector2.INF
+var from := Vector2.ZERO
+var gap := 0.08                # seconds between two reports, and since the last
+var goal_age := 0.0
 var pose := "stand"
 var doing := ""                # a short movement such as eating, and how long it still takes
 var doing_for := 0.0
@@ -82,7 +105,7 @@ var layers := {}
 var light: PointLight2D
 var flame: Sprite2D
 var look := ShaderMaterial.new()
-var tool_look := ShaderMaterial.new()
+var figure: Figure             # only those who are seen get a body
 
 # only used by the host
 var bag := {}
@@ -92,60 +115,34 @@ var meat := 0
 var mind := {}
 
 func person() -> bool: return kind == "player"
-func frames() -> int: return PICTURE[kind][3] if PICTURE[kind].size() > 3 else FRAMES
-func ways() -> int: return PICTURE[kind][4] if PICTURE[kind].size() > 4 else 8
 
 func _ready() -> void:
-	since = randf() * 9.0
-	view = turn * PI / 4.0
-	look.shader = load("res://art/person.gdshader" if person() else "res://art/figure.gdshader")
-	look.set_shader_parameter("cloth", Vector3(coat.r, coat.g, coat.b))
+	since = absf(id) * 1.37 if id != 0 else randf() * 9.0
+	view = aim
+	fall = 1.0 if dead and not person() else 0.0
+	look.shader = load("res://art/figure.gdshader")
 	add_child(shadow)
-	if person():
-		if where.is_empty(): where = JSON.parse_string(FileAccess.get_file_as_string("res://art/person.json"))
-		if grain == null: grain = load("res://art/noise.png")
-		look.set_shader_parameter("grain", grain)
-		tool_look.shader = load("res://art/figure.gdshader")
-		for s: Sprite2D in [held_behind, held]:
-			s.material = tool_look
-			s.visible = false
-			s.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		add_child(held_behind)
 	add_child(art)
-	art.material = look
 	if person():
-		for s: Sprite2D in [art, shadow]: s.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		marks = Node2D.new()
 		marks.draw.connect(_draw_marks)
 		add_child(marks)
-		add_child(held)
-	for s: Sprite2D in [shadow, art]:
-		s.hframes = frames()
-		s.vframes = ways()
-	Art.as_shadow(shadow)
-	wear(art, "person_fit" if person() else kind)
-	wear(shadow, "person_shadow" if person() else kind + "_shadow", PICTURE[kind][2])
+		held.visible = false
+		held_behind.visible = false
 	over.draw.connect(_draw_over)
 	over.z_index = 5
 	add_child(over)
 
-func wear(s: Sprite2D, name: String, wide := 1.0) -> void:
-	var t := Art.picture(name)
-	if s.texture == t: return
-	s.texture = t
-	var cell := t.get_width() / float(frames())
-	s.scale = Vector2.ONE * PICTURE[kind][0] * wide * Art.M / cell
-	s.offset = Vector2(0, (0.5 - PICTURE[kind][1]) * cell)
-	if s == art and person(): look.set_shader_parameter("mask", load("res://art/%s_m.png" % name))
-
 func face(way: Vector2) -> void:
-	if way.length() <= 0.05: return
-	turn = posmod(roundi(way.angle() / (PI / 4.0)), 8)
-	if local: exact = way.angle()
-var exact := NAN
+	if way.length() > 0.05: aim = way.angle()
 
 func ahead() -> Vector2:
-	return Vector2.from_angle(turn * PI / 4.0)
+	return Vector2.from_angle(aim)
+
+## Speeds up, slows down or turns towards the speed it wants, never at once
+func push(want: Vector2, grip: float, dt: float) -> Vector2:
+	speed = speed.move_toward(want, grip * dt)
+	return speed
 
 func build() -> String:
 	if body.fat > 17.0: return "person_heavy"
@@ -164,65 +161,135 @@ func much(trait_name: String) -> float:
 	if v is float or v is int: return clampf(v, 0.0, 1.0)
 	return 0.0 if v == null or (v is String or v is Array or v is Dictionary) and v.is_empty() else 1.0
 
+## Walking and running speed, units a second
+func paces() -> Vector2:
+	if person(): return Vector2(WALK, RUN)
+	var s := Species.of(kind)
+	return Vector2(s.walk, s.run)
+
 func _process(dt: float) -> void:
-	if not local:
-		position = goal if position.distance_to(goal) > 260.0 else position.lerp(goal, 1.0 - exp(-14.0 * dt))
+	if not local: _follow(dt)
 	var step := position - was if was != Vector2.INF else Vector2.ZERO
 	var gone := step.length()
 	was = position
 	since += dt
-	if gone < 60.0 and dt > 0.0: pace = lerpf(pace, gone / dt, 1.0 - exp(-9.0 * dt))
-	if moving and not dead: walk += clampf(gone * STEPS[kind], dt * 3.0, dt * 26.0) if gone < 60.0 else 0.0
-	swing = maxf(0.0, swing - dt * 3.2)
+	if gone > 60.0: gone = 0.0
+	pace = lerpf(pace, gone / maxf(dt, 0.001), 1.0 - exp(-12.0 * dt))
+	if pace < 0.5: pace = 0.0
+	# how much of a step and how much of a run is told by what is seen, so it fits on every screen
+	var usual := paces()
+	go = move_toward(go, smoothstep(0.0, usual.x * 0.42, pace), dt * 6.0)
+	run = move_toward(run, smoothstep(lerpf(usual.x, usual.y, 0.22), lerpf(usual.x, usual.y, 0.70), pace), dt * 4.0)
+	swing = maxf(0.0, swing - dt * 2.6)
 	if flash >= 1.0:
 		hurt_at = since
 		if person() and doing == "": play("stagger", 0.28)
 	flash = maxf(0.0, flash - dt * 4.0)
 	doing_for -= dt
 	if doing_for <= 0.0: doing = ""
-	_look_round(step, dt)
-	var f := _person_frame() if person() else _animal_frame()
-	art.frame = way16 * frames() + f
-	shadow.frame = art.frame
-	shadow.self_modulate.a = 0.62 * (1.0 - 0.75 * Thing.night)
-	look.set_shader_parameter("flash", flash)
-	if person(): _dress(f)
-	else:
-		var up: float = traits.get("fly", 0.0) * Art.M
-		art.position.y = -up * TILT
-		shadow.self_modulate.a *= clampf(1.0 - up / 400.0, 0.3, 1.0)
+	if person(): pose = _pose()
+	else: _animal(dt)
+	if not dead:      # turning starts and ends gently
+		var quick: float = 9.0 if person() else clampf(6.5 / sqrt(Species.of(kind).mass * 0.5), 1.8, 7.0)
+		spin = lerpf(spin, clampf(angle_difference(view, aim) * 6.0, -quick, quick), 1.0 - exp(-24.0 * dt))
+		view = wrapf(view + spin * dt, -PI, PI)
+	# the ground is seen at a slant, so a step up or down the screen looks shorter than one sideways
+	var slant := sin(Figure.ELEV)
+	var way := Vector2.from_angle(view)
+	heading = atan2(way.y / slant, way.x)
+	var long: Array = STRIDE.get(kind, [])
+	var unit := 1.0
+	if long.is_empty():
+		long = Gait.stride(kind)
+		unit = PICTURE[kind][0] / Gait.SIZE[kind][0]
+	var stride: float = STEP_OF[pose] if person() and STEP_OF.has(pose) else lerpf(long[0], long[1], run) * maxf(go, 0.4)
+	walk = fposmod(walk + gone / Art.M / (stride * unit * Vector2(way.x, way.y * slant).length() * scale.x), 1.0)
+	if person(): _person(dt)
+	if in_view(): _show(dt)
+	elif figure:
+		unseen += dt
+		if unseen > 12.0: _hide()
 	over.queue_redraw()
 
-func _look_round(step: Vector2, dt: float) -> void:
-	var n := ways()
-	var to := turn * PI / 4.0
-	if n == 8:
-		way16 = turn
-		return
-	if not is_nan(exact) and local: to = exact
-	elif moving and step.length() > dt * 30.0:
-		if absf(angle_difference(step.angle(), to)) < 0.6: to = step.angle()
-	elif absf(angle_difference(view, to)) < 0.42: to = view
-	view = lerp_angle(view, to, 1.0 - exp(-(20.0 if local else 13.0) * dt))
-	var part := TAU / n
-	if absf(angle_difference(view, way16 * part)) > part * 0.62: way16 = posmod(roundi(view / part), n)
+func in_view() -> bool:
+	if not is_visible_in_tree(): return false
+	var wide: float = PICTURE[kind][0] * Art.M * 0.6 + 60.0
+	return get_viewport_rect().grow(wide * get_viewport().get_canvas_transform().get_scale().x).has_point(get_global_transform_with_canvas().origin)
 
-func _animal_frame() -> int:
-	if dead: return 12
-	if swing > 0.0: return 9 + clampi(int((1.0 - swing) * 3.0), 0, 2)
-	return 1 + int(walk) % 8 if moving else 0
+## Glides from one reported place to the next at an even speed
+func _follow(dt: float) -> void:
+	goal_age += dt
+	if goal != was_goal:
+		if was_goal != Vector2.INF: gap = clampf(lerpf(gap, goal_age, 0.3), 0.05, 0.4)
+		was_goal = goal
+		from = position
+		goal_age = 0.0
+	position = goal if from.distance_to(goal) > 260.0 else from.lerp(goal, minf(1.0, goal_age / (gap * 1.25)))
 
-func _person_frame() -> int:
-	pose = _pose()
-	var p: Array = POSES[pose]
+func _animal(dt: float) -> void:
+	var p: int = traits.get("pose", 0) if not moving and swing <= 0.0 and not dead else 0      # 1 resting, 2 threatening, 3 feeding
+	low = move_toward(low, 1.0 if p == 1 else 0.0, dt * (0.9 if p == 1 else 1.5))
+	threat = move_toward(threat, 1.0 if p == 2 else 0.0, dt * 3.0)
+	dip = move_toward(dip, 1.0 if p == 3 else 0.0, dt * 1.6)
+	fall = move_toward(fall, 1.0 if dead else 0.0, dt * (1.8 if dead else 6.0))
+	air = move_toward(air, 1.0 if get_meta("alt", 0.0) > 8.0 else 0.0, dt * 2.2)
+
+func _person(dt: float) -> void:
+	var sort := "free" if pose in FREE else pose
+	if sort != last_pose:
+		before = shown
+		mixed = 1.0 if shown.is_empty() else 0.0
+		last_pose = sort
+	mixed = minf(1.0, mixed + dt / SLOWLY.get(pose, 0.22))
+	var p: Dictionary
+	var f: Array = POSES[pose]
 	match pose:
-		"hit": return p[0] + clampi(int((1.0 - swing) * 3.0), 0, 2)
-		"stagger", "eat": return p[0] + int(since * 5.0) % 2
-		"dodge": return p[0] + (1 if doing_for < doing_all * 0.65 or doing == "" and int(since * 6.0) % 2 == 0 else 0)
-		"walk", "run": return p[0] + int(walk * (0.72 if pose == "run" else 1.0)) % 8
-		"swim": return p[0] + int(since * (5.0 if moving else 2.0)) % 4
-		"sneak", "crawl", "haul", "climb": return p[0] + int(walk * 0.6) % 4
-	return p[0]
+		"stand", "breathe", "walk", "run", "hit": p = Pose.full(Pose.person(walk, go, run, (1.0 - swing) * Pose.SWING if swing > 0.0 else 0.0, since))
+		"stagger", "eat": p = Pose.framed(f[0], 2, 0.5 - 0.5 * cos(since * (9.0 if pose == "eat" else 14.0)), false)
+		"dodge": p = Pose.framed(f[0], 2, clampf((1.0 - doing_for / doing_all) * 2.5, 0.0, 1.0) if doing != "" else 0.5 - 0.5 * cos(since * 9.0), false)
+		"swim": p = Pose.framed(f[0], 4, since * (4.0 if moving else 1.8))
+		"sneak", "crawl", "haul", "climb": p = Pose.framed(f[0], 4, walk * 4.0)
+		_:
+			p = Pose.framed(f[0], 1, 0.0)
+			if not dead:      # nobody is ever quite still
+				var air_in := Vector3(0, sin(since * 1.7) * 0.006, 0)
+				for i in [1, 2, 3, 5]: p.j[i] += air_in
+	var limp := much("limp")
+	if limp > 0.0 and go > 0.0 and sort == "free":
+		var beat := maxf(0.0, sin(walk * TAU)) * limp * go
+		for i in 7: p.j[i] += Vector3(0.05 * beat, -0.055 * beat, 0)
+	shown = Pose.between(before, p, smoothstep(0.0, 1.0, mixed)) if mixed < 1.0 else p
+
+func _show(dt: float) -> void:
+	unseen = 0.0
+	if figure == null:
+		figure = Figure.new()
+		add_child(figure)
+		figure.setup(kind, look, art, shadow)
+		layers.clear()
+	var across := get_global_transform_with_canvas().get_scale().x * get_viewport().get_screen_transform().get_scale().x
+	figure.resolution(across)
+	look.set_shader_parameter("flash", flash)
+	figure.soft.set_shader_parameter("dark", 0.62 * (1.0 - 0.75 * Thing.night))
+	if person():
+		_dress()
+		figure.pose(shown, heading, clampf(-spin * pace * 0.0004, -0.16, 0.16), 0.0)
+		marks.queue_redraw()
+		return
+	figure.skin(kind)
+	var up: float = traits.get("fly", 0.0) * Art.M
+	if up > 0.0: art.position.y = -up * TILT
+	var hit := (1.0 - swing) * Pose.SWING if swing > 0.0 else 0.0
+	var p := Pose.of(kind, walk, go * (1.0 - fall), run, hit, since, dip, low, threat) if kind != "skyrake" else Gait.flyer(fposmod(since * lerpf(1.0, 1.5, run), 1.0), air, hit, since, dip, low, threat)
+	if dead: p = Pose.of(kind, walk, 0.0, 0.0, 0.0, 0.0) if kind != "skyrake" else Gait.flyer(0.0, 0.0, 0.0, 0.0, 0.0, 0.6 * fall, 0.0)
+	figure.pose(p, heading, clampf(-spin * pace * 0.0004, -0.16, 0.16), 1.0 - pow(1.0 - fall, 2.0) if not dead else fall * fall)
+
+func _hide() -> void:
+	art.texture = null
+	shadow.texture = null
+	figure.queue_free()
+	figure = null
+	layers.clear()
 
 func _pose() -> String:
 	if dead: return "dead"
@@ -239,7 +306,7 @@ func _pose() -> String:
 	if much("crawl") > 0.0: return "crawl"
 	if much("crouch") > 0.0: return "sneak" if moving else "crouch"
 	if much("carry") > 0.0: return "haul" if moving else "carry"
-	if moving: return "run" if running and local or not local and pace > 158.0 else "walk"
+	if moving: return "run" if running and local or not local and run > 0.5 else "walk"
 	if much("sit") > 0.0: return "sit"
 	return "breathe" if sin(since * 2.1) > 0.0 else "stand"
 
@@ -247,44 +314,15 @@ func _pose() -> String:
 static func seen(v: Vector3) -> Vector2: return Vector2(v.x, v.z * sin(TILT) - v.y * cos(TILT)) * Art.M
 static func turned(v: Vector3, a: float) -> Vector3: return Vector3(cos(a) * v.x - sin(a) * v.z, v.y, sin(a) * v.x + cos(a) * v.z)
 
-## Every joint of a frame, already turned: [places in metres, tool direction, how far the chest leans, how far the head does]
+## Every joint as it is now, already turned: [places in metres, tool direction, how far the chest leans, how far the head does]
 func joints() -> Array:
-	var f := art.frame % frames()
-	var k := way16 * 100 + f
-	if not spots_of.has(k):
-		var w: Dictionary = where[f]
-		var a := way16 * TAU / 16.0 - PI / 2.0
-		var list := PackedVector3Array()
-		for i in 14: list.append(turned(Vector3(w.j[i * 3], w.j[i * 3 + 1], w.j[i * 3 + 2]), a))
-		spots_of[k] = [list, turned(Vector3(w.tool[0], w.tool[1], w.tool[2]), a), float(w.back), float(w.head)]
-	return spots_of[k]
-
-func layer(name: String, before: Node = marks) -> Sprite2D:
-	if not layers.has(name):
-		var s := Sprite2D.new()
-		s.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		s.material = ShaderMaterial.new()
-		s.material.shader = load("res://art/figure.gdshader")
-		add_child(s)
-		move_child(s, before.get_index())
-		layers[name] = s
-	return layers[name]
-
-## Something stiff: the picture nearest to how it is turned
-func stiff(s: Sprite2D, file: String, at: Vector3, facing: float, tilt: float, first: float) -> void:
-	var t := Art.picture(file)
-	if s.texture != t:
-		s.texture = t
-		s.hframes = 16
-		s.vframes = 7
-		s.scale = Vector2.ONE * WIDE.get(file, 0.9) * Art.M / (t.get_width() / 16.0)
-	s.position = seen(at)
-	s.frame = clampi(roundi((tilt - first) / 30.0), 0, 6) * 16 + posmod(roundi(facing / (TAU / 16.0)), 16)
-	s.visible = true
-
-func tint(s: Sprite2D, c: Color) -> void:
-	s.material.set_shader_parameter("cloth", Vector3(c.r, c.g, c.b))
-	s.material.set_shader_parameter("flash", flash)
+	if shown.is_empty():
+		pose = _pose()
+		_person(1.0)
+	var way := Basis(Vector3.UP, PI / 2.0 - heading)
+	var list := PackedVector3Array()
+	for v: Vector3 in shown.j: list.append(way * v)
+	return [list, way * (shown.tool as Vector3), shown.back, shown.nod]
 
 # ------------------------------------------------------------ clothes and tools
 static func words_of(item: String) -> String:
@@ -339,10 +377,9 @@ func looks() -> Dictionary:
 		l = {"skin": h % 6, "hair": h / 7 % 6, "tone": [0, 0, 1, 2, 3, 0, 2, 4, 1][h / 43 % 9], "beard": h / 11 % 2 == 0, "cloth": h / 101 % 8}
 	return l
 
-func _dress(f: int) -> void:
-	wear(art, build())
-	var j := joints()
-	var facing := way16 * TAU / 16.0
+func _dress() -> void:
+	var shape := build()
+	figure.skin(shape)
 	var l := looks()
 	var cloth: Color = LOOK.cloth[posmod(int(l.cloth), 8)] if l.has("cloth") else coat
 	var tone: Color = LOOK.tone[posmod(int(l.get("tone", 0)), 6)]
@@ -368,94 +405,29 @@ func _dress(f: int) -> void:
 	var grown: int = traits.get("beard", 0)
 	if style != "" and (not on.has("hat") or on.hat[0] in ["hat_band", "hat_straw"]): on.hair = [style, tone]
 	if l.get("beard", false) and grown > 1: on.beard = ["beard_long" if grown > 3 else "beard_short", tone]
-	var dip := 0.0
-	var tilt := 0.0
-	var limp := much("limp")
-	if limp > 0.0 and moving and pose in ["walk", "run", "sneak"]:
-		var beat := maxf(0.0, sin((f - 1) / 8.0 * TAU))
-		dip = beat * 1.6 * limp
-		tilt = beat * 0.07 * limp
-	art.position.y = dip
-	art.rotation = tilt
 	for k: String in ["coat", "armour", "pack", "beard", "hair", "hat"]:
-		if not on.has(k):
-			if layers.has(k): layers[k].visible = false
-			continue
-		if not layers.has(k) and layers.is_empty(): for n: String in ["coat", "armour", "pack", "beard", "hair", "hat"]: layer(n).visible = false      # so that they lie in this order
-		var s := layer(k)
-		if k in ["coat", "armour"]:
-			if s.hframes == 1:
-				s.hframes = 56
-				s.vframes = 16
-			wear(s, on[k][0])
-			s.scale.x = s.scale.y * {"person_heavy": 1.20, "person_strong": 1.07}.get(build(), 1.0)
-			s.frame = art.frame
-			s.visible = true
-		elif k == "pack": stiff(s, on[k][0], j[0][1], facing, rad_to_deg(j[2]), -90.0)
-		else: stiff(s, on[k][0], j[0][2], facing, rad_to_deg(j[3]), -90.0)
-		if not k in ["coat", "armour"]: s.position.y += dip
-		else: s.position.y = dip
-		tint(s, on[k][1])
-	look.set_shader_parameter("cloth", Vector3(cloth.r, cloth.g, cloth.b))
-	look.set_shader_parameter("skin", Vector3(skin.r, skin.g, skin.b))
-	look.set_shader_parameter("hair", Vector3(tone.r, tone.g, tone.b))
-	look.set_shader_parameter("leather", Vector3(leather.r, leather.g, leather.b))
-	look.set_shader_parameter("legs", legs)
-	for k: String in ["wet", "mud", "burnt", "pale", "cold"]: look.set_shader_parameter(k, much(k))
+		if on.has(k):
+			figure.wear(k, on[k][0], on[k][1])
+			if k in ["coat", "armour"]: figure.on[k][2].set_shader_parameter("puff", Figure.PUFF.get(shape, 0.0))
+			layers[k] = figure.on[k][0]
+		else: figure.wear(k, "")
+	var paint := figure.paint
+	paint.set_shader_parameter("cloth", Vector3(cloth.r, cloth.g, cloth.b))
+	paint.set_shader_parameter("flesh", Vector3(skin.r, skin.g, skin.b))
+	paint.set_shader_parameter("hair", Vector3(tone.r, tone.g, tone.b))
+	paint.set_shader_parameter("leather", Vector3(leather.r, leather.g, leather.b))
+	paint.set_shader_parameter("legs", legs)
+	paint.set_shader_parameter("no_hair", on.has("hair") or on.has("hat") and on.hat[0] != "hat_band")
+	paint.set_shader_parameter("no_pelt", on.has("coat") or on.has("armour"))
+	for k: String in ["wet", "mud", "burnt", "pale", "cold"]: paint.set_shader_parameter(k, much(k))
+	for k: String in figure.on: for t: String in ["wet", "mud"]: figure.on[k][2].set_shader_parameter(t, much(t))
 	shadow.visible = pose != "swim"
-	marks.position.y = dip
-	marks.queue_redraw()
-	_take_in_hand(j, facing)
+	_take_in_hand()
 
-func _take_in_hand(j: Array, facing: float) -> void:
+func _take_in_hand() -> void:
 	var there := hold != "" and not dead and not pose in ["sleep", "carry", "haul", "climb", "swim", "eat"]
-	held.visible = false
-	held_behind.visible = false
-	if there:
-		var d: Vector3 = j[1]
-		var hand: Vector3 = j[0][6]
-		var front: bool = (hand + d * 0.2).z > -0.06 or j[2] > 1.2
-		var s := held if front else held_behind
-		var own := "tool_" + hold
-		var sheet := Art.has(own)
-		var file := "held_" + (hold if Art.has("held_" + hold) else held_kind())
-		var level := Vector2(d.x, d.z)
-		var a := level.angle() if level.length() > 0.25 else facing
-		var c := Color.WHITE
-		if sheet and Art.picture(own).get_width() / 13 == Art.picture(own).get_height() / 8:      # made with bake.gd: 13 frames, 8 directions, as the hand of a standing person holds it
-			if s.texture != Art.picture(own):
-				s.texture = Art.picture(own)
-				s.hframes = 13
-				s.vframes = 8
-				s.scale = Vector2.ONE * 2.9 * Art.M / (s.texture.get_width() / 13.0)
-				s.offset = Vector2(0, (0.5 - 0.76) * s.texture.get_width() / 13.0)
-			var w := posmod(roundi(facing / (PI / 4.0)), 8)
-			var old := {9: 9, 10: 10, 11: 11}.get(art.frame % 56, 0) as int
-			s.frame = w * 13 + old
-			s.rotation = 0.0
-			s.position = seen(hand) - seen(turned(Vector3(0.28, 0.98, 0.20) if old == 0 else [Vector3(0.30, 1.58, -0.02), Vector3(0.18, 1.36, 0.42), Vector3(0.05, 1.0, 0.42)][old - 9], w * PI / 4.0 - PI / 2.0))
-			s.visible = true
-		elif sheet:      # one picture, lying from the lower left to the upper right
-			s.texture = Art.picture(own)
-			s.hframes = 1
-			s.vframes = 1
-			s.offset = Vector2.ZERO
-			var long: float = Items.DATA.get(hold, {}).get("long", 0.8)
-			s.scale = Vector2.ONE * long * Art.M / (s.texture.get_width() * 1.2)
-			s.rotation = seen(d).angle() + PI / 4.0
-			s.position = seen(hand + d * long * 0.25)
-			s.visible = true
-		else:
-			s.offset = Vector2.ZERO
-			var tilt := rad_to_deg(acos(clampf(d.y, -1.0, 1.0)))
-			stiff(s, file, hand, a, tilt, 0.0)
-			var row := deg_to_rad(roundf(tilt / 30.0) * 30.0)
-			var col := roundf(a / (TAU / 16.0)) * TAU / 16.0
-			var baked := seen(Vector3(cos(col) * sin(row), cos(row), sin(col) * sin(row)))
-			s.rotation = angle_difference(baked.angle(), seen(d).angle()) if baked.length() > 8.0 else 0.0
-			c = material(hold, Color(0.62, 0.62, 0.62))
-		tool_look.set_shader_parameter("cloth", Vector3(c.r, c.g, c.b))
-		tool_look.set_shader_parameter("flash", flash)
+	held.visible = there
+	figure.wear("held", "held_" + held_kind() if there else "", material(hold, Color(0.62, 0.62, 0.62)) if there else Color.WHITE)
 	var lit := there and held_kind() == "torch" and not traits.has("unlit")
 	if lit and light == null:
 		light = Art.glow(self, 1.9, Color(1.0, 0.66, 0.34), Vector2.ZERO)
@@ -464,6 +436,7 @@ func _take_in_hand(j: Array, facing: float) -> void:
 	light.enabled = lit
 	flame.visible = lit
 	if not lit: return
+	var j := joints()
 	flame.position = seen(j[0][6] + j[1] * 0.42) + Vector2(0, 2)
 	light.position = flame.position * Vector2(1, 0.4)
 	var t := since * 1.0
@@ -493,7 +466,7 @@ static func parts_of(v: Variant) -> Dictionary:
 ## The ends of a body part on the screen, or nothing when it is hidden: [from, to, width]
 func limb(part: String) -> Array:
 	var p: PackedVector3Array = joints()[0]
-	var a := way16 * TAU / 16.0 - PI / 2.0
+	var a := heading - PI / 2.0
 	var front := turned(Vector3(0, 0, 1), a).z
 	if LEFT_FROM.has(part):
 		var i: Array = LEFT_FROM[part]

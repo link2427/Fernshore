@@ -19,6 +19,9 @@ class Brush:
         elif hasattr(v, "is_output"): self.t.links.new(v, to)
         elif isinstance(v, (tuple, list)): to.default_value = (*v, 1.0) if to.type == "RGBA" else v
         else: to.default_value = v
+    def own(self):
+        """The colour the sculpture itself has at that place"""
+        n = self.t.nodes.new("ShaderNodeAttribute"); n.attribute_name = "col"; return n.outputs["Color"]
     def math(self, op, a, b=0.0):
         n = self.t.nodes.new("ShaderNodeMath"); n.operation = op; self.link(a, n.inputs[0]); self.link(b, n.inputs[1]); return Num(self, n.outputs[0])
     def at(self, stretch):
@@ -121,6 +124,30 @@ def duskrunner(j):
     b = Brush("claws"); s = b.noise(70, 4); out[34] = b.done(b.mix((0.022, 0.018, 0.016), (0.12, 0.10, 0.085), b.step(s, 0.4, 0.75)), s, 0.002)
     return out
 
+FEATHERED = {"palecrest": 1.0, "nestrobber": 0.8, "ashstrider": 1.0, "skyrake": 0.45}
+BRISTLY = {"rotback": 1.0}
+SMOOTH = {"gloomfang": 0.45}
+def beast(name):
+    """The other animals: their own colours and marks, with the skin worked out in detail"""
+    out = {}; fine = 1.0 if name in ("longshade", "old_king") else 1.25 if name in ("nestrobber", "gloomfang") else 1.0
+    b = Brush("skin"); c = b.own(); f = b.noise(5 * fine, 9); wr = b.noise(11 * fine, 7, (1, 1, 3.2), 1.3); fold = b.noise(6 * fine, 5, (0.8, 0.8, 4.0), 0.9)
+    if name in FEATHERED or name in BRISTLY:
+        s = b.noise(75, 6, (1, 1, 0.25)); c = b.times(c, b.step(s, 0.25, 0.7) * 0.6 + 0.55); out[1] = b.done(c, s + b.step(wr, 0.25, 0.6) * 0.4, 0.008)
+    else:
+        k = SMOOTH.get(name, 1.0); big, small = b.cells(21 * fine, (1, 1, 0.8)), b.cells(46 * fine)
+        c = b.times(c, b.step(f, 0.3, 0.7) * 0.4 + 0.78); c = b.times(c, b.step(big, 0.0, 0.07) * 0.18 * k + 1 - 0.16 * k); c = b.times(c, b.step(small, 0.0, 0.055) * 0.14 * k + 1 - 0.12 * k); c = b.times(c, b.step(wr, 0.28, 0.56) * 0.34 + 0.74)
+        c = b.mix(c, (0.11, 0.085, 0.058), b.step(b.y + b.noise(11) * 0.16, 0.24, 0.05) * 0.55)
+        out[1] = b.done(c, b.step(big, 0.0, 0.07) * 0.45 * k + b.step(small, 0.0, 0.07) * 0.14 * k + b.step(wr, 0.25, 0.62) * 1.2 + fold * 1.1 + b.noise(150, 3) * 0.10, 0.0065)
+    b = Brush("deco"); s = b.noise(34, 7, (1, 0.5, 1.4)) if name in ("thornwall", "mirehorn", "old_king", "tidejaw", "bellower", "longshade") else b.noise(80, 6, (1, 1, 0.25)); c = b.times(b.own(), b.step(s, 0.26, 0.7) * 0.75 + 0.50); out[2] = b.done(c, s * 1.2 + b.cells(44) * 0.3, 0.009)
+    b = Brush("horn"); s = b.noise(48, 6, (1.4, 0.35, 1.0)); out[3] = b.done(b.times(b.own(), b.step(s, 0.28, 0.7) * 0.70 + 0.55), s + (b.noise(9) * 40.0).sin() * 0.12, 0.005)
+    b = Brush("teeth"); out[4] = b.done(b.times(b.own(), b.noise(80) * 0.5 + 0.7), 0.0)
+    b = Brush("eye"); out[5] = b.done(b.own(), 0.0)
+    b = Brush("soft"); s = b.noise(24, 8); v = b.step((b.noise(9, 7, warp=1.6) - 0.5).abs(), 0.030, 0.005); c = b.times(b.own(), b.step(s, 0.28, 0.7) * 0.55 + 0.68); c = b.times(c, 1.0 - v * 0.35); out[6] = b.done(c, s + v * 0.3 + b.noise(110) * 0.15, 0.008)
+    return out
+
+def coat(j):
+    b = Brush("fur"); s = b.noise(95, 6, (1, 0.3, 1)); return {2: b.done(b.times(b.own(), b.step(s * 0.5 + b.noise(9) * 0.5, 0.3, 0.68) * 0.9 + 0.35), s, 0.010)}
+
 # ------------------------------------------------------------ hair, fur and feathers
 def strands(at, nor, way, long, wide, lift, root, tip, bend=0.25, parts=4):
     """Narrow leaves lying along the body. Gives points, triangles, normals, colours and which point each grows from"""
@@ -141,9 +168,20 @@ def swirl(p, s, seed):
     """Cheap smooth noise in 3D, about -1 to 1"""
     r = np.random.default_rng(seed); return sum(np.sin(p @ (unit(r.normal(size=3)) * s * f) + r.random() * 7) for f in (1, 1.7, 2.6, 3.9)) / 2.6
 
-def dress(kind, V, N, sort, area, j):
+def dress(kind, V, N, sort, area, j, col):
     """In the game's directions: y up, z forward"""
     out = []; J = lambda n: rng.normal(0, 1, (n, 3))
+    if kind == "coat":
+        i = pick(sort == 2, 11000, area); p, n = V[i], N[i]; k = np.clip(0.5 + 0.45 * swirl(p, 24, 2) + rng.normal(0, 0.2, len(i)), 0, 1)
+        arm = np.abs(p[:, 0]) > 0.24; way = np.where(arm[:, None], np.stack([np.sign(p[:, 0]), -0.5 + 0 * k, 0 * k], -1), np.array([[0, -1.0, 0]]))
+        out.append((strands(p, n, way + J(len(i)) * 0.25, rng.uniform(0.030, 0.060, len(i)), 0.0044, rng.uniform(0.12, 0.45, len(i)), tone([0.20] * 3, [0.36] * 3, k), tone([0.36] * 3, [0.86, 0.83, 0.79], k)), i, 0.08))
+    if kind in FEATHERED or kind in BRISTLY:
+        much = FEATHERED.get(kind, 0.8); own = np.clip(col["own"], 0, 1); y, z = V[:, 1], V[:, 2]; bristle = kind in BRISTLY
+        low = {"palecrest": 0.36, "nestrobber": 0.42, "ashstrider": 0.86, "skyrake": 0.40, "rotback": 0.24}[kind]; face = col["head"][2] - (0.02 if kind != "rotback" else 0.3)
+        cover = (sort == 1) & (y > low) & (z < face) & ((np.abs(V[:, 0]) < 0.30) | (kind != "skyrake")); i = pick(cover, int(10000 * much), area); p, n = V[i], N[i]; zz = p[:, 2]
+        way = np.stack([0 * zz, np.where(zz > 0.30, -0.75, -0.22), -np.ones(len(i))], -1) + J(len(i)) * (0.13 if not bristle else 0.22)
+        c = own[i] * rng.uniform(0.70, 1.22, (len(i), 1)); L = np.interp(zz, [-1.0, -0.4, 0.2, face - 0.1, face], [0.13, 0.11, 0.09, 0.06, 0.03]) * rng.uniform(0.7, 1.25, len(i)) * (0.8 if kind == "skyrake" else 1.0)
+        out.append((strands(p, n, way, L, L * (0.12 if not bristle else 0.045) + 0.002, rng.uniform(0.03, 0.22 if not bristle else 0.5, len(i)), c * 0.45, np.clip(c * 1.08, 0, 1)), i, 0.12))
     if kind == "person":
         hd = j["head"]; i = pick(sort == 3, 5200, area); p, n = V[i], N[i]; q = p - hd
         way = np.stack([q[:, 0] * 2.2, -0.55 - 4 * np.maximum(0, 0.10 - q[:, 1]), -0.55 - 0 * q[:, 1]], -1) + J(len(i)) * 0.16; k = np.clip(0.45 + 0.35 * swirl(p, 60, 1) + rng.normal(0, 0.18, len(i)), 0, 1)
@@ -172,15 +210,20 @@ def dress(kind, V, N, sort, area, j):
 # ------------------------------------------------------------
 REST = {"person": {"head": np.array([0, 1.58, 0.05])}, "fernback": {"body": np.array([0, 0.66, 0]), "head": np.array([0, 0.44, 1.0])}, "duskrunner": {"body": np.array([0, 0.83, 0]), "head": np.array([0, 1.30, 0.66])}}
 for name in NAMES:
-    s = stage(16); s.render.image_settings.media_type = "IMAGE"; kind = "person" if name.startswith("person") else name; j = REST[kind]
+    s = stage(16); s.render.image_settings.media_type = "IMAGE"; kind = "person" if name.startswith("person") else name; j = REST.get(kind, {}); own = kind not in REST; kind = "coat" if name == "wear_coat" else kind
     d = open(os.path.join(RAW, name + ".in"), "rb").read(); n, m = np.frombuffer(d, np.int32, 2); at = 8
     def take(k, t=np.float32, many=None):
         global at
         a = np.frombuffer(d, t, (many or n * k), at); at += a.nbytes; return a.reshape(-1, k) if k > 1 else a
-    V, N, UV, gloss, which, much, idx = take(3), take(3), take(2), take(1), take(4), take(4), take(3, np.int32, m)
+    V, N, UV, gloss, which, much, idx = take(3), take(3), take(2), take(1), take(4), take(4), take(3, np.int32, m); paint = np.zeros((n, 3), np.float32)
+    if own:
+        paint = take(4)[:, :3] ** 2.2
+        if kind != "coat": g = paint @ [0.35, 0.5, 0.15]; k = {"ashstrider": 0.85, "nestrobber": 0.72, "gloomfang": 0.8, "rotback": 0.8}.get(name, 0.58); paint = (g[:, None] + (paint - g[:, None]) * k) * [0.80, 0.76, 0.70] * (0.72 if k < 0.6 else 0.85)      # the colours of living things
+        paint = paint.astype(np.float32)
+    j["own"] = paint ** (1 / 2.2); j["head"] = j.get("head", np.array([0, 0, V[np.round(UV[:, 0]) == 5][:, 2].mean() if (np.round(UV[:, 0]) == 5).any() else 9.0]))
     B = np.stack([V[:, 0], -V[:, 2], V[:, 1]], -1); F = idx[:, ::-1]; sort = np.round(UV[:, 0]).astype(int)
-    mats = {"person": person, "fernback": fernback, "duskrunner": duskrunner}[kind](j); order = sorted(mats)
-    mo = Model(); mo.add(B, F, (1, 1, 1)); mo.m = [np.array([order.index(k) for k in sort[F[:, 0]]], np.int32)]
+    mats = beast(kind) if own and kind != "coat" else {"person": person, "fernback": fernback, "duskrunner": duskrunner, "coat": coat}[kind](j); order = sorted(k for k in mats if (sort == k).any())
+    mo = Model(); mo.add(B, F, paint if own else (1, 1, 1)); mo.m = [np.array([order.index(k) for k in sort[F[:, 0]]], np.int32)]
     ob = mo.make([mats[k].m for k in order], name, tuple(range(len(order)))); me = ob.data
     bpy.context.view_layer.objects.active = ob; ob.select_set(True)
     bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.uv.smart_project(angle_limit=1.25, island_margin=0.0015, area_weight=0.6); bpy.ops.object.mode_set(mode="OBJECT")
@@ -199,8 +242,8 @@ for name in NAMES:
     key = np.stack([loop.astype(np.int64), np.round(uv[:, 0] * 16384).astype(np.int64), np.round(uv[:, 1] * 16384).astype(np.int64)], -1); _, first, back = np.unique(key, axis=0, return_index=True, return_inverse=True); back = back.ravel(); src = loop[first]
     e = np.cross(V[idx[:, 1]] - V[idx[:, 0]], V[idx[:, 2]] - V[idx[:, 0]]); fa = np.linalg.norm(e, axis=1) / 2; area = np.zeros(n); [np.add.at(area, idx[:, k], fa / 3) for k in range(3)]
     parts = [[V[src], N[src], UV[src], np.stack([uv[first, 0], 1 - uv[first, 1]], -1), np.concatenate([np.ones((len(src), 3)), gloss[src, None]], 1), which[src], much[src]]]; faces = [back.reshape(-1, 3)[:, ::-1]]; total = len(src)
-    for (p, f, nn, c, grow), i, shine in dress(kind, V, N, sort, area, j):
-        g = i[grow]; q = len(p); parts.append([p, nn, np.stack([np.full(q, 50.0), np.clip(UV[g, 1] * 0.75 + 0.25, 0, 1)], -1), np.zeros((q, 2)), np.concatenate([c, np.full((q, 1), shine)], 1), which[g], much[g]])
+    for (p, f, nn, c, grow), i, shine in dress(kind, V, N, sort, area, j, j):
+        g = i[grow]; q = len(p); parts.append([p, nn, np.stack([50.0 + sort[g], np.clip(UV[g, 1] * 0.75 + 0.25, 0, 1)], -1), np.zeros((q, 2)), np.concatenate([c, np.full((q, 1), shine)], 1), which[g], much[g]])
         faces.append(f + total); total += q
     I = np.concatenate(faces).astype(np.int32)
     with open(os.path.join(RAW, name + ".out"), "wb") as o:

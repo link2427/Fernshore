@@ -73,7 +73,6 @@ static func register() -> void:
 	for k: String in ALL:
 		Actor.FULL[k] = ALL[k].hp
 		Actor.PICTURE[k] = ALL[k].pic
-		Actor.STEPS[k] = ALL[k].step
 
 static func register_items() -> void:
 	for k: String in ITEMS:

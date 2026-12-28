@@ -4,8 +4,8 @@ extends Node2D
 
 const VERSION := "0.5"
 const DAY := 900.0             # seconds in a full day and night
-const WALK := 125.0
-const RUN := 200.0
+const WALK := Actor.WALK
+const RUN := Actor.RUN
 const USE_WAIT := 0.45
 const SAVE_EVERY := 60.0
 const ZOOM := 2.3              # how close the camera starts; the wheel changes it
@@ -286,12 +286,12 @@ func message(what: String, data: Variant) -> void:
 	_told(what, data)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func moved(at: Vector2, turn: int, moving: bool, running: bool) -> void:
+func moved(at: Vector2, aim: float, moving: bool, running: bool) -> void:
 	if not hosting: return
 	var a: Actor = actors.get(multiplayer.get_remote_sender_id())
 	if a == null or a.dead or not at.is_finite() or not mod.values().all(func(m: Module) -> bool: return m.can_move(a)): return
 	a.goal = at.clamp(Vector2.ONE * -500000.0, Vector2.ONE * 500000.0)
-	a.turn = posmod(turn, 8)
+	if is_finite(aim): a.aim = wrapf(aim, -PI, PI)
 	a.moving = moving
 	a.running = running and moving
 
@@ -308,7 +308,7 @@ func snapshot(time: float, day: int, list: Array, herd := PackedInt32Array(), wh
 		if a == null: a = add_player(id, e[8]) if e[1] == "player" else add_actor(id, e[1], e[2])
 		if not a.local:
 			a.goal = e[2]
-			a.turn = e[3]
+			a.aim = e[3]
 			a.moving = e[4]
 		a.dead = e[5]
 		a.hold = e[6]
@@ -321,11 +321,11 @@ func snapshot(time: float, day: int, list: Array, herd := PackedInt32Array(), wh
 		seen[id] = true
 		var f := herd[i + 3]
 		var a: Actor = actors.get(id)
-		if a == null or a.kind != Species.ORDER[f >> 8]:
+		if a == null or a.kind != Species.ORDER[f >> 8 & 255]:
 			if a: drop_actor(id)
-			a = add_actor(id, Species.ORDER[f >> 8], Vector2(herd[i + 1], herd[i + 2]))
+			a = add_actor(id, Species.ORDER[f >> 8 & 255], Vector2(herd[i + 1], herd[i + 2]))
 		a.goal = Vector2(herd[i + 1], herd[i + 2])
-		a.turn = f & 7
+		a.aim = wrapf((f >> 16 & 255) * TAU / 256.0, -PI, PI)
 		a.moving = f & 8 != 0
 		a.dead = f & 16 != 0
 		a.running = f & 32 != 0
@@ -685,7 +685,7 @@ func _process(dt: float) -> void:
 	if send_wait <= 0.0:
 		send_wait = 0.06
 		if hosting: _send_snapshot()
-		elif not me.dead: moved.rpc_id(1, me.position, me.turn, me.moving, me.running)
+		elif not me.dead: moved.rpc_id(1, me.position, me.aim, me.moving, me.running)
 
 func _send_snapshot() -> void:
 	if multiplayer.get_peers().is_empty(): return
@@ -698,9 +698,9 @@ func _send_snapshot() -> void:
 		for a: Actor in actors.values():
 			if a.kind != "player":
 				if a.position.distance_to(to.goal) < (SEND if whole else 800.0):
-					herd.append_array([a.id, roundi(a.position.x), roundi(a.position.y), a.turn | int(a.moving) << 3 | int(a.dead) << 4 | int(a.running) << 5 | Species.ORDER.find(a.kind) << 8, ceili(a.hp)])
+					herd.append_array([a.id, roundi(a.position.x), roundi(a.position.y), posmod(roundi(a.aim / TAU * 256.0), 256) << 16 | int(a.moving) << 3 | int(a.dead) << 4 | int(a.running) << 5 | Species.ORDER.find(a.kind) << 8, ceili(a.hp)])
 				continue
-			list.append([a.id, a.kind, a.position.round(), a.turn, a.moving, a.dead, a.hold, a.hp, a.title, a.body.fat if a.body else 0.0, a.body.muscle if a.body else 0.0])
+			list.append([a.id, a.kind, a.position.round(), snappedf(a.aim, 0.01), a.moving, a.dead, a.hold, a.hp, a.title, a.body.fat if a.body else 0.0, a.body.muscle if a.body else 0.0])
 		snapshot.rpc_id(to.id, clock, days, list, herd, whole)
 
 func _host_step(dt: float) -> void:
