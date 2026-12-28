@@ -393,7 +393,7 @@ func _light(list: Array) -> void:
 	for c: Vector2i in list:
 		for id: int in main.island.near(middle(c), CELL * 0.7):
 			var t: Dictionary = main.island.things[id]
-			if t.left > 0 and t.kind != "rock" and Items.THINGS[t.kind].get("burns", t.kind in ["tree", "bush", "tuft"]): ids.append(id)
+			if t.left > 0 and t.kind != "rock" and Items.THINGS[t.kind].get("burns", t.kind in ["tree", "bush", "tuft"] or t.kind.begins_with("herb")): ids.append(id)
 	main.tell_all("sky_fire", [list, ids])
 	for id: int in ids:
 		if main.island.changed.has(id): main.island.changed[id][1] = Items.THINGS[main.island.things[id].kind].back * rng.randf_range(2.0, 4.0)
