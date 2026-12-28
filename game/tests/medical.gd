@@ -34,6 +34,10 @@ func wounds() -> void:
 	check("health goes down as before", absf(me.hp - 88.0) < 1.5, me.hp)
 	check("others see it", me.traits.wounds == {"left_arm": "cut"}, me.traits)
 	check("weaker arm", main.strength(me) < me.body.strength() * 0.99)
+	main.harm(me, 8.0, true, {"kind": "claw", "part": "belly"})
+	med.wound(me, "puncture", "belly", 0.3)
+	check("one blow, one wound, of the kind that is told", p.wounds.size() == 2 and p.wounds[1].kind == "puncture", p.wounds.size())
+	p.wounds.pop_back()
 	main.harm(me, 1.0, false, {"kind": "hunger"})
 	check("hunger makes no wound", p.wounds.size() == 1)
 	med.wound(me, "bite", "left_leg", 0.7)
@@ -116,6 +120,7 @@ func ills() -> void:
 	check("parasites stay", p.ill.has("parasites"))
 	p.ill.clear()
 	med.wound(main.me, "concussion", "head", 0.6)
+	check("the HUD can list it", med.effects().any(func(e: Dictionary) -> bool: return e.name == "Injured"))
 	check("concussion blurs", med.sight(main.me).blur > 0.4)
 	med.knock(main.me, 3.0)
 	check("fainted: no moving, no acting", not main.can_move(main.me) and not main.can_act(main.me) and main.me.traits.faint)
@@ -168,7 +173,7 @@ func sleeping() -> void:
 	main.clock = 0.5
 	p.tired = 5.0
 	main.ask("medical_sleep")
-	check("rested by day: only sits down", p.sleep == 1 and main.me.traits.has("rest"))
+	check("rested by day: only sits down", p.sleep == 1 and main.me.traits.has("sit"))
 	main.harm(main.me, 5.0, true, {"kind": "claw"})
 	check("being hurt gets you up", p.sleep == 0)
 	main.clock = 0.0

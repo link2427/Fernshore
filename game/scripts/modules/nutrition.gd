@@ -106,3 +106,13 @@ func save_player(a: Actor) -> Variant: return of(a).duplicate()
 func load_player(a: Actor, d: Variant) -> void: of(a).merge(d, true)
 func revived(a: Actor) -> void:
 	for k: String in STORES: of(a)[k] = maxf(of(a)[k], 25.0)
+
+## For the HUD, as in Medical
+func effects() -> Array:
+	var p := of(main.me)
+	var list := []
+	for k: String in STORES:
+		if p[k] < 15.0: list.append({"icon": {"salt": "salt", "fat": "fat", "c": "vitamin", "d": "vitamin"}.get(k, "stomach"), "name": "Low " + (STORES[k][2] if k in ["c", "d"] else STORES[k][2].to_lower()).replace("Vitamin", "vitamin"), "bad": low(p, k), "tip": [["down", LACK[k]]]})
+	var b: Body = main.me.body
+	if b.starving(): list.append({"icon": "stomach", "name": "Starving", "bad": 1.0})
+	return list

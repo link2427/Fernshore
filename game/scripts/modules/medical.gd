@@ -80,6 +80,7 @@ var rng := RandomNumberGenerator.new()
 var rush := 1.0                # how fast time goes now; everybody knows it
 var sight_layer := CanvasLayer.new()
 var sight_mat := ShaderMaterial.new()
+var last_blow := [0, 0, 0]     # who was hit, in which frame, which wound that made
 var pull := 0.0                # a second for the slow, chancy things
 
 static func fresh() -> Dictionary:
@@ -143,6 +144,15 @@ func wound(a: Actor, kind: String, part: String, bad: float, dirty := 0.2) -> vo
 	var p := of(a)
 	var k: Dictionary = KINDS[kind]
 	bad = clampf(bad, 0.05, 1.0)
+	if last_blow[0] == a.id and last_blow[1] == Engine.get_process_frames() and last_blow[2] > 0:      # main.harm made a wound just now and somebody knows better what it is
+		var id: int = last_blow[2]
+		last_blow[2] = 0
+		for w: Dictionary in p.wounds:
+			if w.id != id: continue
+			w.merge({"kind": kind, "part": part, "bad": maxf(bad, w.bad), "worst": maxf(bad, w.bad), "bleed": k.bleed * maxf(bad, w.bad), "dirt": clampf(k.dirt + dirty * float(k.open), 0.0, 1.0)}, true)
+			w.back = w.back and part in ["chest", "belly"] and k.open
+			_seen(a, p)
+			return
 	for w: Dictionary in p.wounds:      # the same again makes it worse; that also keeps the list short
 		if w.part == part and w.kind == kind and (not k.open or w.bad < 0.2 or p.wounds.size() > 11):
 			w.bad = minf(1.0, w.bad + bad * 0.7)
@@ -262,7 +272,7 @@ func strength(a: Actor) -> float:
 	return maxf(0.2, n)
 
 func can_act(a: Actor) -> bool: return not (a.traits.has("faint") or a.traits.has("sleep"))
-func can_move(a: Actor) -> bool: return not (a.traits.has("faint") or a.traits.has("sleep") or a.traits.has("rest"))
+func can_move(a: Actor) -> bool: return not (a.traits.has("faint") or a.traits.has("sleep") or a.traits.has("sit"))
 
 func hurt_player(a: Actor, n: float, how: Dictionary) -> float:
 	var kind: String = how.get("kind", "")
@@ -276,7 +286,10 @@ func hurt_player(a: Actor, n: float, how: Dictionary) -> float:
 	var heavy := n >= 16.0 and rng.randf() < n / 45.0
 	var what: String = FROM.get(kind, FROM[""])[1 if heavy else 0]
 	if part == "head" and what in ["bruise", "fracture"] and n >= 9.0: what = "concussion"
+	var before: int = p.next
+	last_blow = [0, 0, 0]
 	wound(a, what, part, n / 40.0 * rng.randf_range(0.75, 1.3), how.get("dirt", 0.2))
+	if p.next > before: last_blow = [a.id, Engine.get_process_frames(), before]
 	p.calm = maxf(0.0, p.calm - n * 0.6)
 	if n > 30.0 and rng.randf() < 0.5: knock(a, 6.0)
 	return n
@@ -673,7 +686,7 @@ func _luck(a: Actor, p: Dictionary) -> void:
 	if p.damp > 70.0 and not p.ill.has("pneumonia") and rng.randf() < 0.004: sicken(a, "pneumonia", 0.35)
 	if a.position.x > 200000.0:
 		if not p.ill.has("cave_lung") and rng.randf() < 0.0007 * rule: sicken(a, "cave_lung", 0.3)
-	elif main.island.has_method("biome") and str(main.island.call("biome", a.position)) in ["swamp", "marsh"]:
+	elif main.island.has_method("biome") and str(main.island.call("biome", a.position)) in ["swamp", "marsh", "mangrove"]:
 		if not p.ill.has("marsh_fever") and rng.randf() < 0.002 * rule * (0.3 if near_fire(a.position) else 1.0): sicken(a, "marsh_fever", 0.4)
 
 ## While everybody sleeps, time runs faster for all
@@ -702,7 +715,7 @@ func _seen(a: Actor, p: Dictionary) -> void:
 	show(a, "pale", p.blood < 60.0)
 	show(a, "faint", p.faint > 0.0)
 	show(a, "sleep", p.sleep == 2)
-	show(a, "rest", p.sleep == 1)
+	show(a, "sit", p.sleep == 1)
 	show(a, "scars", p.marks.map(func(m: Array) -> Array: return [m[0], m[1]]))
 
 ## A trait that is there only when there is something to see
@@ -729,3 +742,40 @@ func step(dt: float) -> void:
 var held := 0.0
 var seen := {}
 func a_out() -> bool: return main.me.traits.has("faint") or main.me.traits.has("down") or main.me.dead
+
+# ------------------------------------------------------------ for the HUD and the tooltips
+## What is wrong with this computer's player: [{"icon", "name", "bad": 0..1, "tip": [[sign, words]]}]
+func effects() -> Array:
+	var p := of(main.me)
+	var list := []
+	var lost := 0.0
+	var worst := 0.0
+	var tips := []
+	for w: Dictionary in p.wounds:
+		lost += w.bleed
+		worst = maxf(worst, w.bad)
+		tips.append(["broken_bone" if w.kind == "fracture" else "infection" if stage(w) > 1 else "pain", title(w)])
+	if not tips.is_empty(): list.append({"icon": "pain", "name": "Injured", "bad": worst, "tip": tips})
+	if lost > 0.02: list.append({"icon": "bleeding", "name": "Bleeding", "bad": clampf(lost * 3.0, 0.2, 1.0)})
+	if p.wounds.any(func(w: Dictionary) -> bool: return stage(w) > 0): list.append({"icon": "infection", "name": "Infection", "bad": p.wounds.map(func(w: Dictionary) -> float: return w.germs).max()})
+	if p.blood < 75.0: list.append({"icon": "blood", "name": "Blood loss", "bad": 1.0 - p.blood / 100.0})
+	for i: String in p.ill: list.append({"icon": "poison" if i == "poison" else "sick", "name": ILLS[i].name, "bad": p.ill[i]})
+	if p.core < 36.2: list.append({"icon": "cold", "name": "Shivering" if p.core > 35.0 else "Hypothermia", "bad": clampf((37.0 - p.core) / 4.0, 0.0, 1.0), "tip": [["temperature", "%.1f °C" % p.core]]})
+	elif p.core > 38.4: list.append({"icon": "heat", "name": "Overheating" if p.core < 40.0 else "Heatstroke", "bad": clampf((p.core - 37.5) / 3.5, 0.0, 1.0), "tip": [["temperature", "%.1f °C" % p.core]]})
+	if p.wet > 0.25: list.append({"icon": "wet", "name": "Wet", "bad": p.wet})
+	if p.tired > 65.0: list.append({"icon": "sleep", "name": "Tired" if p.tired < 90.0 else "Exhausted", "bad": p.tired / 100.0})
+	if p.calm < 35.0: list.append({"icon": "fear", "name": "Afraid", "bad": 1.0 - p.calm / 50.0})
+	return list
+
+const DOES := {"dress": "Dresses wounds", "close": "Closes wounds", "splint": "Holds a broken bone", "clean": "Cleans wounds", "germs": "Fights infection", "clot": "Slows bleeding", "bone": "Mends bones", "salve": "Soothes burns and bruises",
+	"still": "Dulls pain", "calm": "Calms", "drowsy": "Makes sleepy", "poison": "Poisonous", "c": "Vitamin C"}
+
+## What a medicine does, a line for each thing. Nothing for a herb this player has not tried
+func does(item: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	if HERBS.has(item) and not of(main.me).known.has(item): return out
+	var m: Dictionary = Items.DATA.get(item, {}).get("medicine", {})
+	for k: String in m:
+		if DOES.has(k): out.append(DOES[k])
+	for i: String in m.get("cure", {}): out.append("Against " + ILLS[i].name.to_lower())
+	return out

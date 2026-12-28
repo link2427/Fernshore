@@ -10,8 +10,8 @@ const SHAPE := {
 	"head": [Vector2(100, 34), Vector2(23, 29)],
 	"chest": [Vector2(76, 72), Vector2(124, 72), Vector2(139, 82), Vector2(134, 132), Vector2(66, 132), Vector2(61, 82)],
 	"belly": [Vector2(67, 135), Vector2(133, 135), Vector2(137, 178), Vector2(118, 190), Vector2(82, 190), Vector2(63, 178)],
-	"left_arm": [Vector2(142, 84), Vector2(153, 94), Vector2(160, 140), Vector2(170, 186), Vector2(163, 199), Vector2(153, 194), Vector2(146, 146), Vector2(138, 118)],
-	"left_leg": [Vector2(104, 192), Vector2(119, 192), Vector2(137, 182), Vector2(134, 250), Vector2(128, 316), Vector2(136, 328), Vector2(110, 328), Vector2(109, 256)],
+	"left_arm": [Vector2(142, 84), Vector2(153, 94), Vector2(160, 140), Vector2(168, 180), Vector2(174, 196), Vector2(168, 210), Vector2(157, 207), Vector2(153, 190), Vector2(144, 146), Vector2(138, 118)],
+	"left_leg": [Vector2(104, 192), Vector2(119, 192), Vector2(137, 182), Vector2(133, 250), Vector2(127, 310), Vector2(142, 324), Vector2(140, 334), Vector2(109, 334), Vector2(108, 256)],
 }
 const NECK := [Vector2(91, 60), Vector2(109, 60), Vector2(112, 71), Vector2(88, 71)]
 var state := {}                # part -> {"bad": 0..1, "bleed": bool, "germs": 0..1, "dress": bool, "splint": bool, "scar": bool}
@@ -27,10 +27,17 @@ func _init() -> void:
 		shapes[k] = PackedVector2Array(SHAPE[k])
 	for k: String in ["arm", "leg"]:
 		shapes["right_" + k] = PackedVector2Array(SHAPE["left_" + k].map(func(p: Vector2) -> Vector2: return Vector2(200.0 - p.x, p.y)))
+	for k: String in shapes: shapes[k] = soft(shapes[k])
 	var round := PackedVector2Array()
 	for i in 28: round.append(SHAPE.head[0] + Vector2(cos(i * TAU / 28.0), sin(i * TAU / 28.0)) * SHAPE.head[1])
 	shapes["head"] = round
 	mouse_exited.connect(func() -> void: _hover(""))
+
+## Rounds the corners: a little smaller, then as big again
+static func soft(p: PackedVector2Array) -> PackedVector2Array:
+	var less := Geometry2D.offset_polygon(p, -5.5, Geometry2D.JOIN_ROUND)
+	if less.is_empty(): return p
+	return Geometry2D.offset_polygon(less[0], 5.5, Geometry2D.JOIN_ROUND)[0]
 
 func show_state(s: Dictionary, chosen: String) -> void:
 	state = s

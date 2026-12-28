@@ -66,7 +66,7 @@ func hurt_player(a: Actor, n: float, how: Dictionary) -> float:
 	a.hp = 1.0
 	a.moving = false
 	let_go(a)
-	Medical.show(a, "down", true)
+	a.traits.down = 1.0
 	main.mod.medical.wake(a)
 	main.tell_all("hurt", [a.id, a.position, roundi(n)])
 	main.tell_all("note", a.title + " is down")
@@ -158,24 +158,29 @@ func _x(a: Actor) -> void:
 	for b: Actor in mates:
 		if (b.traits.has("down") or b.traits.has("faint")) and not b.traits.has("carried"):
 			Medical.show(a, "carrying", b.id)
+			a.traits.carry = true
 			Medical.show(b, "carried", a.id)
 			return
 	for o: Dictionary in main.mod.objects.near(a.position, 64.0, "big_log"):
 		if o.data.held.size() > 1: continue
 		o.data.held.append(a.id)
 		Medical.show(a, "hauling", o.id)
+		a.traits.carry = true
 		main.mod.objects.changed(o.id)
 		return
 	if not mates.is_empty(): main.tell(a.id, "coop_open", mates[0].id)
 
 ## Host: puts down whoever or whatever a carries, and gets a out of somebody's arms
 func let_go(a: Actor) -> void:
+	if a.traits.has("carrying") or a.traits.has("hauling"): a.traits.erase("carry")
 	if a.traits.has("carrying"):
 		var b: Actor = main.actors.get(a.traits.carrying)
 		if b: b.traits.erase("carried")
 	if a.traits.has("carried"):
 		var b: Actor = main.actors.get(a.traits.carried)
-		if b: b.traits.erase("carrying")
+		if b:
+			b.traits.erase("carrying")
+			b.traits.erase("carry")
 	if a.traits.has("hauling"):
 		var o: Dictionary = main.mod.objects.all.get(a.traits.hauling, {})
 		if not o.is_empty():
@@ -221,6 +226,7 @@ func host_step(dt: float) -> void:
 			continue
 		downed[id] -= dt
 		a.hp = maxf(1.0, minf(a.hp, 5.0))
+		a.traits.down = snappedf(clampf(downed[id] / DOWN, 0.05, 1.0), 0.05)
 		if downed[id] <= 0.0: main.harm(a, 999.0, false, {"kind": "too late"})
 	for a: Actor in main.players():
 		if a.traits.has("carrying"):

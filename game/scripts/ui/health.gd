@@ -25,7 +25,7 @@ func _init(m: Node2D, friend := 0) -> void:
 		refresh())
 	var list := UI.column([], 4)
 	for k: String in ["Health", "Blood", "Temperature", "Rest", "Calm"]: list.add_child(measure(vitals, k, UI.BAD if k in ["Health", "Blood"] else UI.GOOD))
-	var right := UI.column([list, UI.scroll(wounds, 178.0), things], 10)
+	var right := UI.column([list, UI.scroll(wounds, 216.0), things], 10)
 	right.custom_minimum_size.x = WIDE
 	things.custom_minimum_size.x = WIDE
 	var injuries := UI.row([figure, right], 20)
@@ -72,6 +72,15 @@ func put(to: Dictionary, name: String, value: float, words: String) -> void:
 	to[name][0].value = value
 	to[name][1].text = words
 
+## The same, in red when it runs low
+func put_store(name: String, value: float, words: String) -> void:
+	put(stores, name, value, words)
+	var bad := value < 15.0
+	if stores[name].size() < 3: stores[name].append(false)
+	if stores[name][2] == bad: return
+	stores[name][2] = bad
+	stores[name][0].add_theme_stylebox_override("fill", UI.box(UI.BAD if bad else UI.GOOD, 0, 4))
+
 func refresh() -> void:
 	if main.me == null: return
 	var on: Actor = main.me if who == 0 else main.actors.get(who)
@@ -89,6 +98,7 @@ func refresh() -> void:
 	# the lists are only made anew when something changed, so a click is never lost
 	var list := []
 	for w: Dictionary in p.wounds: list.append([w, main.mod.medical.options(main.me, on, w, main.mod.medical.of(main.me).known)])
+	list.sort_custom(func(m: Array, n: Array) -> bool: return m[0].bleed * 4.0 + m[0].germs + m[0].bad > n[0].bleed * 4.0 + n[0].germs + n[0].bad)
 	var now := str([part, p.ill.keys().map(func(i: String) -> Array: return [i, roundi(p.ill[i] * 20.0)]), main.me.bag, p.marks.size(),
 		list.map(func(l: Array) -> Array: return [l[0].id, state_of(l[0]), roundi(l[0].bad * 20.0), l[1]])])
 	if now == shown: return
@@ -111,7 +121,7 @@ func refresh() -> void:
 		if who != 0: things.add_child(UI.slot(i, n, func() -> void: give(i)))
 		elif Items.DATA.get(i, {}).has("medicine") and main.mod.medical.can_take(main.me, i):
 			var b := UI.button("%s  %d" % [Items.NAMES[i], n], func() -> void: treat(i, -1), "quiet", i)
-			b.tooltip_text = "Swallow"
+			b.tooltip_text = "\n".join(main.mod.medical.does(i))
 			things.add_child(b)
 	if who != 0:
 		for i: String in Items.ORDER:
@@ -136,9 +146,9 @@ func _wound(w: Dictionary, can: Array) -> Control:
 	bar.custom_minimum_size.x = 70
 	var acts := HFlowContainer.new()
 	for c: Array in can:
-		var b := UI.button(c[1], func() -> void: treat(c[0], w.id), "normal" if Medical.HANDS.has(c[0]) else "main")
+		var b := UI.button(c[1], func() -> void: treat(c[0], w.id), "quiet" if Medical.HANDS.has(c[0]) else "normal")
 		b.disabled = c[2] != ""
-		b.tooltip_text = c[2]
+		b.tooltip_text = c[2] if c[2] != "" else "\n".join(main.mod.medical.does(c[0]))
 		acts.add_child(b)
 	var rows := [UI.row([UI.text(Medical.title(w)), state, bar])]
 	if not can.is_empty(): rows.append(acts)
@@ -163,10 +173,10 @@ func _numbers() -> void:
 	var b: Body = main.me.body
 	var n: Dictionary = main.mod.nutrition.of(main.me)
 	put(stores, "Energy", b.energy / Body.ENERGY_MAX * 100.0, "%d kcal" % roundi(b.energy))
-	put(stores, "Protein", b.protein, "%d%%" % roundi(b.protein))
+	put_store("Protein", b.protein, "%d%%" % roundi(b.protein))
 	put(stores, "Water", b.water, "%d%%" % roundi(b.water))
 	put(stores, "Stomach", b.full, "%d%%" % roundi(b.full))
-	for k: String in Nutrition.STORES: put(stores, Nutrition.STORES[k][2], n[k], "%d%%" % roundi(n[k]))
+	for k: String in Nutrition.STORES: put_store(Nutrition.STORES[k][2], n[k], "%d%%" % roundi(n[k]))
 	var t: Dictionary = main.mod.nutrition.type(main.me)
 	kind.text = t.name
 	put(build, "Muscle", b.muscle / 48.0 * 100.0, "%.1f kg" % b.muscle)
