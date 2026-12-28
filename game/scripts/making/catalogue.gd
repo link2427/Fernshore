@@ -3,7 +3,7 @@ class_name Catalogue extends RefCounted
 
 ## Tags that stand for "any of these" in recipes
 const TAGS := {"blade": "Blade", "shaft": "Shaft", "binding": "Binding", "hafting": "Heavy head", "skin": "Skin", "weave": "Weave", "plank": "Timber", "tip": "Point",
-	"meat": "Raw meat", "fish": "Raw fish", "fat": "Fat", "fruit": "Fruit", "veg": "Vegetable", "starch": "Starch", "cover": "Covering", "pot": "Pot", "seed": "Seed", "smoke": "Kindling"}
+	"meat": "Raw meat", "fish": "Raw fish", "fat": "Fat", "fruit": "Fruit", "veg": "Vegetable", "starch": "Starch", "cover": "Covering", "pot": "Pot", "seed": "Seed", "smoke": "Kindling", "spin": "Fibre"}
 
 # item: [name, kilos, litres, tags, more]. mat = how a material changes what is made from it: [damage, how long it lasts]
 static var ITEMS := {
@@ -11,13 +11,13 @@ static var ITEMS := {
 	"stick": ["Stick", 0.35, 1.0, ["shaft", "smoke"], {"mat": [1.0, 1.0]}],
 	"bamboo": ["Bamboo", 0.3, 1.4, ["shaft"], {"mat": [0.95, 1.25], "fuel": 25.0}],
 	"wood": ["Wood", 1.6, 3.0, ["plank", "shaft"], {"mat": [1.08, 1.5]}],
-	"fibre": ["Fibre", 0.06, 0.4, ["binding", "weave", "smoke"], {"mat": [1.0, 0.85]}],
+	"fibre": ["Fibre", 0.06, 0.4, ["binding", "weave", "smoke", "spin"], {"mat": [1.0, 0.85]}],
 	"reed": ["Reed", 0.1, 0.8, ["weave", "cover"], {"fuel": 10.0}],
 	"bark": ["Bark", 0.2, 0.8, ["cover", "smoke"], {"fuel": 20.0}],
 	"big_leaf": ["Broad leaf", 0.08, 0.6, ["cover"], {}],
 	"moss": ["Moss", 0.05, 0.6, ["smoke"], {}],
 	"resin": ["Resin", 0.1, 0.1, [], {"fuel": 40.0}],
-	"flax": ["Flax", 0.1, 0.8, [], {}],
+	"flax": ["Flax", 0.1, 0.8, ["spin"], {}],
 	"straw": ["Straw", 0.1, 1.0, ["weave", "cover", "smoke"], {"fuel": 8.0}],
 	# from the ground
 	"stone": ["Stone", 0.8, 0.5, ["blade", "hafting"], {"mat": [1.0, 1.0]}],
@@ -249,7 +249,7 @@ static var RECIPES := {
 	"poison_dart": ["Weapons", {"stick": 1, "poison": 1, "feather": 1}, {"makes": 6}],
 	# materials
 	"leather_strip": ["Materials", {"leather": 1}, {"makes": 6}],
-	"thread": ["Materials", {"fibre": 2}, {"makes": 2}],
+	"thread": ["Materials", {"#spin": 2}, {"makes": 2}],
 	"rope": ["Materials", {"fibre": 6}, {}],
 	"mat": ["Materials", {"#weave": 5}, {}],
 	"flint_blade": ["Materials", {"flint": 1}, {"at": "knapping_stone", "time": 8.0, "makes": 2, "skill": ["knapping", 0.02]}],
@@ -318,6 +318,18 @@ static var RECIPES := {
 	"salted_meat": ["Food", {"raw_meat": 2, "salt": 1}, {"makes": 2}],
 	"salted_fish": ["Food", {"#fish": 2, "salt": 1}, {"makes": 2}],
 	"pemmican": ["Food", {"dried_meat": 1, "tallow": 1, "dried_berries": 1}, {}],
+	"dried_meat": ["Food", {"#meat": 1}, {"at": "drying_rack", "time": 140.0}],
+	"dried_fish": ["Food", {"#fish": 1}, {"at": "drying_rack", "time": 120.0}],
+	"dried_berries": ["Food", {"berries": 2}, {"at": "drying_rack", "time": 90.0, "makes": 2}],
+	"dried_mushroom": ["Food", {"mushroom": 2}, {"at": "drying_rack", "time": 90.0, "makes": 2}],
+	"dried_herb": ["Food", {"herb": 2}, {"at": "drying_rack", "time": 80.0, "makes": 2}],
+	"smoked_meat": ["Food", {"#meat": 1}, {"at": "smokehouse", "time": 100.0}],
+	"smoked_fish": ["Food", {"#fish": 1}, {"at": "smokehouse", "time": 90.0}],
+	"sour_greens": ["Food", {"greens": 3, "salt": 1}, {"at": "jars", "time": 200.0, "makes": 3}],
+	"berry_wine": ["Food", {"#fruit": 4}, {"at": "jars", "time": 280.0, "makes": 2}],
+	"mead": ["Food", {"honey": 2}, {"at": "jars", "time": 280.0, "makes": 2}],
+	"yoghurt": ["Food", {"milk": 1}, {"at": "jars", "time": 80.0}],
+	"cheese": ["Food", {"milk": 2, "salt": 1}, {"at": "jars", "time": 240.0, "makes": 2}],
 }
 # what else comes out of a recipe
 const ALSO := {"raw_meat": {"hide": 1, "bone": 1, "sinew": 1}, "dough": {"waterskin": 1}, "charcoal": {"ash": 1}}

@@ -39,6 +39,8 @@ const LIST := {
 	"fibre_shirt": ["shirt", Color(0.40, 0.38, 0.16), K.STRAW, ""], "cloth_shirt": ["shirt", CLOTH, K.CLOTH, ""], "hide_tunic": ["shirt", K.HIDE, K.SOFT, "belt"], "leather_coat": ["shirt", K.LEATHER, K.SOFT, "long"], "fur_coat": ["shirt", FURRY, K.FUR, "long"], "bone_armour": ["shirt", K.LEATHER, K.SOFT, "ribs"], "copper_armour": ["shirt", K.LEATHER, K.SOFT, "scales"],
 	"fibre_skirt": ["skirt"], "cloth_trousers": ["trousers", CLOTH, K.CLOTH], "leather_trousers": ["trousers", K.LEATHER, K.SOFT], "fur_trousers": ["trousers", FURRY, K.FUR], "sandals": ["shoes", K.CORD, K.WEAVE, 0], "leather_boots": ["shoes", K.LEATHER, K.SOFT, 1], "fur_boots": ["shoes", FURRY, K.FUR, 2], "leather_gloves": ["gloves", K.LEATHER, K.SOFT, true], "fur_mittens": ["gloves", FURRY, K.FUR, false],
 	"reed_cloak": ["cloak", Color(0.38, 0.34, 0.14), K.STRAW], "leather_cloak": ["cloak", K.LEATHER, K.SOFT], "fur_cloak": ["cloak", FURRY, K.FUR], "back_basket": ["pack", "basket"], "hide_pack": ["pack", "hide"], "framed_pack": ["pack", "frame"],
+	"campfire": ["fire"], "unknown": ["covered"],
+	"slot_head": ["hat", K.STONE, K.PLAIN, "cap"], "slot_body": ["shirt", K.STONE, K.PLAIN, ""], "slot_legs": ["trousers", K.STONE, K.PLAIN], "slot_feet": ["shoes", K.STONE, K.PLAIN, 1], "slot_hands": ["gloves", K.STONE, K.PLAIN, true], "slot_cloak": ["cloak", K.STONE, K.PLAIN], "slot_back": ["pack", "hide"],
 }
 
 func V(x: float, y: float, z: float) -> Vector3: return Vector3(x, y, z)
@@ -239,6 +241,20 @@ func nails(s: K) -> void:
 		var o := V(s.rnd() * 0.12, 0.05 + 0.05 * i, s.rnd() * 0.2)
 		s.rod(o - w * 0.55, o + w * 0.5, 0.05, 0.012, K.IRON, K.METAL)
 		s.tube(o - w * 0.60, o - w * 0.54, 0.12, 0.12, K.IRON, K.METAL)
+
+func fire(s: K) -> void:
+	for i in 9: s.egg(V(cos(i * TAU / 9) * 0.72, 0.1, sin(i * TAU / 9) * 0.72), V(0.2, 0.15, 0.17), s.vary(K.STONE), K.ROCK)
+	for i in 5: s.rod(V(cos(i * 1.257 + 0.3) * 0.5, 0.08, sin(i * 1.257 + 0.3) * 0.5), V(0, 0.42, 0), 0.08, 0.06, K.BARKY, K.BARK)
+	s.egg(V(0, 0.50, 0.05), V(0.30, 0.42, 0.26), Color(0.95, 0.24, 0.02), K.PLAIN).glow(1.0)
+	s.rod(V(0.02, 0.72, 0.05), V(-0.12, 1.35, 0.05), 0.20, 0.01, Color(0.95, 0.30, 0.02), K.PLAIN, 0.15).glow(1.0)
+	s.rod(V(0.12, 0.6, 0.05), V(0.26, 1.02, 0.05), 0.14, 0.01, Color(0.95, 0.30, 0.02), K.PLAIN, 0.12).glow(1.0)
+	s.egg(V(0, 0.44, 0.22), V(0.17, 0.28, 0.14), Color(1.0, 0.68, 0.10), K.PLAIN).glow(1.5)
+func covered(s: K) -> void:
+	bowl(s, Color(0.05, 0.04, 0.03), "")
+	s.egg(V(0, 0.55, 0), V(0.80, 0.36, 0.80), CLOTH, K.CLOTH)
+	s.box(V(0, 0.24, 0), V(0.62, 0.30, 0.62), CLOTH, K.PLAIN)
+	s.rope_round(V(0, 0.50, 0), V(0, 1, 0), 0.80, 1, 0.045)
+	s.ball(V(0, 0.93, 0), 0.10, CLOTH.lightened(0.2), K.CLOTH, 0.06)
 
 # ---- vessels
 func pot(s: K, col: Color, inside: Color, how: String) -> void:

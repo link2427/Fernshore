@@ -14,7 +14,7 @@ func list() -> Array:
 		for w: String in ["door", "gate"]:
 			l.append(["%s_%d" % [w, t], w, t, false])
 			l.append(["%s_%d_open" % [w, t], w, t, true])
-	for w: String in ["floor", "firepit", "hearth", "oven", "smokehouse", "chest", "table", "torch_stand", "well", "beehive", "sledge", "workbench", "knapping_stone", "loom", "kiln", "forge", "anvil", "herb_table", "shipyard", "watchtower", "fish_trap", "nest_box", "site", "pile", "cellar"]: l.append([w, w])
+	for w: String in ["floor", "firepit", "hearth", "oven", "smokehouse", "chest", "table", "torch_stand", "well", "beehive", "sledge", "workbench", "knapping_stone", "loom", "kiln", "forge", "anvil", "herb_table", "shipyard", "watchtower", "fish_trap", "nest_box", "site", "pile", "cellar", "jars"]: l.append([w, w])
 	for w: String in ["drying_rack", "tanning_rack"]:
 		l.append([w, w, false])
 		l.append([w + "_full", w, true])
@@ -480,3 +480,12 @@ func pile(s: K) -> void:
 	s.rope_round(V(0.01, 0.40, 0), V(0, 1, 0), 0.115, 2, 0.02)
 	s.rod(V(0.25, 0.05, 0.25), V(0.55, 0.06, 0.05), 0.04, 0.035, K.BARKY, K.BARK)
 	s.egg(V(-0.36, 0.08, 0.18), V(0.12, 0.09, 0.10), K.STONE, K.ROCK)
+func jars(s: K) -> void:
+	s.box(V(0, 0.05, 0), V(0.72, 0.05, 0.36), K.PALE, K.WOOD, 0, 0, 0, 0.02)
+	for i in 3:
+		var o := V(-0.46 + i * 0.46, 0.08, 0.04 * (i % 2))
+		s.egg(o + V(0, 0.30, 0), V(0.21, 0.30, 0.21), s.vary(K.FIRED), K.SOFT)
+		s.tube(o + V(0, 0.52, 0), o + V(0, 0.64, 0), 0.12, 0.13, K.FIRED, K.SOFT, 0.05)
+		s.egg(o + V(0, 0.65, 0), V(0.16, 0.06, 0.16), Color(0.50, 0.43, 0.29), K.CLOTH)
+		s.rope_round(o + V(0, 0.60, 0), V(0, 1, 0), 0.14, 2, 0.014)
+		s.ring(o + V(0, 0.32, 0), V(0, 1, 0), 0.20, 0.022, [Color(0.30, 0.34, 0.08), Color(0.42, 0.03, 0.05), Color(0.60, 0.33, 0.05)][i], K.PLAIN)

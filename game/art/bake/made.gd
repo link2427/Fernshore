@@ -94,6 +94,19 @@ func buildings(only: PackedStringArray) -> void:
 			if l != 1: info.append_array([snappedf(q.size.x, 0.001), snappedf(q.size.y, 0.001), snappedf(mid.x, 0.001), snappedf(mid.y, 0.001)])
 		sizes[b[0]] = info
 		print(b[0], " ", s.a.size())
+	for k: String in Buildings.KINDS:      # small ones for the lists
+		var look: Array = {"hut": [["wall_0", 0, 40], ["door_0", 0, 62], ["roof_one", 0, 0]], "longhouse": [["wall_0", 0, 62], ["door_0", 134, 62], ["roof_one", 0, 0], ["roof_one", 134, 0]], "roof": [["roof_one", 0, 0]]}.get(k, [[k + ("_0" if Buildings.KINDS[k].get("turns", 1) > 1 else ""), 0, 0]])
+		var all := Image.create(400, 400, false, Image.FORMAT_RGBA8)
+		for l: Array in look:
+			var im := Image.load_from_file("res://art/build_%s.png" % l[0])
+			im.convert(Image.FORMAT_RGBA8)
+			all.blend_rect(im, Rect2i(Vector2i.ZERO, im.get_size()), Vector2i(l[1], l[2]) + Vector2i(20, 20))
+		var used := all.get_used_rect()
+		var side := maxi(used.size.x, used.size.y) + 8
+		var out := Image.create(side, side, false, Image.FORMAT_RGBA8)
+		out.blit_rect(all, used, (Vector2i(side, side) - used.size) / 2)
+		out.resize(192, 192, Image.INTERPOLATE_CUBIC)
+		edge(out, 3).save_png("res://art/icons/%s.png" % k)
 	FileAccess.open(file, FileAccess.WRITE).store_string(JSON.stringify(sizes, "", true))
 
 func sheet(_a: PackedStringArray) -> void:

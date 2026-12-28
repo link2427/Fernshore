@@ -792,7 +792,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.physical_keycode:
 			KEY_SPACE: if not me.dead: swing_at(me.ahead() * 30.0)
 			KEY_Q: next_tool()
-			KEY_C, KEY_TAB: hud.toggle_craft()
+			KEY_TAB: hud.toggle_screen("craft")
 			KEY_B: hud.toggle_body()
 			KEY_1: ask("eat", "berries")
 			KEY_2: ask("eat", "cooked_meat")

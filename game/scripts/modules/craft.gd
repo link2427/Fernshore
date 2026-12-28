@@ -137,8 +137,10 @@ func work_out(used: Dictionary, need: Dictionary, a: Actor, what: String) -> Dic
 func can_repair(a: Actor, item: String) -> String:      # the material it takes, or ""
 	var f := facts(a, item)
 	if f.get("wear", 0.0) < 0.15 or a.bag.get(item, 0) <= 0: return ""
-	for m: String in f.get("of", []):
-		if a.bag.get(m, 0) > 0: return m
+	var parts: Array = f.get("of", [])
+	for edge: bool in [true, false]:      # the edge wears first
+		for m: String in parts:
+			if a.bag.get(m, 0) > 0 and edge == (Items.has_tag(m, "blade") or Items.has_tag(m, "tip")): return m
 	return ""
 
 func _repair(a: Actor, item: String) -> void:
@@ -270,10 +272,10 @@ func _make(a: Actor, what: String, choice: Dictionary) -> void:
 	for m: Module in main.mod.values(): m.made(a, what)
 
 ## Puts things in a bag, with the facts of the tools among them
-func receive(a: Actor, things: Dictionary, about := {}, show := true) -> void:
+func receive(a: Actor, things: Dictionary, about := {}, show := false) -> void:
 	for k: String in things:
-		if show and a == main.me or not show: main.give(a, k, things[k])
-		else: main.gained(a, k, things[k])
+		if show: main.gained(a, k, things[k])
+		else: main.give(a, k, things[k])
 		if about.has(k) and not about[k].is_empty(): of(a).facts[k] = about[k][0]
 	note_seen(a)
 
@@ -343,7 +345,7 @@ func _take(a: Actor, o: Dictionary, item: String, n: int) -> void:
 	if o.data.bag[item] <= 0:
 		o.data.bag.erase(item)
 		o.data.get("age", {}).erase(item)
-	receive(a, {item: n}, o.data.get("about", {}), false)
+	receive(a, {item: n}, o.data.get("about", {}))
 	if o.data.has("about") and not o.data.bag.has(item): o.data.about.erase(item)
 	main.mod.objects.changed(o.id)
 

@@ -9,7 +9,7 @@ const LINE := 6                    # how much a workplace can have waiting
 # cover: shelter for whoever is within "size" of it. holds: litres. hp: how much it takes to break it. flame: [x, y, wide, high]
 static var KINDS := {
 	"leanto": {"name": "Lean-to", "group": "Shelter", "need": {"#shaft": 6, "#cover": 6, "#binding": 2}, "turns": 2, "room": 34.0, "hp": 60.0, "cover": {"size": Vector2(34, 26), "roof": 0.8, "walls": 0.45, "warm": 2.0}},
-	"floor": {"name": "Floor", "group": "Shelter", "need": {"wood": 3}, "snap": "cell", "flat": true, "hp": 120.0},
+	"floor": {"name": "Floor", "group": "Shelter", "need": {"wood": 2}, "snap": "cell", "flat": true, "hp": 120.0},
 	"wall": {"name": "Log wall", "group": "Shelter", "need": {"wood": 4, "#binding": 1}, "snap": "edge", "turns": 2, "block": true, "hp": 160.0},
 	"stone_wall": {"name": "Stone wall", "group": "Shelter", "need": {"stone": 8, "clay": 2}, "snap": "edge", "turns": 2, "block": true, "hp": 420.0, "skill": ["building", 0.05]},
 	"window": {"name": "Window", "group": "Shelter", "need": {"wood": 4, "#binding": 1}, "snap": "edge", "turns": 2, "block": true, "hp": 120.0},
@@ -27,6 +27,7 @@ static var KINDS := {
 	"oven": {"name": "Clay oven", "group": "Fire and food", "need": {"clay": 10, "stone": 6, "straw": 3}, "room": 22.0, "solid": 18.0, "at": ["oven"], "burn": 1200.0, "hp": 200.0, "flame": [0, 14, 12, 14], "heat": 8.0},
 	"drying_rack": {"name": "Drying rack", "group": "Fire and food", "need": {"#shaft": 6, "#binding": 3}, "room": 24.0, "solid": 8.0, "at": ["drying_rack"], "wide": 6, "hp": 50.0, "full": true},
 	"smokehouse": {"name": "Smokehouse", "group": "Fire and food", "need": {"wood": 10, "#cover": 6, "#binding": 3}, "room": 26.0, "solid": 20.0, "at": ["smokehouse"], "wide": 6, "burn": 1200.0, "hp": 160.0, "smoke_out": [0, -46]},
+	"jars": {"name": "Fermenting jars", "group": "Fire and food", "need": {"clay_pot": 3, "wood": 1}, "room": 16.0, "solid": 11.0, "at": ["jars"], "wide": 3, "hp": 90.0},
 	"well": {"name": "Well", "group": "Fire and food", "need": {"stone": 18, "wood": 3, "rope": 1}, "room": 26.0, "solid": 19.0, "hp": 600.0, "tool": "dig", "reach": 54.0},
 	"beehive": {"name": "Beehive", "group": "Fire and food", "need": {"straw": 8, "#binding": 2, "#plank": 2}, "room": 14.0, "solid": 9.0, "hp": 50.0},
 	"nest_box": {"name": "Nest box", "group": "Fire and food", "need": {"wood": 3, "straw": 4}, "room": 16.0, "solid": 10.0, "hp": 60.0},

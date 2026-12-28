@@ -11,9 +11,11 @@ static var kept := {}
 
 static func picture(name: String) -> Texture2D:
 	if not kept.has(name):
+		var file := name
+		if name.begins_with("tool_") and not ResourceLoader.exists("res://art/%s.png" % name): file = "tool_" + Items.DATA.get(name.trim_prefix("tool_"), {}).get("held", "spear")      # tools without a picture of their own in the hand
 		var t := CanvasTexture.new()
-		t.diffuse_texture = load("res://art/%s.png" % name)
-		if ResourceLoader.exists("res://art/%s_n.png" % name): t.normal_texture = load("res://art/%s_n.png" % name)
+		t.diffuse_texture = load("res://art/%s.png" % file)
+		if ResourceLoader.exists("res://art/%s_n.png" % file): t.normal_texture = load("res://art/%s_n.png" % file)
 		kept[name] = t
 	return kept[name]
 
