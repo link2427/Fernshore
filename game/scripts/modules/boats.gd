@@ -259,6 +259,7 @@ func use(a: Actor, r: Dictionary) -> bool:
 	var at := shore(a.position)
 	leave(a)
 	_put(a, at if at != Vector2.INF else a.position + Vector2(0, 46))
+	if at == Vector2.INF: main.mod.sound.everywhere("splash", a.position, 0.85)
 	return true
 
 func leave(a: Actor) -> void:

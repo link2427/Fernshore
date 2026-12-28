@@ -390,9 +390,10 @@ func _nest_use(a: Actor, o: Dictionary) -> void:
 	main.gained(a, "egg_" + o.data.kind)
 	nest_changed(o)
 	if o.data.get("owner", "") != "": return
-	main.mod.sound.everywhere("call", o.pos, Species.of(o.data.kind).voice * 1.3, 1.2)
+	var parent: Actor
 	for b: Actor in main.animals.near(o.pos, 460.0):      # the parents
 		if b.kind != o.data.kind or b.dead or b.mind.age < Species.GROWN: continue
+		if parent == null or b.id == o.data.get("mother", 0): parent = b
 		main.animals.wake(b)
 		if Species.of(b.kind).temper == "flee" and Species.of(b.kind).mass < 3.0 and b.kind != "ashstrider": continue
 		b.mind.mad = 9.0
@@ -400,6 +401,8 @@ func _nest_use(a: Actor, o: Dictionary) -> void:
 		if b.kind == "ashstrider" or b.kind == "bellower":
 			b.mind.panic = 0.0
 			main.animals._charge(b, a, false)
+	if parent: main.mod.sound.everywhere("call_" + parent.kind, parent.position, 1.12, 1.2, parent.id)
+	else: main.mod.sound.everywhere("leaves", o.pos, 1.1, 0.6)
 
 func _nests(t: float) -> void:
 	var animals: Animals = main.animals
@@ -419,8 +422,8 @@ func _nests(t: float) -> void:
 			a.mind.full = 60.0
 			animals.births += 1
 			if mine != "": main.mod.taming.own(a, mine)
+			if i == 0: main.mod.sound.everywhere("call_" + a.kind, a.position, 1.35, 0.8, a.id)
 		animals.fewer(o.data.kind, o.pos, -0.12)
-		main.mod.sound.everywhere("call", o.pos, Species.of(o.data.kind).voice * 2.0, 0.8)
 		o.data.eggs = 0
 		o.data.left = 90.0
 		nest_changed(o)
@@ -503,9 +506,8 @@ func _king(t: float) -> void:
 	if king.roar > 0.0: return
 	king.roar = animals.rng.randf_range(80.0, 170.0)
 	if a and a.mind.do == "sleep": return
-	for p: Actor in main.players():      # heard long before he is seen
-		var d: Vector2 = king.at - p.position
-		if d.length() < 11000.0: main.tell(p.id, "sound", ["roar", p.position + d.limit_length(700.0), 0.45, clampf(1.6 - d.length() / 9000.0, 0.25, 1.4)])
+	# Heard well beyond the distance at which the king has a live actor.
+	main.mod.sound.everywhere("roar_old_king", a.position if a else king.at, 0.92, 1.4, a.id if a else 0)
 	if a: animals.noise(a.position, 1400.0, a)
 
 func died(a: Actor) -> void:

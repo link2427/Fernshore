@@ -195,7 +195,7 @@ func told(what: String, d: Variant) -> bool:
 		"coop_open":
 			friend = d
 			seen = {}
-			main.hud.close_screen()
+			main.hud.close_screen(false)
 			main.hud.toggle_screen("friend")
 		_: return false
 	return true

@@ -11,6 +11,7 @@ const ARM := 170.0             # how far away something can be placed
 var edges := {}                # Vector3i(square, 0 its top side or 1 its left side) -> object
 var roofs := {}                # Vector2i -> object
 var bridges := {}
+var floors := {}
 var indexed := -1000
 var known := {}                # shelter worked out a moment ago
 var held := {}                 # host: animals in a trap: number -> [where, until]
@@ -38,7 +39,7 @@ func begin() -> void: main.hud.add_screen("build", {"title": "Build", "key": KEY
 
 func clear() -> void:
 	stop_placing()
-	for d: Dictionary in [edges, roofs, bridges, known, held, last]: d.clear()
+	for d: Dictionary in [edges, roofs, bridges, floors, known, held, last]: d.clear()
 	indexed = -1000
 
 func now() -> float: return (main.days + main.clock) * main.DAY      # seconds of island time; sleeping makes it pass faster
@@ -70,6 +71,7 @@ func _index(force := false) -> void:
 	edges.clear()
 	roofs.clear()
 	bridges.clear()
+	floors.clear()
 	known.clear()
 	for o: Dictionary in main.mod.objects.all.values():
 		var b := kind_of(o)
@@ -77,7 +79,9 @@ func _index(force := false) -> void:
 		match b.get("snap", ""):
 			"edge": edges[edge_of(o.pos, o.data.t)] = o
 			"roof": roofs[square(o.pos - Vector2(0, 4))] = o
-			"cell": if b.has("over"): bridges[square(o.pos)] = o
+			"cell":
+				if b.has("over"): bridges[square(o.pos)] = o
+				if o.kind in ["bridge", "floor"]: floors[square(o.pos)] = true
 	for q: Vector2i in roofs:      # the edge of a roof looks different from its middle
 		var n: Node2D = main.mod.objects.nodes.get(roofs[q].id)
 		if n: _change(n, roofs[q])
@@ -242,7 +246,7 @@ func add_fuel(a: Actor, o: Dictionary) -> void:
 	o.data.burn = minf(now() + most, maxf(now(), o.data.get("burn", 0.0)) + Items.FUEL.get(f, 30.0) * 1.6)
 	_work(o)
 	main.mod.objects.changed(o.id)
-	main.mod.sound.everywhere("fire", o.pos)
+	main.mod.sound.everywhere("ignite", o.pos)
 
 # ------------------------------------------------------------ E
 func _say(a: Actor, o: Dictionary) -> String:
@@ -318,7 +322,7 @@ func _build_on(a: Actor, o: Dictionary) -> void:
 	a.body.effort(1.0)
 	main.mod.craft.learn(a, "building")
 	if a.hold == "hammer": main.mod.craft.worn_by_use(a, "", 0.5)
-	main.mod.sound.everywhere("hammer", o.pos)
+	main.mod.sound.everywhere("dig" if o.kind == "plot" else "hammer", o.pos)
 	main.mod.fx.everywhere("burst", "dust", o.pos)
 	if left.is_empty(): _finish(o)
 	main.mod.objects.changed(o.id)
@@ -350,7 +354,9 @@ func _repair(a: Actor, o: Dictionary) -> void:
 func hit(o: Dictionary, n: float, by: Actor) -> void:
 	if by and by.kind == "player" and built(o) and not by.hold in ["axe", "hammer", "pickaxe", "club"]: return
 	damage(o, n)
-	if main.mod.objects.all.has(o.id): main.mod.fx.everywhere("burst", "dust", o.pos)
+	if main.mod.objects.all.has(o.id):
+		main.mod.fx.everywhere("burst", "dust", o.pos)
+		main.mod.sound.everywhere("hit", o.pos, 0.8)
 
 func damage(o: Dictionary, n: float) -> void:
 	var was: float = o.data.get("hp", 0.1)
@@ -371,7 +377,7 @@ func take_down(o: Dictionary, part: float) -> void:
 		if a.traits.get("pull", 0) == o.id: a.traits.erase("pull")
 	main.mod.objects.remove(o.id)
 	if not back.is_empty(): main.mod.objects.add("pile", o.pos, {"bag": back, "about": o.data.get("about", {}), "age": o.data.get("age", {})})
-	main.mod.sound.everywhere("hit", o.pos, 0.6)
+	main.mod.sound.everywhere("crack", o.pos, 0.75)
 	_index(true)
 
 # ------------------------------------------------------------ towers and sledges
@@ -575,7 +581,7 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 				if need.is_empty():
 					_finish(main.mod.objects.all[id])
 					main.mod.objects.changed(id)
-			main.mod.sound.everywhere("hammer", at)
+			main.mod.sound.everywhere("dig" if d[0] == "plot" else "hammer", at)
 			_index(true)
 		"build_down":
 			var o: Dictionary = main.mod.objects.all.get(d, {}) if d is int else {}

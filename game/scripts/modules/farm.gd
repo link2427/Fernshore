@@ -57,6 +57,7 @@ func _use(a: Actor, o: Dictionary) -> void:
 			d.soil = maxf(0.0, d.get("soil", 0.7) - 0.22)
 			d.erase("crop")
 			d.erase("grow")
+			main.mod.sound.everywhere("leaves", o.pos)
 		"Plant":
 			var all := seeds(a)
 			if all.size() > 1:
@@ -75,6 +76,7 @@ func _use(a: Actor, o: Dictionary) -> void:
 			var f := _feed(a)
 			main.give(a, f, -1)
 			d.soil = minf(1.0, d.get("soil", 0.7) + FEEDS[f])
+			main.mod.sound.everywhere("dig", o.pos, 1.15, 0.6)
 	main.mod.objects.changed(o.id)
 
 func _plant(a: Actor, o: Dictionary, seed_: String) -> void:
@@ -86,6 +88,7 @@ func _plant(a: Actor, o: Dictionary, seed_: String) -> void:
 	o.data.water = maxf(o.data.get("water", 0.0), 0.35)
 	o.data.wet = o.data.water > 0.3
 	main.mod.craft.learn(a, "farming", 1.0)
+	main.mod.sound.everywhere("dig", o.pos, 1.15, 0.6)
 	main.mod.objects.changed(o.id)
 
 func stage(grow: float) -> int: return 3 if grow >= 1.0 else 2 if grow > 0.45 else 1
@@ -171,7 +174,7 @@ func use(a: Actor, r: Dictionary) -> bool:
 			main.mod.craft.learn(a, "digging")
 			main.mod.craft.worn_by_use(a)
 			main.mod.fx.everywhere("burst", "dust", a.position + a.ahead() * 22.0)
-			main.mod.sound.everywhere("stone", a.position, 0.7)
+			main.mod.sound.everywhere("dig", a.position)
 		_: return false
 	return true
 

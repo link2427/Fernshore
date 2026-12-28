@@ -97,7 +97,7 @@ func _home() -> Array:
 		kids.append(UI.text("%s, day %d" % [i.name, i.days], "small", UI.QUIET))
 	kids.append(_big("New island", _go("new"), "quiet" if not all.is_empty() else "main"))
 	if not all.is_empty(): kids.append(_big("Islands", _go("islands")))
-	kids.append_array([_big("Join", _go("join")), _big("Settings", _go("settings")), _big("Quit", func() -> void: get_tree().quit())])
+	kids.append_array([_big("Join", _go("join")), _big("Settings", _go("settings")), _big("Quit", main.quit_game)])
 	if not main.mod.net.invites.is_empty(): kids.insert(1, _invites())
 	return kids
 
@@ -228,9 +228,7 @@ func _slide(what: String, least: float, most: float) -> HSlider: return UI.slide
 
 func _pause() -> Array:
 	var kids := [UI.text(main.island_name if main.island_name != "" else "Fernshore", "title"), _big("Resume", func() -> void: hide(), "main"), _big("Invite", _go("invite")), _big("Settings", _go("settings")),
-		_big("Leave", func() -> void: main.stop()), _big("Quit", func() -> void:
-			main.save()
-			get_tree().quit())]
+		_big("Leave", func() -> void: main.stop()), _big("Quit", main.quit_game)]
 	return kids
 
 func _invite() -> Array:

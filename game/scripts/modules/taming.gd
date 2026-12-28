@@ -89,7 +89,7 @@ func think(a: Actor, t: float) -> bool:
 				if wanted and b.position.distance_to(middle) < best:
 					best = b.position.distance_to(middle)
 					foe = b
-			if foe and m.prey != foe.id: main.mod.sound.everywhere("growl", a.position, s.voice, 1.2)
+			if foe and m.prey != foe.id: main.mod.sound.everywhere("growl_" + a.kind, a.position, 1.0, 1.2, a.id)
 		if foe:
 			m.prey = foe.id
 			animals.wake(a)
@@ -184,7 +184,7 @@ func feed(a: Actor, b: Actor) -> void:
 	m.mad = 0.0
 	m.prey = 0
 	main.animals.pose(b, 3)
-	main.mod.sound.everywhere("eat", b.position, Species.of(b.kind).voice, 0.8)
+	main.mod.sound.everywhere("eat", b.position, clampf(Species.of(b.kind).voice, 0.75, 1.25), 0.8, b.id)
 	main.mod.craft.learn(a, "taming", 1.0)
 	if not m.tame.is_empty():
 		m.tame.trust = minf(1.0, m.tame.trust + 0.05)
@@ -242,7 +242,7 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 			b.mind.prey = 0
 			b.mind["for"] = 0.0
 			main.animals.wake(b)
-			main.mod.sound.everywhere("call", a.position, 2.4, 0.5)
+			main.mod.sound.everywhere("call_" + b.kind, b.position, 1.0, 0.6, b.id)
 		"taming_name":
 			if arg.size() > 1 and arg[1] is String and arg[1].strip_edges() != "":
 				b.mind.name = arg[1].strip_edges().left(14)

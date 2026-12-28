@@ -80,7 +80,7 @@ func show_menu(why := "") -> void:
 func show_game() -> void:
 	menu.hide()
 	pause.hide()
-	close_screen()
+	close_screen(false)
 	for n in top.get_children(): n.queue_free()
 	UIBasic.fill_in(self)
 	game.start()
@@ -105,7 +105,7 @@ func add_screen(name: String, what: Dictionary) -> void: screens[name] = what
 
 func toggle_screen(name: String) -> void:
 	var was := open
-	close_screen()
+	close_screen(was == name or not screens.has(name))
 	if was == name or not screens.has(name): return
 	var s: Dictionary = screens[name]
 	open = name
@@ -129,8 +129,9 @@ func toggle_screen(name: String) -> void:
 	(func() -> void: if is_instance_valid(frame): UI.appear(frame)).call_deferred()      # it may be closed again by then
 	UI.sound("open")
 
-func close_screen() -> void:
+func close_screen(audible := true) -> void:
 	if open == "": return
+	if audible: UI.sound("close")
 	var s: Dictionary = screens.get(open, {})
 	open = ""
 	inside = null
@@ -163,6 +164,7 @@ func toggle_pause() -> void:
 	if open != "" and not pause.visible: close_screen()
 	else:
 		pause.visible = not pause.visible
+		UI.sound("open" if pause.visible else "close")
 		if pause.visible: pause.open("pause")
 		else: get_viewport().gui_release_focus()
 

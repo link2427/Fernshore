@@ -144,7 +144,7 @@ func use(a: Actor, r: Dictionary) -> bool:
 	if r.do == "relight":
 		if _flame_for(a) == "ember": main.give(a, "ember", -1)
 		a.traits.erase("unlit")
-		main.mod.sound.everywhere("fire", a.position)
+		main.mod.sound.everywhere("ignite", a.position)
 		return true
 	if r.do != "way": return false
 	if r.rope:

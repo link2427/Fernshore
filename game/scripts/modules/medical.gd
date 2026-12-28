@@ -364,7 +364,9 @@ func treat(a: Actor, on: Actor, item: String, where: Variant = "") -> bool:
 		a.busy = 0.8
 		match item:
 			"press": w.bleed *= 0.45
-			"wash": w.dirt *= 0.45
+			"wash":
+				w.dirt *= 0.45
+				main.mod.sound.everywhere("splash", on.position, 1.2, 0.5)
 			"set":
 				w.set = care(a, on, "set") >= 0.7 or rng.randf() < 0.5
 				p.calm -= 8.0
@@ -378,13 +380,14 @@ func treat(a: Actor, on: Actor, item: String, where: Variant = "") -> bool:
 				w.worst = maxf(w.worst, 0.6)      # always leaves a scar
 				p.calm -= 15.0
 				main.harm(on, 6.0, true, {"kind": "blood"})
-				main.mod.sound.everywhere("fire", on.position)
+				main.mod.sound.everywhere("sizzle", on.position, 1.2, 0.6)
 	else:
 		a.busy = 0.6
 		main.give(a, item, -1)
 		var m: Dictionary = Items.DATA[item].medicine
 		if not w.is_empty(): _put_on(a, on, w, m)
 		if w.is_empty() or m.has("poison"): _swallow(p, on, m, 1.0 if w.is_empty() else 0.4)
+		if w.is_empty() and item.ends_with("_tea"): main.mod.sound.everywhere("drink", on.position)
 		if HERBS.has(item):
 			for one: Actor in [a, on]:
 				if of(one).known.has(item): continue
