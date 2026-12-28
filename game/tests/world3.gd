@@ -97,7 +97,11 @@ func shots() -> void:
 		go(p)
 		await wait(0.5)
 		await shot("w_" + k)
-		print("  frames a second ", Engine.get_frames_per_second())
+		if "--slow" in OS.get_cmdline_user_args():
+			await wait(1.5)
+			var t := Time.get_ticks_usec()
+			for i in 90: await get_tree().process_frame
+			print("  frames a second ", 90e6 / (Time.get_ticks_usec() - t), "  script ms ", Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, "  draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	for m in w.marks:
 		if not only.is_empty() and m.kind not in only[0].trim_prefix("--only=").split(","): continue
 		if m.kind in ["isle", "springs", "tar"]: continue

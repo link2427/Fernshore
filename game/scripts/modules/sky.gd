@@ -19,6 +19,7 @@ var wind := Vector2(0.3, 0.1)  # length 0 to 1
 var year := 24.0               # days
 var event := ""                # what is going on now, "" for nothing
 var info := {}
+var looked := Vector2.INF       # where this player was at the last look
 var forced := {}               # {"rain": 1.0, ...}: what somebody wants the weather to be, for tests and rules. See force()
 var memory := Memory.new()
 
@@ -191,6 +192,8 @@ func temperature(p: Vector2) -> float:
 func _look_around(dt: float) -> void:
 	here = weather_at(main.me.position)
 	var k := 1.0 - exp(-0.7 * dt) if dt < 0.9 else 1.0
+	if main.me.position.distance_to(looked) > 3000.0: k = 1.0      # somewhere else at once, a cave perhaps: no rain comes along
+	looked = main.me.position
 	for w: String in ["rain", "snow", "fog", "storm", "dust", "heat", "ash"]: set(w, lerpf(get(w), here[w], k))
 	wind = wind.lerp(here.wind, k)
 
