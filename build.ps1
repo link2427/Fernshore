@@ -35,11 +35,12 @@ if ($LASTEXITCODE) { throw "Godot could not import the project ($LASTEXITCODE)" 
 if ($UseEngine) {
     & $Godot --headless --path "$root\game" --export-pack Windows "$stage\Fernshore.pck" 2>&1 | Out-Host
     Copy-Item $Godot "$stage\Fernshore.exe"
+    Copy-Item "$root\game\addons\godotsteam\win64\*.dll" $stage -Exclude "~*"      # a full export puts these beside the game by itself
 } else {
     & $Godot --headless --path "$root\game" --export-release Windows "$stage\Fernshore.exe" 2>&1 | Out-Host
 }
 if ($LASTEXITCODE) { throw "Godot could not export the game ($LASTEXITCODE)" }
-foreach ($f in 'Fernshore.exe', 'Fernshore.pck') { if (-not (Test-Path "$stage\$f")) { throw "The export made no $f" } }
+foreach ($f in 'Fernshore.exe', 'Fernshore.pck', 'steam_api64.dll') { if (-not (Test-Path "$stage\$f")) { throw "The export made no $f" } }
 
 Write-Host 'Starting the exported game once'
 $gameLog = Join-Path $dist 'start.log'
