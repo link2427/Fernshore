@@ -79,6 +79,8 @@ func host() -> void:
 	check("friend's axe is seen", await until(func() -> bool: return main.players()[1].hold == "axe", 20.0))
 	# hunting: a fernback right next to us
 	var a: Actor = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "fernback")[0]
+	a.position = main.me.position + Vector2(60, 0)      # where the friend can see it too
+	a.goal = a.position
 	main.hold("spear")
 	await wait(0.6)
 	for i in 12:
