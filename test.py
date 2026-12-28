@@ -37,7 +37,7 @@ for f in sorted((root / "game/tests").glob("*.gd")):
         if not want or f.stem in want or f"{f.stem}:{spec}" in want: jobs.append((f.stem, spec, base + len(jobs)))
 if True:
     subprocess.run([str(godot), "--headless", "--path", str(root / "game"), "--import"], capture_output=True)
-ALONE = ["bot:travel"]      # measures time, so nothing may run beside it
+ALONE = ["bot:travel", "beasts:many"]      # frame time and 200-animal step time need an idle machine
 def told(done):
     name, ok, n, s, text = done
     print(f"{'ok  ' if ok else 'FAIL'} {name}  {n} checks  {s:.0f}s" + ("\n" + text if text else ""), flush=True)

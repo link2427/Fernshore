@@ -4,6 +4,11 @@ The part under a version's number is shown in the launcher and on its release pa
 
 ## 0.7
 
+- Dig channels, drain wetlands, build reservoirs and control the flow with dams and sluices. Press B for riverworks.
+- Catch spring and autumn fish runs with weirs. Power milling, bellows and looms with a waterwheel.
+- Hear six calls from each of 1,242 species. Press U to learn regional calls, identify danger and imitate animals.
+- Craft a bone whistle, reed pipe, hunting horn and warning chimes. Listen for sling cords, bolas, arrows and ricochets.
+
 - Create a survivor with a new 3D body, face, hair, clothes, jewelry and paint. Press L to change your look.
 - Press G to browse 1,242 Cretaceous dinosaurs and early birds. Compare their size with your survivor.
 - Watch migrating herds, nesting parents, fishing birds and predators choosing their prey.

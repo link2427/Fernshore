@@ -22,6 +22,7 @@ var changed := {}             # things that are not whole: id -> [left, seconds 
 var sown := {}                # plants that came up since the world was made: id -> [kind, place, climate, biome]
 var edge := 2400.0            # nobody gets further from the middle than this
 var start := Vector2.ZERO
+var waterways: RiverFlow
 
 func _init(world_seed: int) -> void:
 	make(world_seed)
@@ -47,6 +48,12 @@ func height(p: Vector2) -> float:
 	return 0.55 - pow(p.length() / RADIUS, 2.5) + land.get_noise_2dv(p) * 0.55
 
 func ground(p: Vector2) -> int:
+	if waterways and not waterways.cells.is_empty():
+		var changed_ground := waterways.ground(p)
+		if changed_ground >= 0: return changed_ground
+	return natural_ground(p)
+
+func natural_ground(p: Vector2) -> int:
 	var h := height(p)
 	if h < -0.1: return DEEP
 	if h < 0.0: return SHALLOW
@@ -177,7 +184,13 @@ func pond_near(p: Vector2) -> Vector3:
 	return best
 
 ## What to say about drinking here
-func can_drink(p: Vector2) -> bool: return in_pond(p, 26.0)
+func can_drink(p: Vector2) -> bool:
+	if waterways and not waterways.cells.is_empty():
+		var fresh := waterways.drink(p)
+		if fresh >= 0: return fresh == 1
+	return natural_drink(p)
+
+func natural_drink(p: Vector2) -> bool: return in_pond(p, 26.0)
 
 func _place_ponds(rng: RandomNumberGenerator) -> void:
 	for i in 2000:

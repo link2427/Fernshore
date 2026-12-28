@@ -111,7 +111,9 @@ func ranged(item: String) -> Dictionary: return Items.DATA.get(item, {}).get("ra
 ## Asked by main before a blow. False: no blow now
 func swing() -> bool:
 	if not ranged(main.me.hold).is_empty() and main.me.bag.get(ranged(main.me.hold).ammo, 0) > 0:
-		if draw < 0.0 and again <= 0.0: draw = 0.0
+		if draw < 0.0 and again <= 0.0:
+			draw = 0.0
+			if main.me.hold == "bow": main.mod.sound.play("quiver", main.me.position, 1.0, 0.68, main.me.id)
 		return false
 	if main.me.wind < SWING * 0.8: return false
 	main.me.wind -= SWING
@@ -140,6 +142,8 @@ func _mine(dt: float) -> void:
 	send -= dt
 	if DisplayServer.get_name() != "headless": hold_spear(b and long_weapon(me), (main.get_global_mouse_position() - me.position).angle())
 	if draw >= 0.0:
+		if me.hold == "bow" and draw < 0.50 and draw + dt / 0.75 >= 0.50:
+			main.mod.sound.play("nock", me.position, 1.12, 0.54, me.id)
 		draw = minf(1.0, draw + dt / 0.75)
 		me.face(main.get_global_mouse_position() - me.position)
 		if not free: draw = -1.0
@@ -210,7 +214,10 @@ func told(what: String, d: Variant) -> bool:
 			n.rotation = d[2].angle()
 			main.entities.add_child(n)
 			shots[d[0]] = {"node": n, "pos": d[1], "vel": d[2], "left": d[3], "kind": kind}.merged(shots.get(d[0], {}), true)
-			main.mod.sound.play("bow", d[1], 1.0 if kind == "arrow" else 1.4, 1.0)
+			match kind:
+				"stone": main.mod.sound.play("sling_cast", d[1])
+				"bola": main.mod.sound.play("bola_cast", d[1], 0.78)
+				_: main.mod.sound.play("bow", d[1], 1.0 if kind == "arrow" else 1.4, 1.0)
 		"hunt_stop":
 			if shots.has(d):
 				shots[d].node.queue_free()
@@ -294,6 +301,10 @@ func _end(id: int, s: Dictionary, hit: Actor) -> void:
 	var rng: RandomNumberGenerator = main.animals.rng
 	main.tell_all("hunt_stop", id)
 	if hit == null:
+		if s.left > 0.0:
+			main.mod.sound.everywhere("ricochet", s.pos, 1.2 if s.kind == "stone" else 0.78, 0.83)
+		elif main.island.ground(s.pos) in [Island.RIVER, Island.POND, Island.DEEP, Island.SHALLOW]:
+			main.mod.sound.everywhere("splash", s.pos, 1.35, 0.65)
 		if rng.randf() < 0.75 or s.kind == "bola": lay(s.ammo, s.pos)
 		return
 	var m := hit.mind
@@ -398,7 +409,7 @@ func _nest_use(a: Actor, o: Dictionary) -> void:
 		if Species.base(b.kind) in ["ashstrider", "bellower"]:
 			b.mind.panic = 0.0
 			main.animals._charge(b, a, false)
-	if parent: main.mod.sound.everywhere("call_" + parent.kind, parent.position, 1.12, 1.2, parent.id)
+	if parent: main.animals.calls.say(parent, "alarm", "player")
 	else: main.mod.sound.everywhere("leaves", o.pos, 1.1, 0.6)
 
 func _nests(t: float) -> void:
@@ -419,7 +430,7 @@ func _nests(t: float) -> void:
 			a.mind.full = 60.0
 			animals.births += 1
 			if mine != "": main.mod.taming.own(a, mine)
-			if i == 0: main.mod.sound.everywhere("call_" + a.kind, a.position, 1.35, 0.8, a.id)
+			if i == 0: animals.calls.say(a, "offspring")
 		animals.fewer(o.data.kind, o.pos, -0.12)
 		o.data.eggs = 0
 		o.data.left = 90.0
@@ -437,6 +448,7 @@ func _breed() -> void:
 		var p: Vector2 = a.position + Vector2.from_angle(animals.rng.randf() * TAU) * (s.wide + 20.0)
 		if not main.island.walkable(p) or not main.island.near(p, 40.0).is_empty(): continue
 		a.mind.mated = main.DAY * (1.0 if s.eats == "plants" else 2.4)
+		animals.calls.say(a, "courtship")
 		a.mind.full -= 40.0
 		a.mind.home = p
 		var d := {"kind": a.kind, "eggs": animals.rng.randi_range(1, s.young), "left": main.DAY * 0.6, "herd": a.mind.herd, "mother": a.id}

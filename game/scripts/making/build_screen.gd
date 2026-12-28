@@ -29,6 +29,7 @@ func refresh(_c: Control) -> void:
 	var list: Array = Buildings.GROUPS.map(func(g: String) -> Control: return MakingPanel.wide(UI.button(g, func() -> void:
 		group = g
 		refresh(null), "main" if g == group else "quiet"), 150))
+	list.append(UI.button("Riverworks", func() -> void: build.main.hud.toggle_screen("rivers"), "quiet", "water"))
 	list.append(UI.button("Take down", func() -> void: build.pick("down"), "danger"))
 	MakingPanel.fill(groups, list)
 	var slots := []
@@ -52,5 +53,6 @@ func _detail(me: Actor) -> Array:
 	list.append_array(MakingPanel.needs(me, need, choice, func() -> void: refresh(null)))
 	if b.has("holds"): list.append(MakingPanel.fact("Room", "%d l" % b.holds))
 	if b.has("trap") and b.trap.dmg > 0.0: list.append(MakingPanel.fact("Damage", str(int(b.trap.dmg))))
+	if picked in Build.DRIVES: list.append(MakingPanel.fact("Waterwheel", Build.DRIVES[picked]))
 	list.append(UI.button("Place", func() -> void: build.pick(picked, choice.duplicate()), "main"))
 	return list

@@ -6,7 +6,36 @@ The island recordings, wildlife calls, interface sounds, foley and four original
 - `ambience/` holds 48 kHz Ogg Vorbis loops with overlapping, crossfaded ends. Fire is mono for positional playback. The other beds are stereo.
 - `music/` holds stereo pieces that play once. [Sound](../scripts/modules/sound.gd) chooses the piece and mixes the weather, terrain, fire and wildlife.
 
-Each catalogue animal uses the voice profile of its population group from `Species.base()`. The pitch follows the species' adult length. Pass the complete animal ID in cues such as `call_pbdb_138548` to preserve that tuning.
+## Six calls per animal
+
+`cretaceous.calls` contains 7,452 mono 24 kHz MP3 clips. Each species has its own alarm,
+separation, courtship, territory, feeding and offspring calls. These are speculative sounds
+for the game. The source voices come from OpenAI Sound, including four new creature recordings.
+The renderer combines an air-sac or birdlike voice with a throat layer, then shapes
+resonance, dynamics and pitch by body length, family and taxon. Each purpose has a different
+rhythm and pitch contour. The old short reactions, roars and incidental calls still use the
+population-group palette and length-based tuning.
+
+Use `Acoustics.cue(kind, region, meaning)` to make a cue such as `alarm_pbdb_138548@1`.
+SoundBank reads a little-endian header length after the four bytes FSC1. Its JSON index
+stores seven offsets per species relative to the first audio byte. The game reads only the
+requested clip and caches up to 80. Four regional pitch contours apply at playback, including
+in the player's notebook. Alarm pitch also identifies the class of threat.
+
+The whistle, pipe, horn, chimes, sling, bola, quiver, nock and ricochet are edits of new
+OpenAI Sound recordings. The bow release and contact effects from the previous build remain.
+
+### Rebuilding the call library
+
+After the Godot editor has imported the game, run these commands in PowerShell from the
+repository root with Godot 4.8 on PATH. The renderer uses NumPy, SciPy and SoundFile with
+MP3 writing support. The ten trimmed sources are under `tools/calls/samples`.
+
+```powershell
+godot --headless --path game --script "$PWD/tools/calls/roster.gd" -- "$PWD/game/.godot/call-roster.json"
+python tools/calls/bake.py
+python test.py call_audio look:voices look:mix animal_calls acoustics
+```
 
 ## Spatial playback
 

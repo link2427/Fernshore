@@ -72,6 +72,24 @@ static func place(main: Node2D, o: Dictionary) -> Array:
 	var build: Build = main.mod.build
 	var b: Dictionary = Buildings.KINDS.get(o.kind, {})
 	var list := []
+	if o.kind in Build.DRIVES:
+		var power := build.wheel(o)
+		var name: String = Build.DRIVES[o.kind]
+		if o.kind == "workbench":
+			var q: Array = o.data.get("q", [])
+			var unload := power == 0.0 and not q.is_empty()
+			var n := mini(Build.MILL_BATCH, main.me.bag.get("grain", 0))
+			var label := "Unload grain" if unload else "Mill %d grain" % n if n > 0 else "Mill grain"
+			var mill := UI.button(label, func() -> void: main.ask("build_unload" if unload else "build_mill", o.id))
+			mill.disabled = not unload and (power == 0.0 or n == 0 or q.size() >= Buildings.LINE)
+			if unload: mill.tooltip_text = "Recover grain from the idle mill."
+			elif power == 0.0: mill.tooltip_text = "Needs a turning waterwheel within 6 m."
+			elif q.size() >= Buildings.LINE: mill.tooltip_text = "Mill full"
+			elif n == 0: mill.tooltip_text = "Needs grain"
+			else: mill.tooltip_text = "%d flour · %d s" % [n, ceili(Build.mill_time(n) / power)]
+			list.append(UI.field("%s  %d%%" % [name, roundi(power * 100.0)], mill))
+		else:
+			list.append(fact(name, "+%d%% speed" % roundi(power * 100.0) if power > 0.0 else "Hand powered"))
 	if b.has("burn"):
 		var left: float = maxf(0.0, o.data.get("burn", 0.0) - build.now())
 		var add := UI.button("Add fuel", func() -> void: main.ask("build_fuel", o.id), "normal", build.fuel_for(main.me))
@@ -79,7 +97,7 @@ static func place(main: Node2D, o: Dictionary) -> Array:
 		list.append(UI.row([wide(UI.text("Fuel", "body", UI.QUIET), 44), UI.bar(left, b.burn, UI.WARN), add]))
 	var line := []
 	for w: Dictionary in o.data.get("q", []):
-		var left: float = w.left if w.end == 0.0 else maxf(0.0, w.end - build.now())
+		var left := Build.remaining(w, build.now())
 		line.append(UI.column([slot(w.what, w.make.get(w.what, 1)), wide(UI.bar(w["for"] - left, w["for"]), 48, 6)], 3))
 	if not line.is_empty(): list.append(UI.row(line, 6))
 	var out: Dictionary = o.data.get("out", {})

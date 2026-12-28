@@ -44,7 +44,7 @@ func river(p: Vector2) -> float: return clampf(1.0 - absf(rivers.get_noise_2dv(p
 
 func wet(p: Vector2, near_ponds: Array[Vector3]) -> float: return cave.wet(p) if cave and cave.zone(p) else maxf(river(p), super(p, near_ponds))
 
-func ground(p: Vector2) -> int:
+func natural_ground(p: Vector2) -> int:
 	if cave and cave.zone(p): return RIVER if cave.wet(p) > 0.0 else GRASS if cave.ground_height(p) > 0.09 else SAND
 	var h := height(p)
 	if h < -0.1: return DEEP
@@ -80,7 +80,7 @@ func in_pond(p: Vector2, margin: float) -> bool:
 		if d.length() < q.z * (1.0 + 0.14 * sin(d.angle() * 3.0 + q.x)) + margin: return true
 	return false
 
-func can_drink(p: Vector2) -> bool:
+func natural_drink(p: Vector2) -> bool:
 	if cave and cave.zone(p): return cave.wet(p) > -0.35
 	if in_pond(p, 26.0) or river(p) > -0.3: return true
 	return inland(p) > 9000.0 and height(p) < 0.02      # lakes are fresh, the sea is not

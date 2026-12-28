@@ -11,11 +11,12 @@ const EATS := {"plants": 0.25, "meat": 0.15}      # how much `full` goes down a 
 const GRASS_FOOD := 126.0      # what a cell full of grass is worth to an animal of 2
 const THINKERS := 14           # how many may think in one frame
 const MIND := {"do": "idle", "way": Vector2.ZERO, "to": Vector2.INF, "for": 0.0, "wait": 0.0, "acc": 0.0, "pace": 0.0, "panic": 0.0, "bite": 0.0, "prey": 0, "full": 90.0, "wet": 100.0, "sleepy": 0.0,
-	"chase": 0.0, "tired": 0.0, "age": 5.0, "male": false, "herd": 0, "home": Vector2.INF, "near": 0.0, "mad": 0.0, "bluffed": false, "limp": 0.0, "eyes": 3, "blood": 0.0, "stuck": 0.0, "poison": 0.0,
+	"chase": 0.0, "tired": 0.0, "age": 5.0, "male": false, "herd": 0, "home": Vector2.INF, "dialect": -1, "near": 0.0, "mad": 0.0, "bluffed": false, "limp": 0.0, "eyes": 3, "blood": 0.0, "stuck": 0.0, "poison": 0.0,
 	"strike": {}, "heard": Vector2.INF, "heard_for": 0.0, "slot": 0.0, "scars": 0, "name": "", "known": {}, "bold": 0.0, "tame": {}, "mother": 0, "loot": {}, "arrows": {}, "look": 0.0, "fled": 0.0, "by": "", "carry": "", "trust": {}, "rest": 80.0, "wind": 100.0, "winded": false, "mated": 0.0, "peak": 0.0}
-const KEPT := ["wet", "rest", "wind", "age", "male", "herd", "home", "limp", "eyes", "blood", "scars", "name", "known", "bold", "tame", "loot", "arrows", "carry", "trust", "mated"]      # what a save remembers of a mind
+const KEPT := ["wet", "rest", "wind", "age", "male", "herd", "home", "dialect", "limp", "eyes", "blood", "scars", "name", "known", "bold", "tame", "loot", "arrows", "carry", "trust", "mated"]      # what a save remembers of a mind
 
 var main: Node2D
+var calls: AnimalCalls
 var rng := RandomNumberGenerator.new()
 var next_id := -1
 var refill := 3.0
@@ -37,6 +38,7 @@ var fires := []                # burning ones: [where, how far they are feared]
 
 func _init(m: Node2D) -> void:
 	main = m
+	calls = AnimalCalls.new(m)
 	rng.randomize()
 
 # ------------------------------------------------------------ who lives where
@@ -199,6 +201,7 @@ func herd(kind: String, at: Vector2, away: float, n: int, squares := [], nearby 
 		var a := make(kind, q, rng.randf_range(2.2, 9.0) if i < 2 or rng.randf() < 0.7 else rng.randf_range(0.3, 1.8))
 		a.mind.herd = h
 		a.mind.home = p
+		a.mind.dialect = AnimalCalls.dialect(p)
 		if n > 1: a.mind.male = i % 2 == 1
 		if i == 0: parent = a.id
 		if a.mind.age < Species.GROWN: a.mind.mother = parent
@@ -227,6 +230,7 @@ func fresh_mind(full: float) -> Dictionary:
 ## Size, colour and what can be taken from it
 func ready(a: Actor) -> void:
 	var m := a.mind
+	if m.dialect < 0: m.dialect = AnimalCalls.dialect(m.home if m.home != Vector2.INF else a.position)
 	if m.loot.is_empty() and not a.dead: m.loot = Species.of(a.kind).loot.duplicate()
 	a.meat = 0
 	for k: String in m.loot: a.meat += m.loot[k]
@@ -344,7 +348,9 @@ func hurt(a: Actor, n: float, by: Actor, how := {}) -> void:
 	if n > s.hp * 0.12 and s.mass < 9.0: m.stuck = maxf(m.stuck, 0.35)      # it staggers
 	if m.carry != "" and by: drop(a)
 	if by: _answer(a, by, n)
-	if a.hp > 0.0: return
+	if a.hp > 0.0:
+		if by and (m.panic > 0.0 or m.age < Species.GROWN): calls.say(a, "alarm", by.kind)
+		return
 	_die(a, by)
 
 func _die(a: Actor, by: Actor) -> void:
@@ -521,6 +527,7 @@ func fire_near(a: Actor, p: Vector2, more := 0.0) -> Array:
 
 # ------------------------------------------------------------ every frame
 func step(dt: float) -> void:
+	calls.step(dt)
 	refill -= dt
 	grid_wait -= dt
 	trap_wait -= dt
@@ -565,7 +572,9 @@ func step(dt: float) -> void:
 			m.wait = rng.randf_range(0.28, 0.42) * (1.0 if m.near < 1200.0 else 3.0)
 			_live(a, since)
 			if a.dead: continue
-			if m.stuck <= 0.0: _think(a, since)
+			if m.stuck <= 0.0:
+				_think(a, since)
+				calls.social(a)
 		else: m["since"] = m.get("since", 0.0) + t
 		_act(a, t)
 
@@ -580,6 +589,9 @@ func _live(a: Actor, t: float) -> void:
 	m.wet = maxf(0.0, m.wet - hard * 0.11) if s.temper != "ambush" else 100.0
 	if _diver(s) and _water(a.position): m.wet = 100.0
 	if not m.tame.is_empty(): m.wet = 100.0 if main.island.can_drink(a.position) else maxf(m.wet, 25.0)      # its people see to it
+	elif main.mod.has("rivers") and not main.mod.rivers.flow.cells.is_empty() and m.get("survey_at", 0.0) <= calls.time:
+		m["survey_at"] = calls.time + 4.0 + posmod(a.id, 5)
+		_new_banks(a)
 	m.rest = minf(100.0, m.rest + 0.36 * t) if m.do in ["sleep", "brood"] else maxf(0.0, m.rest - 0.13 * t)
 	if a.running and a.moving: m.wind = maxf(0.0, m.wind - t * 6.5)
 	else: m.wind = minf(100.0, m.wind + t * (4.5 if a.moving else 7.0))
@@ -663,6 +675,7 @@ func _think(a: Actor, t: float) -> void:
 		for rival: Actor in near(a.position, 280.0):
 			if rival.dead or rival.kind == "player" or rival.mind.get("prey", 0) != a.id: continue
 			if Species.of(rival.kind).mass > s.mass * 1.5 and notices(a, rival) > 0.0:
+				calls.say(a, "alarm", rival.kind)
 				_flee(a, rival.position, 4.0)
 				return
 	if m.wet < 22.0 and s.temper in ["hunt", "scavenge", "thief"] and m.prey == 0:
@@ -673,6 +686,7 @@ func _think(a: Actor, t: float) -> void:
 	match s.temper:
 		"hunt": if _hunt(a, t): return
 		"ambush":
+			if m.has("crossing") and m.prey == 0 and _cross(a): return
 			_ambush(a, t)
 			return
 		"stand": if _stand(a, t): return
@@ -698,6 +712,7 @@ func _shelter(a: Actor) -> bool:
 	if adult == null: return false
 	var b: Actor = _threat(a)[0]
 	if b == null or a.position.distance_to(b.position) > 240.0: return false
+	calls.say(a, "alarm", b.kind)
 	var away := (adult.position - b.position).normalized()
 	var cover := adult.position + away * (wide(adult) + wide(a) + 16.0)
 	if a.position.distance_to(cover) > 14.0 and main.island.walkable(cover):
@@ -773,15 +788,7 @@ func _wary(a: Actor, _t: float) -> bool:
 
 ## Runs, and so does everybody who sees or hears it
 func _alarm(a: Actor, b: Actor) -> void:
-	var s := Species.of(a.kind)
-	if s.has("alarm"):
-		main.mod.sound.everywhere("call_" + a.kind, a.position, 1.0, 2.0, a.id)
-		noise(a.position, s.alarm, a)
-		for c in near(a.position, s.alarm):      # hunters know what it means
-			if Species.hunter(c.kind) and c.mind.get("full", 99.0) < 60.0:
-				c.mind.heard = b.position
-				c.mind.heard_for = 20.0
-	else: main.mod.sound.everywhere("call_" + a.kind, a.position, 1.0, 0.8, a.id)
+	calls.say(a, "alarm", b.kind)
 	var way := (a.position - b.position).normalized()
 	for c in near(a.position, 480.0):
 		if c.dead or c.kind != a.kind or c.mind.get("herd", 0) != a.mind.herd or c.mind.panic > 0.0: continue
@@ -808,7 +815,9 @@ func _stand(a: Actor, t: float) -> bool:
 	m.prey = b.id
 	if d < shy: m.mad += t * (3.0 if b.moving else 1.5)
 	if m.mad < 4.0:
-		if m.do != "threat": main.mod.sound.everywhere("growl_" + a.kind, a.position, 1.0, 1.4, a.id)
+		if m.do != "threat":
+			if young: calls.say(a, "alarm", b.kind)
+			else: calls.say(a, "territory")
 		m.do = "threat"
 		pose(a, 2)
 		return true
@@ -837,7 +846,7 @@ func _charge(a: Actor, b: Actor, bluff: bool) -> void:
 	m["lead"] = 0.45      # it lowers its head first
 	m["hit"] = {}
 	pose(a, 2)
-	main.mod.sound.everywhere("growl_" + a.kind, a.position, 1.0, 1.8, a.id)
+	calls.say(a, "territory")
 
 ## Finds prey, gets close, surrounds it, and lets go when the price is too high
 func _hunt(a: Actor, t: float) -> bool:
@@ -939,7 +948,7 @@ func _hunt(a: Actor, t: float) -> bool:
 		m.pace = s.walk * 1.5
 	else:
 		if m.do != "chase" and a.kind == "old_king":
-			main.mod.sound.everywhere("call_old_king", a.position, 1.0, 2.0, a.id)
+			calls.say(a, "territory")
 			noise(a.position, 1500.0, a)
 		m.do = "chase"
 		m.pace = s.run
@@ -962,7 +971,7 @@ func _call_pack(a: Actor, prey: Actor) -> void:
 			b.mind.prey = prey.id
 			b.mind.peak = -4.0
 			n += 1
-	if n > 0: main.mod.sound.everywhere("call_" + a.kind, a.position, 1.0, 1.4, a.id)
+	if n > 0: calls.say(a, "feeding")
 
 ## Wades in fresh water, taking fish and opportunistically striking near the bank.
 func _ambush(a: Actor, t: float) -> void:
@@ -1060,6 +1069,7 @@ func _fish(a: Actor) -> bool:
 		main.tell_all("swing", a.id)
 		main.mod.fx.everywhere("burst", "splash", a.position, a.ahead(), 0.7)
 		m.full = minf(160.0, m.full + 70.0)
+		calls.say(a, "feeding")
 		m.do = "lurk" if s.temper == "ambush" else "idle"
 		m["for"] = 1.0
 		pose(a, 0)
@@ -1115,7 +1125,7 @@ func steal(a: Actor, goal: Dictionary) -> void:
 	if got == "": return
 	a.mind.carry = got
 	show(a, "carry", got, "")
-	main.mod.sound.everywhere("call_" + a.kind, a.position, 1.0, 1.0, a.id)
+	calls.say(a, "feeding")
 	_flee(a, goal.at, 6.0)
 
 func drop(a: Actor) -> void:
@@ -1217,6 +1227,7 @@ func _eat_at(a: Actor, b: Actor) -> void:
 	if m.chew < 9.0: return
 	m.chew = 0.0
 	m.full = minf(260.0, maxf(m.full, 0.0) + 130.0)
+	calls.say(a, "feeding")
 	for k: String in ["organs", "raw_meat"]:
 		if b.mind.loot.get(k, 0) > 0:
 			b.mind.loot[k] -= 1
@@ -1240,6 +1251,7 @@ func _raid(a: Actor) -> bool:
 func _needs(a: Actor, t: float) -> void:
 	var m := a.mind
 	var s := Species.of(a.kind)
+	if m.has("crossing") and _cross(a): return
 	if s.has("flies"): show(a, "alt", 0 if m.do in ["sleep", "brood", "drink", "fish", "forage", "graze", "browse"] else 1, 0)
 	if m.do in ["watch", "threat", "chase", "flank", "stalk", "flee", "leave", "back", "shelter"]:
 		m.do = "idle"
@@ -1255,6 +1267,7 @@ func _needs(a: Actor, t: float) -> void:
 	if m.do == "forage":
 		var soil: Array = main.mod.nature.at(a.position)
 		m.full = minf(140.0, m.full + 7.0 + 18.0 * soil[0] + 10.0 * soil[2])
+		calls.say(a, "feeding")
 		m.do = "idle"
 		pose(a, 0)
 	if m.full > 20.0 and m.wet > 22.0 and _brood(a): return
@@ -1287,6 +1300,7 @@ func _needs(a: Actor, t: float) -> void:
 		var next: Vector2 = m.home + Vector2(rng.randf_range(-60.0, 60.0), way * 110.0)
 		if main.island.walkable(next) and absf(main.island.climate(next)) < 0.6: m.home = next
 	if a.position.distance_to(from) > loose:
+		if adult or (lead and lead != a) or m.herd != 0 and m.home == from: calls.say(a, "separation")
 		m.do = "go"
 		m.to = from + Vector2.from_angle(rng.randf() * TAU) * loose * 0.5
 		m.pace = s.walk * (1.6 if a.position.distance_to(from) > loose * 2.0 else 1.0)
@@ -1351,12 +1365,14 @@ func _graze(a: Actor, from: Vector2, loose: float) -> bool:
 		m.do = "browse"
 		m["for"] = rng.randf_range(4.0, 8.0)
 		m.full = minf(180.0, m.full + 2.0 * m["for"])
+		calls.say(a, "feeding")
 		pose(a, 0 if high else 3)
 		return true
 	if here > 0.30 or here > 0.10 and m.do == "graze":
 		m.do = "graze"
 		m["for"] = rng.randf_range(4.0, 8.0)
 		bite(a, m["for"])
+		if here > 0.5: calls.say(a, "feeding")
 		pose(a, 3)
 		return true
 	var best := maxf(0.10, here - 0.05)
@@ -1412,6 +1428,50 @@ func _sentry(a: Actor) -> bool:
 	all.sort_custom(func(b: Actor, c: Actor) -> bool: return b.id > c.id)
 	return all[int(Time.get_ticks_msec() / 14000) % all.size()] == a
 
+## Look for a reachable bank, even if the nearest new water is the middle
+## of a reservoir. An animal cannot walk over a deep pool to reach its goal.
+func _river_bank(a: Actor) -> Vector2:
+	if not main.mod.has("rivers"): return Vector2.INF
+	var target: Vector2 = main.mod.rivers.flow.water_target(a.position)
+	if target == Vector2.INF: return target
+	var s := Species.of(a.kind)
+	if _diver(s) or s.temper == "ambush": return target if _water(target) else Vector2.INF
+	if main.island.walkable(target) and main.island.can_drink(target): return target
+	var toward := target.direction_to(a.position)
+	for span: float in [28.0, 44.0, 64.0, 84.0]:
+		for angle: float in [0.0, 0.75, -0.75, 1.5, -1.5, PI]:
+			var bank := target + toward.rotated(angle) * span
+			if main.island.walkable(bank) and main.island.can_drink(bank): return bank
+	return Vector2.INF
+
+## Grazers leave a drying marsh for newly watered land. A nesting adult
+## stays with its clutch. Youngsters can follow the adults there.
+func _new_banks(a: Actor) -> void:
+	var m := a.mind
+	if m.has("crossing") or m.do == "brood" or (m.age < Species.GROWN and _parent(a)): return
+	if main.mod.rivers.flow.wetland(a.position) > -0.25: return
+	var bank := _river_bank(a)
+	if bank == Vector2.INF or a.position.distance_to(bank) < wide(a) + 18.0: return
+	m.home = bank
+	m["crossing"] = calls.time + clampf(a.position.distance_to(bank) / Species.of(a.kind).walk, 6.0, 125.0)
+	m.erase("well")
+
+## A crossing is an ordinary need. Fire, hunting, shelter and danger still win.
+func _cross(a: Actor) -> bool:
+	var m := a.mind
+	var s := Species.of(a.kind)
+	var arrived := a.position.distance_to(m.home) < wide(a) + 18.0
+	if _diver(s) or s.temper == "ambush": arrived = arrived and _water(a.position)
+	if m.crossing < calls.time or arrived or main.mod.rivers.flow.drink(m.home) == 0:
+		m.erase("crossing")
+		return false
+	wake(a)
+	m.do = "go"
+	m.to = m.home
+	m.pace = s.walk * 1.35
+	m["for"] = 0.0
+	return true
+
 func _drink(a: Actor) -> bool:
 	var m := a.mind
 	if main.island.can_drink(a.position):
@@ -1423,9 +1483,9 @@ func _drink(a: Actor) -> bool:
 		pose(a, 3)
 		return true
 	if not m.has("well") or m.get("well_for", 0.0) <= 0.0:
-		var best := Vector2.INF
+		var best := _river_bank(a)
 		var q: Vector3 = main.island.pond_near(a.position)
-		if q != Vector3.INF and a.position.distance_to(Vector2(q.x, q.y)) < 2600.0: best = Vector2(q.x, q.y)
+		if q != Vector3.INF and a.position.distance_to(Vector2(q.x, q.y)) < minf(a.position.distance_to(best), 2600.0): best = Vector2(q.x, q.y)
 		for i in 16:
 			var p := a.position + Vector2.from_angle(TAU * i / 16.0) * 650.0
 			if main.island.can_drink(p) and (best == Vector2.INF or a.position.distance_to(best) > 650.0): best = p
@@ -1454,7 +1514,7 @@ func _duel(a: Actor, b: Actor) -> void:
 		m["for"] = 9.0
 		m.prey = k[1].id
 		m.mated = 300.0
-	main.mod.sound.everywhere("growl_" + a.kind, a.position, 1.0, 1.5, a.id)
+	calls.say(a, "territory")
 
 # ------------------------------------------------------------ doing it
 func _act(a: Actor, t: float) -> void:
@@ -1646,6 +1706,7 @@ func _moved(a: Actor, way: Vector2) -> void:
 
 func _may(a: Actor, p: Vector2) -> bool:
 	var s := Species.of(a.kind)
+	if a.mind.has("crossing") and (_diver(s) or s.temper == "ambush"): return _water(p) or main.island.walkable(p)
 	if _diver(s): return _water(p)
 	if s.temper == "ambush":
 		return _water(p) or (p.distance_to(a.mind.home) < 260.0 and main.island.walkable(p))

@@ -7,6 +7,8 @@ class_name Build extends Module
 static var ACTS := {}
 const FUELS := ["wood", "stick", "bamboo", "dung", "charcoal", "coal", "tallow"]
 const ARM := 170.0             # how far away something can be placed
+const DRIVES := {"workbench": "Millstones", "forge": "Bellows", "loom": "Shuttle"}
+const MILL_BATCH := 12
 
 var edges := {}                # Vector3i(square, 0 its top side or 1 its left side) -> object
 var roofs := {}                # Vector2i -> object
@@ -200,6 +202,31 @@ func put_in_line(o: Dictionary, what: String, make: Dictionary, seconds: float, 
 	_work(o)
 	main.mod.objects.changed(o.id)
 
+## Work in the queue is measured at normal speed. Small ripples shouldn't reschedule every job.
+func wheel(o: Dictionary) -> float:
+	return snappedf(main.mod.rivers.power(o.pos), 0.05) if o.kind in DRIVES else 0.0
+
+static func mill_time(n: int) -> float: return 2.0 + 0.6 * n
+
+func _mill(a: Actor, o: Dictionary, unload: bool) -> void:
+	var q: Array = o.data.get("q", [])
+	if unload:
+		if wheel(o) > 0.0: return
+		for w: Dictionary in q.duplicate():
+			if w.what != "flour": continue
+			main.give(a, "grain", w.make.flour)
+			q.erase(w)
+		main.mod.objects.changed(o.id)
+		return
+	var n := mini(MILL_BATCH, a.bag.get("grain", 0))
+	if n <= 0 or wheel(o) <= 0.0 or q.size() >= Buildings.LINE: return
+	main.give(a, "grain", -n)
+	put_in_line(o, "flour", {"flour": n}, mill_time(n))
+	main.mod.sound.everywhere("stone", o.pos, 0.75, 0.45)
+
+static func remaining(w: Dictionary, t: float) -> float:
+	return w.left if w.end == 0.0 else maxf(0.0, (w.end - t) * w.get("rate", 1.0))
+
 ## Starts, stops and finishes what lies in a workplace. True when something changed
 func _work(o: Dictionary) -> bool:
 	var q: Array = o.data.get("q", [])
@@ -208,18 +235,20 @@ func _work(o: Dictionary) -> bool:
 	var go := not b.has("burn") or burning(o)
 	if o.kind == "drying_rack" and main.mod.sky.rain > 0.3 and shelter(o.pos).roof < 0.5: go = false
 	var news := false
+	var power := wheel(o)
+	var t := now()
 	for i in q.size():
 		var w: Dictionary = q[i]
-		if go and i < b.get("wide", 1):
-			if w.end == 0.0:
-				w.end = now() + w.left
-				news = true
-		elif w.end > 0.0:
-			w.left = maxf(0.0, w.end - now())
-			w.end = 0.0
-			news = true
+		var rate := power if o.kind == "workbench" and w.what == "flour" else 1.0 + power
+		if not go or i >= b.get("wide", 1): rate = 0.0
+		if w.end > 0.0 and w.end <= t: continue
+		if rate == (w.get("rate", 1.0) if w.end > 0.0 else 0.0): continue
+		w.left = remaining(w, t)
+		w.rate = rate
+		w.end = t + w.left / rate if rate > 0.0 else 0.0
+		news = true
 	for w: Dictionary in q.duplicate():
-		if w.end == 0.0 or w.end > now(): continue
+		if w.end == 0.0 or w.end > t: continue
 		var out: Dictionary = o.data.get_or_add("out", {})
 		for k: String in w.make: out[k] = out.get(k, 0) + w.make[k]
 		if not w.about.is_empty(): o.data.get_or_add("about", {})[w.what] = [w.about]
@@ -372,6 +401,9 @@ func take_down(o: Dictionary, part: float) -> void:
 		if n > 0: back[k] = n
 	for from: String in ["bag", "out"]:
 		for k: String in o.data.get(from, {}): back[k] = back.get(k, 0) + o.data[from][k]
+	if o.kind == "workbench":
+		for w: Dictionary in o.data.get("q", []):
+			if w.what == "flour": back.grain = back.get("grain", 0) + w.make.flour
 	for a: Actor in main.players():
 		if a.traits.get("up", 0) == o.id: _climb(a, o)
 		if a.traits.get("pull", 0) == o.id: a.traits.erase("pull")
@@ -538,6 +570,8 @@ func fits(a: Actor, kind: String, at: Vector2, t: int) -> bool:
 
 func _fits_one(kind: String, at: Vector2, t: int) -> bool:
 	var b: Dictionary = Buildings.KINDS[kind]
+	# A dry earthwork still occupies its bed. Bridges can span the cut.
+	if kind != "bridge" and main.mod.rivers.flow.works.has(RiverFlow.cell(at)): return false
 	var g: int = main.island.ground(at)
 	if b.has("water"):
 		if not g in [Island.SHALLOW, Island.RIVER] and not main.mod.craft.near_water(at): return false
@@ -590,6 +624,11 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 		"build_fuel":
 			var o: Dictionary = main.mod.objects.all.get(d, {}) if d is int else {}
 			if not o.is_empty() and built(o) and o.pos.distance_to(a.position) < Craft.FAR: add_fuel(a, o)
+			main.tell_stats(a)
+		"build_mill", "build_unload":
+			var o: Dictionary = main.mod.objects.all.get(d, {}) if d is int else {}
+			if o.get("kind") != "workbench" or not built(o) or o.pos.distance_to(a.position) >= Craft.FAR: return true
+			_mill(a, o, what == "build_unload")
 			main.tell_stats(a)
 		"build_out":
 			var o: Dictionary = main.mod.objects.all.get(d, {}) if d is int else {}

@@ -191,6 +191,9 @@ func lava(p: Vector2) -> float:      # above 0 it burns
 
 ## Where the sea carries you, in units a second
 func current(p: Vector2) -> Vector2:
+	if waterways and not waterways.cells.is_empty():
+		var water: Dictionary = waterways.cells.get(RiverFlow.cell(p), {})
+		if not water.is_empty(): return water.flow * Art.M
 	if height(p) > -0.03 or in_cave(p): return Vector2.ZERO
 	var e := 400.0      # along the lines of equal height of a slow noise: it goes round and never piles up
 	var n := damps.get_noise_2dv(p * 1.7)
@@ -246,7 +249,7 @@ func biome(p: Vector2) -> String:
 
 func frozen(p: Vector2) -> bool: return climate(p) + chill > (0.40 if inland(p) > 7000.0 or height(p) > 0.0 else 1.0)
 
-func ground(p: Vector2) -> int:
+func natural_ground(p: Vector2) -> int:
 	if in_cave(p):
 		if Island.cave.has_method("ground"): return Island.cave.ground(p)
 		return GRASS if Island.cave.wet(p) <= 0.0 else RIVER if Island.cave.walkable(p) else POND
@@ -269,7 +272,7 @@ func blocked(p: Vector2) -> bool:
 		if absf(p.x - b.x) < b.z and absf(p.y - b.y) < b.z and p.distance_squared_to(Vector2(b.x, b.y)) < b.z * b.z: return true
 	return false
 
-func can_drink(p: Vector2) -> bool:
+func natural_drink(p: Vector2) -> bool:
 	if in_cave(p): return Island.cave.wet(p) > -0.2
 	if biome(p) == "tar": return false
 	return super(p) or bog(p) > -0.1

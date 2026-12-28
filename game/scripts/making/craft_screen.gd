@@ -55,7 +55,7 @@ func refresh(_c: Control) -> void:
 	var f: Dictionary = craft.of(me)
 	var level := {}
 	for k: String in f.skills: level[k] = int(f.skills[k] * 100.0)
-	var now := str([me.bag, f.seen.size(), level, group, words, picked, choice, craft.opened, main.mod.build.stations(me.position), craft.near_water(me.position, "sea")])
+	var now := str([me.bag, f.seen.size(), level, group, words, picked, choice, craft.opened, main.mod.build.stations(me.position), craft.near_water(me.position, "sea"), _power(me)])
 	if now == was: return
 	was = now
 	var list := ideas()
@@ -78,6 +78,13 @@ func refresh(_c: Control) -> void:
 	MakingPanel.fill(side, _detail(me) if picked != "" else [])
 	MakingPanel.fill(skills, _skills(f))
 
+func _power(me: Actor) -> float:
+	var at: String = Items.RULES.get(picked, {}).get("at", "")
+	if at not in Build.DRIVES: return 0.0
+	var build: Build = craft.main.mod.build
+	var station := build.station(me.position, at)
+	return build.wheel(station) if not station.is_empty() else 0.0
+
 func _detail(me: Actor) -> Array:
 	var k := picked
 	var rule: Dictionary = Items.RULES.get(k, {})
@@ -98,7 +105,7 @@ func _detail(me: Actor) -> Array:
 		list.append(MakingPanel.fact("Warmth", "%s °C" % String.num(c.warm, 1)))
 		list.append(MakingPanel.fact("Keeps rain off", "%d%%" % (c.dry * 100)))
 		list.append(MakingPanel.fact("Armour", "%d%%" % (c.armour * 100)))
-	if rule.has("time"): list.append(MakingPanel.fact("Time", "%d s" % rule.time))
+	if rule.has("time"): list.append(MakingPanel.fact("Time", "%d s" % ceili(craft.work_time(me, k) / (1.0 + _power(me)))))
 	var lack := craft.missing(me, k, choice)
 	var b := UI.button("Make" if lack == "" else lack if lack == "Have one" else "Needs " + lack.to_lower(), func() -> void: craft.main.ask("make", [k, choice.duplicate()]), "main")
 	b.disabled = lack != ""

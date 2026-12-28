@@ -14,6 +14,28 @@ KEYS       WASD or arrows  move        E       gather, drink, cook, feed the fir
            1 2 3           eat berries, cooked meat, raw meat
            H               your body   Esc     menu
            L               appearance  G       dinosaur field guide
+           B               riverworks  U       calls and signals
+
+RIVERWORKS Carry a digging stick or spade. Press B or choose Riverworks under V.
+           Click to place each section. Right-click or Esc finishes the job.
+           Dig connected squares from a river to a field. Deeper ditches drain
+           land. Reservoirs hold water. Hover over a section to see depth and flow.
+           Span a river with dam sections and a sluice. Press E near the sluice
+           to open or shut it. Water can go around the ends. Spring and autumn
+           bring fish upstream. Use E at a fish weir to collect its catch.
+           Place a waterwheel in the current. Within 6 m, E at a workbench
+           mills grain. A turning wheel also speeds up a forge or loom.
+
+LISTENING  Press U to review calls, recent sounds and signals. You can also
+           select a species in G and click the speaker. Learn each local call
+           by hearing it three times. A close observation counts twice.
+           Watch for alarms, separation, courtship, territory, feeding and young.
+           The same animal gives a deeper alarm for a giant hunter than a flyer.
+           In C, craft a bone whistle to imitate young, or a reed pipe to call
+           separated animals. Use Mimic in U after learning the local call.
+           Predators can follow it too. Use Signals to coordinate with a friend.
+           One horn blast means gather, two flank, three retreat. Place warning
+           chimes from the bag. Posts within 12 m relay the alarm up to five times.
 
 YOUR LOOK  Open Appearance from the menu or press L on the island. Drag to turn, zoom
            in for the face, and save up to three looks on this PC.

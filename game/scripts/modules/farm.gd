@@ -42,7 +42,7 @@ func _say(a: Actor, o: Dictionary) -> String:
 	var d: Dictionary = o.data
 	if d.get("grow", 0.0) >= 1.0: return "Harvest"
 	if not d.has("crop"): return "Plant" if not seeds(a).is_empty() else "Feed soil" if d.get("soil", 0.7) < 0.7 and _feed(a) != "" else ""
-	if not d.get("wet", false) and _water(a) != "": return "Water"
+	if not d.get("wet", false) and _water(a) != "" and not main.mod.rivers.flow.irrigated(o.pos): return "Water"
 	if d.get("soil", 0.7) < 0.5 and _feed(a) != "": return "Feed soil"
 	return ""
 
@@ -85,7 +85,7 @@ func _plant(a: Actor, o: Dictionary, seed_: String) -> void:
 	o.data.crop = Items.DATA[seed_].crop
 	o.data.grow = 0.0
 	o.data.dry = 0.0
-	o.data.water = maxf(o.data.get("water", 0.0), 0.35)
+	o.data.water = maxf(o.data.get("water", 0.0), 0.8 if main.mod.rivers.flow.irrigated(o.pos) else 0.35)
 	o.data.wet = o.data.water > 0.3
 	main.mod.craft.learn(a, "farming", 1.0)
 	main.mod.sound.everywhere("dig", o.pos, 1.15, 0.6)
@@ -121,10 +121,13 @@ func host_tick() -> void:
 ## Lets a field live for a while. True when it looks different
 func grow(o: Dictionary, days: float) -> bool:
 	var d: Dictionary = o.data
-	var was := [d.get("wet", false), stage(d.get("grow", 0.0)), d.has("crop")]
+	var was := _status(d)
 	var temp: float = main.mod.sky.temperature(o.pos)
 	var rain: float = main.mod.sky.rain if temp > 1.0 else 0.0
-	d.water = clampf(d.get("water", 0.0) + days * (rain * 9.0 - 0.8 - maxf(0.0, temp - 22.0) * 0.04), 0.0, 1.0)
+	var seep: float = main.mod.rivers.flow.wetland(o.pos)
+	var loss := 0.8 + maxf(0.0, temp - 22.0) * 0.04 - 0.6 * seep
+	d.water = clampf(d.get("water", 0.0) + days * (rain * 9.0 - loss), 0.0, 1.0)
+	if main.mod.rivers.flow.irrigated(o.pos): d.water = maxf(d.water, 0.8)
 	d.wet = d.water > 0.3
 	if d.has("crop") and d.grow < 1.0:
 		var c: Dictionary = CROPS[d.crop]
@@ -135,7 +138,11 @@ func grow(o: Dictionary, days: float) -> bool:
 			d.erase("crop")
 			d.erase("grow")
 	elif not d.has("crop"): d.soil = minf(1.0, d.get("soil", 0.7) + days * 0.05)
-	return was != [d.wet, stage(d.get("grow", 0.0)), d.has("crop")]
+	return was != _status(d)
+
+## Keep the field card current on friends' screens without sending every growth tick.
+func _status(d: Dictionary) -> Array:
+	return [d.get("wet", false), stage(d.get("grow", 0.0)), d.has("crop"), roundi(d.get("water", 0.0) * 10.0), roundi(d.get("grow", 0.0) * 10.0)]
 
 # ------------------------------------------------------------ digging and milking
 func reach(a: Actor) -> Dictionary:

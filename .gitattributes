@@ -4,3 +4,4 @@
 *.bat -text
 README.txt -text
 *.dll binary
+*.calls binary

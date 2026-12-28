@@ -74,12 +74,14 @@ func _ready() -> void:
 	list.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	list.resized.connect(func() -> void: list.fixed_column_width = maxi(115, int(list.size.x) - 38))
 	list.item_selected.connect(_pick)
-	var foot := UI.row([count])
+	count.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	count.size_flags_horizontal = SIZE_EXPAND_FILL
+	var sounds := UI.icon_button("sound", _voice, "Calls and signals  ·  U" if main.playing else "Hear call")
+	var foot := UI.row([count, sounds], 4)
 	if main.playing:
 		seen = UI.button("Seen", _filter, "quiet", "eye")
 		seen.toggle_mode = true
 		seen.tooltip_text = "Species found on this island"
-		foot.add_child(UI.spacer())
 		foot.add_child(seen)
 	var left := UI.column([search, UI.row([diet, group]), list, foot])
 	left.custom_minimum_size.x = clampf(custom_minimum_size.x * 0.32, 230.0, 330.0)
@@ -88,6 +90,14 @@ func _ready() -> void:
 	blank.size_flags_horizontal = SIZE_EXPAND_FILL
 	add_child(blank)
 	_filter()
+
+func _voice() -> void:
+	if not page.visible: return
+	if main.playing:
+		main.mod.acoustics.reading = chosen
+		main.hud.toggle_screen("calls")
+	else:
+		main.mod.sound.play(Acoustics.cue(chosen, 0, "separation"))
 
 func _filter_box(label: String, choices: Array) -> OptionButton:
 	choices.sort()

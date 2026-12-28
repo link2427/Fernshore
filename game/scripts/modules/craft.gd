@@ -245,6 +245,9 @@ func near_water(p: Vector2, sort := "") -> bool:
 		if main.island.ground(p + Vector2.from_angle(i * TAU / 8) * 44.0) in [Island.DEEP, Island.SHALLOW] and not fresh_: return true
 	return false if sort == "sea" else fresh_
 
+func work_time(a: Actor, what: String) -> float:
+	return Items.RULES[what].time / (1.0 + 0.5 * skill(a, skill_for(what)))
+
 func _make(a: Actor, what: String, choice: Dictionary) -> void:
 	if missing(a, what, choice) != "" or not knows(a, what) and not Items.can_make(what, a.bag): return
 	var rule: Dictionary = Items.RULES.get(what, {})
@@ -263,8 +266,9 @@ func _make(a: Actor, what: String, choice: Dictionary) -> void:
 		main.tell(a.id, "note", "No room")
 		return
 	for k: String in used: main.give(a, used[k], -need[k])
+	var duration := work_time(a, what) if not place.is_empty() else 0.0
 	learn(a, skill_for(what), 1.0 + need.size() * 0.3)
-	if not place.is_empty(): main.mod.build.put_in_line(place, what, made, rule.time / (1.0 + 0.5 * skill(a, skill_for(what))), made_of)
+	if not place.is_empty(): main.mod.build.put_in_line(place, what, made, duration, made_of)
 	else:
 		if Items.NAMES.has(what): receive(a, made, {what: [made_of]} if Items.TOOLS.has(what) else {})
 		if Items.TOOLS.has(what): a.hold = what

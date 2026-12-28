@@ -118,6 +118,7 @@ class Voice:
 	var reference := 160.0
 	var gain := 1.0
 	var speed := 1.0
+	var region := -1
 	var pan := 0.0
 	var distance := 0.0
 	var blocked := 0.0
@@ -194,6 +195,9 @@ func update(v: Voice, main: Node2D, ear: Vector2, dt: float) -> void:
 	var behind := maxf(0.0, delta.y / maxf(d, 22.0))
 	var cutoff := 18000.0 / (1.0 + d / 970.0) * exp(-3.35 * v.blocked - 0.58 * behind)
 	var pitch := v.speed * v.motion
+	if v.region >= 0:
+		var part := v.left.get_playback_position() / maxf(0.01, v.left.stream.get_length()) if dt > 0.0 and v.left.stream else 0.0
+		pitch *= SoundBank.accent(v.region, part)
 	# Let the relative arrival time follow movement without seeking either stream.
 	var drift := 0.0 if dt == 0.0 else clampf((v.pan - previous) * EAR_TIME / dt, -0.012, 0.012)
 	v.left.pitch_scale = pitch * (1.0 - drift * 0.5)

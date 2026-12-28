@@ -14,6 +14,23 @@ Different regions support different populations. New arrivals can change every t
 The island combines species from many places and times. The [catalogue and reconstruction notes](tools/cretaceous/README.md)
 include fossil photographs, sources for body lengths and the limits of the behavioral reconstructions.
 
+## Rivers and calls
+
+Press **B** to open Riverworks. A digging stick or spade cuts connected two-metre squares.
+Build a gate across a channel and press **E** beside it to change the flow.
+Follow the water downstream to see which fields it feeds and where the fish can pass.
+A waterwheel within six metres of a workbench powers grain milling. It can also drive a forge or loom.
+
+Press **U** for calls, recent observations and signals. The **G** field guide opens a species' page.
+Learn a regional call, make a bone whistle or reed pipe and try a distress call near a herd.
+Use a horn to signal a friend and link chimes around camp. See [the controls](README.txt) and
+[how the calls are made](game/audio/README.md).
+
+Water is simulated in detail around construction, including up to eight squares along natural
+waterways from each section. A saved island can have up to 256 sections and 5,200 surveyed
+squares. Unworked stretches follow the original world generator. Removing the last work restores
+the natural terrain. Both players should run the same build.
+
 ## Playing
 
 Download **[Fernshore.exe](https://github.com/link2427/Fernshore/releases/latest/download/Fernshore.exe)**, open it and

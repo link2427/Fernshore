@@ -1,7 +1,7 @@
 class_name Modules extends RefCounted
 ## Every module, in the order they run. Reach one with main.mod.<name>, such as main.mod.sky.
 
-const LIST := ["rules", "objects", "sky", "nature", "medical", "nutrition", "hunt", "tracks", "taming", "craft", "build", "food", "farm",
+const LIST := ["rules", "objects", "sky", "rivers", "nature", "medical", "nutrition", "hunt", "tracks", "taming", "acoustics", "craft", "build", "food", "farm",
 	"caves", "climb", "boats", "map", "story", "coop", "net", "fx", "sound", "sunlight", "contact", "atmosphere"]
 
 static func make(main: Node2D) -> Dictionary:

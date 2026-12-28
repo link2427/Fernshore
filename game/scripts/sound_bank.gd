@@ -9,6 +9,8 @@ const SHOTS := {
 	"chop": 3, "hammer": 3, "stone": 3, "leaves": 3, "dig": 2, "eat": 2, "drink": 2, "splash": 2,
 	"door": 1, "ignite": 1, "sizzle": 1, "crack": 1, "fall": 1,
 	"hit": 3, "bite": 1, "swing": 2, "bow": 1, "heart": 1, "thump": 1, "hurt": 3,
+	"quiver": 1, "nock": 1, "sling_cast": 1, "bola_cast": 1, "ricochet": 1,
+	"bone_whistle": 1, "reed_pipe": 1, "hunting_horn": 1, "bone_chime": 1,
 	"thunder": 2, "rumble": 1, "collapse": 1, "drip": 2,
 	"bird0": 1, "bird1": 1, "bird2": 1, "bird3": 1, "gull": 2, "owl": 2, "frog": 2,
 	"coo": 2, "snort": 2, "trumpet": 1, "bellow": 2, "chirp": 2, "screech": 2, "rasp": 2,
@@ -45,9 +47,51 @@ var shots := {}
 var loops := {}
 var music := {}
 var previous := {}
+const CALLS := "res://audio/cretaceous.calls"
+const CACHE := 80
+var file: FileAccess
+var offset := 0
+var voices := {}
+var recent := {}
+
+## The header maps species IDs to the six phrase boundaries in one packed file.
+## Load compressed clips on first use. An island only needs its local animals.
+func _open_calls() -> void:
+	file = FileAccess.open(CALLS, FileAccess.READ)
+	if not file or file.get_buffer(4).get_string_from_ascii() != "FSC1":
+		push_error("Cannot read Fernshore's call library")
+		return
+	var size := file.get_32()
+	voices = JSON.parse_string(file.get_buffer(size).get_string_from_utf8())
+	offset = file.get_position()
+
+func phrase(n: String) -> AudioStreamMP3:
+	if recent.has(n): return recent[n]
+	var meaning := n.get_slice("_", 0)
+	var k := n.trim_prefix(meaning + "_")
+	var index := AnimalCalls.MEANINGS.find(meaning)
+	if index < 0 or not voices.has(k): return null
+	var bounds: Array = voices[k]
+	file.seek(offset + int(bounds[index]))
+	var sound := AudioStreamMP3.new()
+	sound.data = file.get_buffer(int(bounds[index + 1]) - int(bounds[index]))
+	if recent.size() >= CACHE: recent.erase(recent.keys()[0])
+	recent[n] = sound
+	return sound
+
+## The northwest drawls, the northeast lifts the end of each call,
+## the southwest has a double pulse, and the southeast falls away.
+static func accent(region: int, part: float) -> float:
+	match region:
+		0: return 0.91 + 0.038 * sin(part * PI)
+		1: return 0.98 + 0.19 * smoothstep(0.25, 0.94, part)
+		2: return 1.0 + 0.09 * sin(part * TAU * 2.0)
+		3: return 1.12 - 0.20 * smoothstep(0.1, 0.95, part)
+	return 1.0
 
 func load_all() -> void:
 	if not shots.is_empty(): return
+	_open_calls()
 	for n: String in SHOTS:
 		var takes: Array[AudioStreamWAV] = []
 		for i in SHOTS[n]:
@@ -62,6 +106,9 @@ func resolve(cue: String) -> String:
 	if SHOTS.has(cue): return cue
 	var action := cue.get_slice("_", 0)
 	var species := cue.trim_prefix(action + "_")
+	if action in AnimalCalls.MEANINGS:
+		var id := species.get_slice("@", 0)
+		return action + "_" + id if voices.has(id) else ""
 	if not VOCALS.has(action) or not Species.ALL.has(species): return ""
 	var base := Species.base(species)
 	if not SPECIES.has(base): return ""
@@ -78,7 +125,8 @@ func pitch_for(cue: String) -> float:
 	return SPECIES[base][3] * scale * (0.72 if action == "die" else 1.0)
 
 ## Uniform choice among the other takes, even when several animals share a sound.
-func take(n: String, rng: RandomNumberGenerator) -> AudioStreamWAV:
+func take(n: String, rng: RandomNumberGenerator) -> AudioStream:
+	if not shots.has(n): return phrase(n)
 	var choices: Array = shots[n]
 	if choices.size() == 1: return choices[0]
 	var skip: int = previous.get(n, -1)

@@ -23,7 +23,8 @@ class Arrival:
 	var at: Vector2
 	var actor: int
 	var time: float
-	var sample: AudioStreamWAV
+	var sample: AudioStream
+	var region := -1
 	var speed: float
 	var gain: float
 	var radius: float
@@ -32,6 +33,7 @@ class Arrival:
 	var strong: bool
 
 var flat: Array[AudioStreamPlayer] = []
+var practice := {}
 var loops := {}
 var score: AudioStreamPlayer
 var score_level := 0.0
@@ -105,6 +107,7 @@ func shutdown() -> void:
 
 ## Quiet surf behind the title. The same player fades to the local tide when play begins.
 func _process(dt: float) -> void:
+	_update_practice()
 	var surf: AudioStreamPlayer = loops.waves
 	surf.volume_linear = lerpf(surf.volume_linear, 0.33, 1.0 - exp(-1.2 * dt))
 	if not surf.playing: surf.play()
@@ -125,6 +128,8 @@ func play(cue: String, at := Vector2.INF, pitch := 1.0, loud := 1.0, source_id :
 	var n := bank.resolve(cue)
 	if n.is_empty(): return
 	var family := cue.get_slice("_", 0)
+	var phrase := AnimalCalls.REACH.has(family)
+	var region := clampi(int(cue.get_slice("@", 1)), 0, 3) if phrase else -1
 	var radius := 1200.0
 	var reference := 175.0
 	match family:
@@ -142,6 +147,15 @@ func play(cue: String, at := Vector2.INF, pitch := 1.0, loud := 1.0, source_id :
 			reference = 520.0
 		"growl", "die", "thump", "gull", "owl", "bird0", "bird1", "bird2", "bird3":
 			reference = 360.0
+	if phrase:
+		radius = AnimalCalls.REACH[family]
+		reference = 0.30 * radius
+	elif cue == "hunting_horn":
+		radius = 3600.0
+		reference = 520.0
+	elif cue == "bone_chime":
+		radius = Acoustics.CHIME_REACH
+		reference = 320.0
 	var d := 0.0
 	var channel := cue
 	if at != Vector2.INF:
@@ -152,19 +166,21 @@ func play(cue: String, at := Vector2.INF, pitch := 1.0, loud := 1.0, source_id :
 		# Simultaneous steps or calls on opposite sides should not cancel one another.
 		channel += "_self" if d < 6.0 else "_west" if offset.x < 0.0 else "_east"
 	var now := Time.get_ticks_msec()
-	var gap := 100 if cue == "hover" else 320 if family in ["call", "roar", "growl"] else 35
+	var gap := 100 if cue == "hover" else 320 if phrase or family in ["call", "roar", "growl"] else 35
 	if now - last.get(channel, -1000) < gap: return
 	last[channel] = now
 	var sample := bank.take(n, rng)
-	if cue not in ["click", "hover", "open", "close", "heart"]:
+	if not phrase and cue not in ["click", "hover", "open", "close", "heart", "hunting_horn", "bone_whistle", "reed_pipe"]:
 		pitch = clampf(pitch * bank.pitch_for(cue) * rng.randf_range(0.955, 1.045), 0.3, 3.0)
-	var gain := clampf(loud, 0.02, 1.3) * db_to_linear(LEVEL.get(family, 0.0))
+	var gain := clampf(loud, 0.02, 1.3) * db_to_linear(-5.0 if phrase else LEVEL.get(family, 0.0))
 	if at == Vector2.INF:
 		for p in flat:
 			if p.playing: continue
 			p.stream = sample
 			p.bus = "Sound"
-			p.pitch_scale = pitch
+			practice.erase(p)
+			if phrase: practice[p] = [region, pitch]
+			p.pitch_scale = pitch * SoundBank.accent(region, 0.0)
 			p.volume_linear = gain
 			p.play()
 			break
@@ -175,10 +191,11 @@ func play(cue: String, at := Vector2.INF, pitch := 1.0, loud := 1.0, source_id :
 	a.actor = source_id
 	a.time = d / IslandAcoustics.SPEED
 	a.speed = pitch
+	a.region = region
 	a.gain = gain
 	a.radius = radius
 	a.reference = reference
-	a.strong = family in ["thunder", "roar", "growl", "collapse", "fall", "hit"]
+	a.strong = family in ["thunder", "roar", "growl", "collapse", "fall", "hit", "alarm", "hunting"]
 	a.weight = 2.0 if a.strong or d < 10.0 else 0.6 if family == "step" else 1.0
 	if a.time < 0.014: _arrive(a)
 	else: arrivals.append(a)
@@ -206,6 +223,7 @@ func _arrive(a: Arrival) -> void:
 	best.reference = a.reference
 	best.gain = a.gain
 	best.speed = a.speed
+	best.region = a.region
 	best.priority = priority
 	field.update(best, main, ear, 0.0)
 	best.play(a.sample, 0.0)
@@ -272,6 +290,7 @@ func clear() -> void:
 	if not on: return
 	_reset_space()
 	listener = Vector2.INF
+	practice.clear()
 	for p in flat: p.stop()
 	for l: AudioStreamPlayer in loops.values():
 		l.stop()
@@ -282,8 +301,18 @@ func clear() -> void:
 	field.silence(true)
 	set_process(true)
 
+func _update_practice() -> void:
+	if practice.is_empty(): return
+	for p: AudioStreamPlayer in practice.keys():
+		if not p.playing:
+			practice.erase(p)
+			continue
+		var take: Array = practice[p]
+		p.pitch_scale = take[1] * SoundBank.accent(take[0], p.get_playback_position() / maxf(0.01, p.stream.get_length()))
+
 func step(dt: float) -> void:
 	if not on or main.me == null: return
+	_update_practice()
 	var ear: Vector2 = main.me.position
 	if listener.distance_to(ear) > 4000.0: _reset_space()
 	listener = ear
