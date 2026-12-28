@@ -1,0 +1,5 @@
+# Godot writes LF, so keep it that way and git sees no changes that are not there
+* text=auto eol=lf
+# These have Windows line endings, for cmd and Notepad
+*.bat -text
+README.txt -text

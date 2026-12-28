@@ -1,10 +1,11 @@
 FERNSHORE  version 0.5
 
-START      Double-click "Play Fernshore.bat". Nothing needs installing.
+START      Open Fernshore.exe and click Install, then Play. It gets new versions by itself.
 
 TOGETHER   1. One player clicks "Host a new island". The address is shown at the top left.
            2. The other types that address and clicks "Join a friend".
-           Both players must be on the same home network and have the same version.
+           Both players must be on the same home network and have the same version. Opening
+           Fernshore.exe on both PCs before playing makes sure of that.
            If Windows asks about the network on the host's PC, joining only works if
            the game is allowed on private networks.
 
@@ -28,8 +29,6 @@ GOOD TO KNOW
   only grow if you eat enough protein (meat). Muscle makes you hit harder and run longer.
 - Eating more than you use makes you fat, which slows you down. Fat is also your reserve:
   it is burned when food runs out. Only berries means no protein, and you lose muscle.
-- A day lasts 15 minutes. People walk about 6 km/h and run about 14, and it takes a moment
-  to start, stop and turn, so leave early and plan your trips.
 - Running uses stamina. Duskrunners tire too, so keep going and you can get away.
 - The host's PC saves the island by itself every minute and when the host leaves or
   closes the game. Saved islands are in the start menu, the last one on top.

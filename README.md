@@ -4,6 +4,25 @@ A two-player island survival game made with Godot 4.8. How to play is in [README
 
 ![A beach](pictures/beach.png)
 
+## Playing
+
+Download **[Fernshore.exe](https://github.com/link2427/Fernshore/releases/latest/download/Fernshore.exe)**, open it and
+click Install. It is the launcher: each time you open it, it fetches the newest version, and itself, when there is one.
+
+The first time, Windows may say it "protected your PC", because the file is not signed. Click More info, then Run anyway.
+
+The game is kept in `%LOCALAPPDATA%\Fernshore`. Saved islands are elsewhere, so updating never touches them.
+
+## Releasing a new version
+
+1. Commit your changes.
+2. Say what is new in [CHANGELOG.md](CHANGELOG.md), under the new number, such as `## 0.5`.
+3. Run `.\release.ps1 0.5`.
+
+That sets the version, tags it and pushes. GitHub builds the game and the launcher and publishes them in a few minutes,
+and every player gets the new version the next time they open the launcher.
+How the launcher works is in [launcher/README.md](launcher/README.md).
+
 ## Running it from this repository
 
 The engine is not included, because it is larger than GitHub allows.
