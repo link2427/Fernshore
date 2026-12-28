@@ -232,7 +232,7 @@ func step(dt: float) -> void:
 
 ## What the ground is like to walk on
 func soil(p: Vector2) -> String:
-	if p.x > 150000.0: return "water" if main.island.ground(p) in [Island.SHALLOW, Island.RIVER, Island.POND] else "stone"
+	if World3.in_cave(p): return "water" if main.island.ground(p) in [Island.SHALLOW, Island.RIVER, Island.POND] else "stone"
 	match main.island.ground(p):
 		Island.SHALLOW, Island.RIVER, Island.POND, Island.DEEP: return "water"
 		Island.SAND: return "sand"
@@ -317,7 +317,7 @@ func _feelings(dt: float) -> void:
 	var a: Actor = main.me
 	var sky: Object = main.mod.sky
 	var air: float = sky.temperature(a.position)
-	var under := a.position.x > 150000.0
+	var under := World3.in_cave(a.position)
 	var want := {
 		"low": clampf(1.0 - a.hp / 34.0, 0.0, 1.0) if not a.dead else 0.4,
 		"gone": 1.0 if a.dead else 0.0,
@@ -336,11 +336,12 @@ func _feelings(dt: float) -> void:
 	var c := cos((main.clock - 0.5) * TAU)      # 1 at noon, -1 at midnight
 	var low_sun := clampf(1.0 - absf(c) * 2.4, 0.0, 1.0) * (0.0 if under else 1.0)
 	var grey := clampf(maxf(sky.rain, maxf(sky.snow, sky.storm)) + sky.fog * 0.5, 0.0, 1.0)
-	var gain := Vector3.ONE.lerp(Vector3(1.10, 0.98, 0.86), low_sun).lerp(Vector3(0.93, 0.97, 1.03), grey * 0.7)
+	var gain := Vector3.ONE.lerp(Vector3(1.07, 0.99, 0.95), low_sun).lerp(Vector3(0.91, 0.98, 1.06), grey * 0.7)
 	if main.clock < 0.5: gain = gain.lerp(Vector3(1.02, 1.0, 1.0), low_sun * 0.5)      # mornings are cooler than evenings
 	look.set_shader_parameter("gain", gain)
 	look.set_shader_parameter("lift", Vector3(0.018, 0.012, 0.030) * low_sun + Vector3(0.020, 0.026, 0.034) * grey * (1.0 - main.dark()))
-	look.set_shader_parameter("saturation", 0.90 + 0.06 * low_sun - 0.14 * grey - 0.10 * main.dark())
+	look.set_shader_parameter("saturation", 1.045 + 0.03 * low_sun - 0.12 * grey - 0.19 * main.dark())
+	look.set_shader_parameter("palette", Vector3(sky._hill(0.13, 0.20), sky._hill(0.63, 0.19), Thing.cover(main.island.climate(a.position)) / 3.0))
 	look.set_shader_parameter("middle", main.camera.get_screen_center_position())
 	look.set_shader_parameter("across", main.get_viewport_rect().size / main.camera.zoom)
 	look.set_shader_parameter("clouds", 0.0 if under else 0.9 * (1.0 - main.dark()) * (1.0 - grey))

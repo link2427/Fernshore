@@ -226,50 +226,53 @@ static func flyer(u: float, go: float, hit: float, time: float, dip: float, low:
 static func bones(kind: String, p: Dictionary) -> Array:
 	var j: PackedVector3Array = p.j
 	var b := j[0]
+	var trunk: Basis = p.get("trunk", Basis.IDENTITY)
+	var look: Basis = p.get("look", Basis.IDENTITY)
+	var flex: Vector4 = p.get("flex", Vector4.ZERO)
 	var list := []
 	if FOUR.has(kind):
 		var o: Dictionary = FOUR[kind]
 		var hd := j[1]
-		list.append([b + Vector3(0, 0, -0.32), b + Vector3(0, 0, 0.32), o.r, Basis()])
+		list.append([b - trunk.z * 0.32, b + trunk.z * 0.32, o.r, trunk])
 		if o.has("neck"):
-			list.append([b + o.s, j[8], 0.12, Basis()])
-			list.append([j[8], hd + Vector3(0, 0, -0.03), 0.07, Basis()])
-		else: list.append([b + Vector3(0, 0, 0.55), hd + Vector3(0, 0, -0.06), 0.14, Basis()])
-		list.append([hd, hd, 0.09, Basis(), Vector3(0, 0, 0.30 if kind != "tidejaw" else 0.62)])
-		if o.has("jaw"): list.append(_jaw(hd, o.jaw, p.open))
-		list.append([b + Vector3(0, 0, o.k.z * 1.35), j[7], 0.13, Basis()])
+			list.append([b + trunk * o.s, j[8], 0.12, Basis()])
+			list.append([j[8], hd - look.z * 0.03, 0.07, Basis()])
+		else: list.append([b + trunk.z * 0.55, hd - look.z * 0.06, 0.14, Basis()])
+		list.append([hd, hd, 0.09, look, Vector3(0, 0, 0.30 if kind != "tidejaw" else 0.62)])
+		if o.has("jaw"): list.append(_jaw(hd, o.jaw, p.open, look))
+		list.append([b + trunk.z * o.k.z * 1.35, j[7], 0.13, Basis()])
 		list.append([j[7], j[2], 0.05, Basis()])
 		var r: Array = _rest_legs(kind)
 		for n in 4:
 			var g := -1.0 if n % 2 == 0 else 1.0
-			var hip: Vector3 = b + (o.f if n < 2 else o.k) * Vector3(g, 1, 1)
+			var hip: Vector3 = b + trunk * ((o.f if n < 2 else o.k) * Vector3(g, 1, 1))
 			var ft := j[3 + n] + Vector3(0, 0.04, 0)
 			var knee := _knee(o, n, hip, j[3 + n])
 			if not r.is_empty(): knee = Pose.two(hip, ft, r[n][0], r[n][1], r[n][2])
-			list.append([hip, knee, 0.10, Basis()])
+			list.append([hip, knee, 0.10 * (1.0 + flex[n]), Basis()])
 			list.append([knee, ft, 0.07, Basis()])
 			list.append([j[3 + n], j[3 + n], 0.05, Basis(), Vector3(0, -0.01, 0.10)])
 		return list
 	if TWO.has(kind):
 		var o: Dictionary = TWO[kind]
 		var hd := j[2]
-		list.append([b + Vector3(0, 0, -0.26), b + Vector3(0, 0, 0.26), o.r, Basis()])
-		list.append([b + Vector3(0, 0.08, 0.32), j[1], 0.12, Basis()])
-		list.append([j[1], hd + Vector3(0, 0, -0.06), 0.08, Basis()])
-		list.append([hd, hd, 0.09, Basis(), Vector3(0, 0, 0.22 if kind != "old_king" else 0.45)])
-		list.append(_jaw(hd, o.jaw, p.open))
-		list.append([b + Vector3(0, 0.03, -0.36), j[3], 0.12, Basis()])
+		list.append([b - trunk.z * 0.26, b + trunk.z * 0.26, o.r, trunk])
+		list.append([b + trunk * Vector3(0, 0.08, 0.32), j[1], 0.12, Basis()])
+		list.append([j[1], hd - look.z * 0.06, 0.08, Basis()])
+		list.append([hd, hd, 0.09, look, Vector3(0, 0, 0.22 if kind != "old_king" else 0.45)])
+		list.append(_jaw(hd, o.jaw, p.open, look))
+		list.append([b + trunk * Vector3(0, 0.03, -0.36), j[3], 0.12, Basis()])
 		list.append([j[3], j[4], 0.06, Basis()])
 		var heel: Array = p.get("pitch", [0.0, 0.0])
 		for s in 2:
 			var q := 5 + s * 3
-			list.append([b + o.hp * Vector3(-1.0 if s == 0 else 1.0, 1, 1), j[q], o.hp.x * 0.8, Basis()])
+			list.append([b + trunk * (o.hp * Vector3(-1.0 if s == 0 else 1.0, 1, 1)), j[q], o.hp.x * 0.8 * (1.0 + flex[s]), Basis()])
 			list.append([j[q], j[q + 1], 0.05, Basis()])
 			list.append([j[q + 1], j[q + 2], 0.035, Basis()])
 			list.append([j[q + 2], j[q + 2], 0.03, Basis(Vector3.RIGHT, heel[s] * 0.8), Vector3(0, 0, 0.12)])
 		return list
 	var hd := j[1]
-	list = [[b + Vector3(0, 0, -0.2), b + Vector3(0, 0, 0.16), 0.10, Basis()], [b + Vector3(0, 0.03, 0.18), j[8], 0.06, Basis()], [j[8], hd + Vector3(0, 0, -0.03), 0.05, Basis()], [hd, hd, 0.05, Basis(), Vector3(0, 0, 0.45)], _jaw(hd, FLY_JAW, p.open), [b + Vector3(0, 0, -0.2), j[2], 0.03, Basis()]]
+	list = [[b - trunk.z * 0.2, b + trunk.z * 0.16, 0.10, trunk], [b + trunk * Vector3(0, 0.03, 0.18), j[8], 0.06, Basis()], [j[8], hd - look.z * 0.03, 0.05, Basis()], [hd, hd, 0.05, look, Vector3(0, 0, 0.45)], _jaw(hd, FLY_JAW, p.open, look), [b - trunk.z * 0.2, j[2], 0.03, Basis()]]
 	for s in 2:
 		var g := -1.0 if s == 0 else 1.0
 		var hip := b + Vector3(g * 0.06, -0.04, -0.20)
@@ -280,8 +283,9 @@ static func bones(kind: String, p: Dictionary) -> Array:
 		list.append([knee, j[9 + s], 0.02, Basis()])
 	return list
 
-static func _jaw(head: Vector3, d: Array, open: float) -> Array:
-	return [head + d[0], head + d[0], 0.02, Basis(Vector3.RIGHT, open * d[1] + d[2]), Vector3(0, -0.02, d[3])]
+static func _jaw(head: Vector3, d: Array, open: float, look: Basis) -> Array:
+	var hinge: Vector3 = head + look * d[0]
+	return [hinge, hinge, 0.02, look * Basis(Vector3.RIGHT, open * d[1] + d[2]), Vector3(0, -0.02, d[3])]
 
 static func _knee(o: Dictionary, n: int, hip: Vector3, ft: Vector3) -> Vector3:
 	var g := -1.0 if n % 2 == 0 else 1.0

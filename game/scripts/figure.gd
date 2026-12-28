@@ -8,6 +8,8 @@ const CELL := {"player": [3.3, 0.72], "fernback": [4.7, 0.60], "duskrunner": [4.
 const SHIFT := 0.12            # the shadow falls to the right: part of the width
 const ROLL := {"player": [0.95, 0.16], "fernback": [0.55, 0.30], "duskrunner": [0.55, 0.26]}      # lying down: middle of the body, and its height then
 const PUFF := {"person_heavy": 0.050, "person_strong": 0.020}
+const AnimalMotion := preload("res://scripts/animal_motion.gd")
+const NOSE := {"tidejaw": 0.66, "old_king": 0.50, "skyrake": 0.45, "rotback": 0.34, "nestrobber": 0.16, "ashstrider": 0.17}
 
 static var meshes := {}
 static var rests := {}
@@ -30,9 +32,12 @@ var cell := 3.3
 var unit := 1.0                # metres in the game for a metre of the sculpture
 var foot := 0.7
 var at := Transform3D()
+var motion: AnimalMotion
+var muzzle := Vector3.ZERO      # mouth in sculpture units before turning the whole body
 
 func setup(k: String, look: ShaderMaterial, art_sprite: Sprite2D, shadow_sprite: Sprite2D) -> void:
 	kind = k
+	if kind != "player": motion = AnimalMotion.new()
 	art = art_sprite
 	shadow = shadow_sprite
 	var room: Array = CELL[k] if CELL.has(k) else [Gait.SIZE[k][1], Gait.SIZE[k][2]]
@@ -57,6 +62,7 @@ func setup(k: String, look: ShaderMaterial, art_sprite: Sprite2D, shadow_sprite:
 	paint.shader = load("res://art/figure3d.gdshader")
 	paint.set_shader_parameter("mode", 1 if k == "player" else 0)
 	dark.shader = load("res://art/figure_shadow.gdshader")
+	dark.set_shader_parameter("cell", cell)
 	body.material_override = paint
 	body_shadow.material_override = dark
 	turn3.add_child(body)
@@ -120,6 +126,7 @@ func wear(place: String, name: String, tint := Color.WHITE) -> void:
 		if place == "held":
 			d = ShaderMaterial.new()
 			d.shader = dark.shader
+			d.set_shader_parameter("cell", cell)
 			for m: ShaderMaterial in [p, d]: m.set_shader_parameter("bones", still)
 		on[place] = [MeshInstance3D.new(), MeshInstance3D.new(), p, Color(0, 0, 0, 0)]
 		on[place][0].material_override = p
@@ -144,6 +151,12 @@ func shows(place: String) -> bool: return on.has(place) and on[place][0].visible
 ## heading: the way it faces on the ground. fall: 0 upright, 1 lying on its side
 func pose(p: Dictionary, heading: float, lean: float, fall: float) -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if kind == "player":
+		muzzle = p.j[2] + Basis(p.head as Quaternion) * Vector3(0, -0.04, 0.12)
+	else:
+		var head := 2 if kind == "duskrunner" or Gait.TWO.has(kind) else 1
+		var look: Basis = p.get("look", Basis.IDENTITY)
+		muzzle = p.j[head] + look * Vector3(0, -0.025, NOSE.get(kind, 0.25))
 	var m := Pose.moves(rest(kind), Pose.bones(kind, p))
 	paint.set_shader_parameter("bones", m)
 	dark.set_shader_parameter("bones", m)

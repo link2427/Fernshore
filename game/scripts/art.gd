@@ -38,9 +38,16 @@ static func dress(s: Sprite2D, name: String, shadow := false) -> void:
 	var px := s.texture.get_size()
 	s.scale = Vector2(m[0], m[1]) * wide * M / px
 	s.offset = Vector2(0, (0.5 - m[2]) * px.y)
-	if shadow: as_shadow(s)
+	if shadow: as_shadow(s, f in ["conifer", "leafy", "redwood", "mangrove", "acacia", "palm", "cypress", "bamboo", "deadtree"])
 
-static func as_shadow(s: Sprite2D) -> void:
+static var shade := {}
+static func as_shadow(s: Sprite2D, tall := false) -> void:
+	if not shade.has(tall):
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://art/cast.gdshader")
+		mat.set_shader_parameter("tall", tall)
+		shade[tall] = mat
+	s.material = shade[tall]
 	s.z_index = -5
 	s.light_mask = 0
 	s.self_modulate = Color(0.05, 0.07, 0.12, 0.62)
@@ -62,6 +69,7 @@ static func glow(to: Node2D, size: float, tint: Color, at: Vector2) -> PointLigh
 	l.texture_scale = size
 	l.color = tint
 	l.height = 34.0
+	if tint.r > tint.b: l.add_to_group("hearth_lights")
 	l.position = at
 	to.add_child(l)
 	return l

@@ -65,6 +65,7 @@ func _ready() -> void:
 	add_child(entities)
 	add_child(tint)
 	add_child(camera)
+	add_child(preload("res://scripts/reflections.gd").new(self))
 	hud = Hud.new()
 	hud.main = self
 	add_child(hud)

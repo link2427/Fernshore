@@ -21,6 +21,7 @@ uniform float mud = 0.0;
 uniform float burnt = 0.0;           // by the sun
 uniform float pale = 0.0;            // lost blood
 uniform float cold = 0.0;
+uniform vec4 hearth = vec4(0.0);   // direction to the strongest local flame and its influence
 varying float sort;
 varying vec3 row0;
 varying vec3 row1;
@@ -31,7 +32,8 @@ varying vec3 turned;
 varying float high;
 varying vec3 still;
 
-const vec3 SUN = vec3(-0.50, 0.98, 0.34);
+global uniform vec3 fs_sun;
+global uniform vec3 fs_gold;
 const vec3 LOOKS = vec3(0.0, -0.7643, -0.6448);      // the way the camera looks
 const vec3 G = vec3(2.2);
 
@@ -61,7 +63,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 n = normalize(turned), S = normalize(SUN);
+	vec3 n = normalize(turned), S = fs_sun.xzy;
 	vec3 c = colour;
 	float open = UV.y, shine = gl;
 	if (painted && sort < 49.5) {
@@ -90,9 +92,20 @@ void fragment() {
 	shine += wet * 0.55;
 	float ao = open * mix(0.55, 1.0, smoothstep(-0.02, 0.35, high));
 	float dif = clamp(dot(n, S), 0.0, 1.0), sh = mix(0.25, 1.0, smoothstep(0.20, 0.62, open));
-	vec3 lit = vec3(2.25, 1.98, 1.60) * dif * sh + vec3(0.40, 0.48, 0.62) * ao * (0.55 + 0.45 * n.y) + vec3(0.28, 0.30, 0.16) * ao * clamp(-n.y * 0.6 + 0.4, 0.0, 1.0);
+	float sun = fs_gold.y * (1.0 - fs_gold.z * 0.84);
+	vec3 beam = mix(vec3(2.24, 2.02, 1.73), vec3(2.80, 1.85, 1.08), fs_gold.x);
+	vec3 sky = mix(vec3(1.18, 1.28, 1.44), vec3(0.42, 0.57, 0.76), sun);
+	vec3 ground = vec3(0.36, 0.39, 0.20) * ao * clamp(-n.y * 0.6 + 0.4, 0.0, 1.0);
+	vec3 lit = beam * dif * sh * sun + sky * ao * (0.67 + 0.33 * n.y) + ground;
+	// The 2D light supplies attenuation and colour. Wrap its direction around
+	// the actual relief of the face, garments and scales inside this viewport.
+	float side = dot(n, hearth.xyz);
+	lit *= mix(vec3(1.0), vec3(0.42, 0.48, 0.61) + (vec3(1.89, 1.59, 1.26) * smoothstep(-0.4, 0.95, side)), hearth.w);
+	// Rim catches low sunlight on the silhouette of feathers and scales.
+	float edge = pow(1.0 - clamp(dot(n, -LOOKS), 0.0, 1.0), 3.0);
+	lit += beam * edge * sh * (0.09 + 0.40 * fs_gold.x) * sun * smoothstep(-0.35, 0.68, dot(n, S));
 	vec3 H = normalize(S - LOOKS);
-	c = c * lit + shine * (pow(clamp(dot(n, H), 0.0, 1.0), 26.0) * dif * sh * 0.9 + 0.06 * ao * pow(1.0 - clamp(dot(n, -LOOKS), 0.0, 1.0), 3.0));
+	c = c * lit + shine * (pow(clamp(dot(n, H), 0.0, 1.0), 26.0) * dif * sh * 0.9 * sun + 0.06 * ao * edge);
 	c = c * (1.0 + c * 0.12) / (1.0 + c * 0.62);
 	ALBEDO = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));      // the picture is used as it is, so this makes it ready for the screen
 }

@@ -122,6 +122,7 @@ func _ready() -> void:
 	view = aim
 	fall = 1.0 if dead and not person() else 0.0
 	look.shader = load("res://art/figure.gdshader")
+	look.set_shader_parameter("noise", load("res://art/noise.png"))
 	add_child(shadow)
 	add_child(art)
 	if person():
@@ -204,7 +205,10 @@ func _process(dt: float) -> void:
 		long = Gait.stride(kind)
 		unit = PICTURE[kind][0] / Gait.SIZE[kind][0]
 	var stride: float = STEP_OF[pose] if person() and STEP_OF.has(pose) else lerpf(long[0], long[1], run) * maxf(go, 0.4)
-	walk = fposmod(walk + gone / Art.M / (stride * unit * Vector2(way.x, way.y * slant).length() * scale.x), 1.0)
+	# An animal can sidestep while turning. Its feet cover the distance it travelled, not the distance along its gaze.
+	var distance := gone / Vector2(way.x, way.y * slant).length()
+	if not person() and gone > 0.0: distance = Vector2(step.x, step.y / slant).length()
+	walk = fposmod(walk + distance / Art.M / (stride * unit * scale.x), 1.0)
 	if person(): _person(dt)
 	if in_view(): _show(dt)
 	elif figure:
@@ -283,7 +287,8 @@ func _show(dt: float) -> void:
 	var hit := (1.0 - swing) * Pose.SWING if swing > 0.0 else 0.0
 	var p := Pose.of(kind, walk, go * (1.0 - fall), run, hit, since, dip, low, threat) if kind != "skyrake" else Gait.flyer(fposmod(since * lerpf(1.0, 1.5, run), 1.0), air, hit, since, dip, low, threat)
 	if dead: p = Pose.of(kind, walk, 0.0, 0.0, 0.0, 0.0) if kind != "skyrake" else Gait.flyer(0.0, 0.0, 0.0, 0.0, 0.0, 0.6 * fall, 0.0)
-	figure.pose(p, heading, clampf(-spin * pace * 0.0004, -0.16, 0.16), 1.0 - pow(1.0 - fall, 2.0) if not dead else fall * fall)
+	var bank := 0.0 if dead else figure.motion.adjust(self, p, dt, figure.unit)
+	figure.pose(p, heading, bank, 1.0 - pow(1.0 - fall, 2.0) if not dead else fall * fall)
 
 func _hide() -> void:
 	art.texture = null

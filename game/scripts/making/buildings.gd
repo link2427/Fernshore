@@ -92,6 +92,7 @@ static func dress(n: Node2D, name: String) -> Sprite2D:
 		s.scale = Vector2(m[k], m[k + 1]) * Art.M / px
 		s.offset = Vector2(0.5 - m[k + 2], 0.5 - m[k + 3]) * px
 		if dark: Art.as_shadow(s)
+		else: s.material = Thing.dressed("still", 0)
 		s.name = "Shadow" if dark else "Art"
 		n.add_child(s)
 		art = s

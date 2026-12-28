@@ -1,10 +1,10 @@
 shader_type canvas_item;
+#include "res://art/daylight.gdshaderinc"
 // The whole ground in one picture. TEXTURE holds, for every spot: height, how wooded it is, and how far into a pond, and the climate.
 uniform sampler2D grass : repeat_enable, filter_linear_mipmap;
 uniform sampler2D litter : repeat_enable, filter_linear_mipmap;
 uniform sampler2D sand : repeat_enable, filter_linear_mipmap;
 uniform sampler2D rock : repeat_enable, filter_linear_mipmap;
-uniform sampler2D noise : repeat_enable, filter_linear;
 uniform float night = 0.0;
 uniform float chill = 0.0;          // what the season adds to the climate
 varying vec2 world;
@@ -81,5 +81,5 @@ void fragment() {
 		c = mix(c, water, wet);
 		NORMAL = normalize(vec3(-tilt * 0.8, 1.0));
 	} else NORMAL = normalize(vec3(small * 0.5, mid * 0.4, 1.0));
-	COLOR = vec4(c, 1.0);
+	COLOR = vec4(c * fs_light(world * 26.0, 0.0), 1.0);
 }

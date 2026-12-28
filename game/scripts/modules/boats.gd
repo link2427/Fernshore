@@ -13,7 +13,7 @@ var moving := Vector2.ZERO      # how the boat at my helm goes
 var helm := 0.0
 var was_boat := 0
 var tired := 0.0
-var pools := {}                 # patches of water in front of those who swim
+var water_wait := 0.0
 var count := {}                 # host: how many of a boat somebody had when they began to build one
 
 func _ready() -> void:
@@ -31,7 +31,7 @@ func begin() -> void:
 func clear() -> void:
 	was_boat = 0
 	moving = Vector2.ZERO
-	pools.clear()
+	water_wait = 0.0
 	count.clear()
 
 # ------------------------------------------------------------ who is where
@@ -108,7 +108,10 @@ func step(dt: float) -> void:
 	for a: Actor in main.players():
 		if a.traits.has("drag") and main.mod.objects.all.has(a.traits["drag"]):
 			main.mod.objects.told("obj_move", [a.traits["drag"], a.position - a.ahead() * 58.0])
-	_splashes()
+	water_wait -= dt
+	if water_wait <= 0.0:
+		water_wait = 0.06
+		_waterline()
 
 func _steer(me: Actor, b: Dictionary, dt: float) -> void:
 	var k: Dictionary = KIND[b.kind]
@@ -166,6 +169,7 @@ func _node(o: Dictionary) -> Node2D:
 		s.offset = Vector2(0, (0.5 - m[2]) * px.y)
 		s.z_index = -4
 		if dark: Art.as_shadow(s)
+		else: s.material = Thing.dressed("still", 0)
 		s.frame = o.data.get("turn", 0)
 	return n
 
@@ -173,28 +177,22 @@ func _turn(o: Dictionary) -> void:
 	if not main.mod.objects.nodes.has(o.id): return
 	for s: Sprite2D in main.mod.objects.nodes[o.id].get_children(): s.frame = o.data.turn
 
-## Water in front of the legs of whoever swims or wades
-func _splashes() -> void:
-	for a: Actor in main.players():
-		var g: int = main.island.ground(a.position)
-		var much := 0.0 if aboard(a) != 0 or a.dead else 1.0 if g in [Island.DEEP, Island.POND] else 0.45 if g in [Island.SHALLOW, Island.RIVER] else 0.0
-		if much > 0.0 and not pools.has(a.id):
-			var s := Sprite2D.new()
-			s.texture = Weather.soft()
-			s.z_index = 1
-			a.add_child(s)
-			pools[a.id] = s
-		if not pools.has(a.id) or not is_instance_valid(pools[a.id]):
-			pools.erase(a.id)
-			continue
-		var s: Sprite2D = pools[a.id]
-		s.visible = much > 0.0
-		if not s.visible: continue
-		var b: String = main.island.biome(a.position)
-		s.modulate = Color(0.035, 0.035, 0.035, 0.98) if b == "tar" else Color(0.10, 0.52, 0.52, 0.85) if b in ["coral", "hot_springs"] else Color(0.10, 0.12, 0.07, 0.95) if b == "swamp" else Color(0.08, 0.21, 0.25, 0.95)
-		s.scale = Vector2(1.5, 0.85 if much > 0.9 else 0.42)
-		s.position = Vector2(0, (-3.0 if much > 0.9 else 5.0) + 1.5 * sin(Time.get_ticks_msec() * 0.003))
-	for id: int in pools.keys(): if not main.actors.has(id): pools.erase(id)
+## Only the part of a figure below the surface fades into the actual water behind it.
+func _waterline() -> void:
+	for a: Actor in main.actors.values():
+		if not a.figure or a.unseen > 0.0: continue
+		var line := Vector3.ZERO
+		if not a.dead and a.air < 0.1 and aboard(a) == 0 and not a.traits.has("ride") and not a.traits.has("hid"):
+			var g: int = main.island.ground(a.position)
+			if g in WATER:
+				line.x = 12.0 if g in [Island.DEEP, Island.POND] else 5.0
+				if g == Island.SHALLOW and main.island is World3:
+					line.x *= smoothstep(0.0, 0.020, main.island.tide + main.island.flood * 0.05 - main.island.height(a.position))
+				if not a.person(): line.y = sin(a.view * 2.0) * 0.58
+				if a.kind == "tidejaw":
+					line.x = 9.0 * a.scale.y
+					line.z = 0.24
+		a.look.set_shader_parameter("waterline", line)
 
 # ------------------------------------------------------------ getting in and out (host)
 func shore(p: Vector2, far := 110.0) -> Vector2:

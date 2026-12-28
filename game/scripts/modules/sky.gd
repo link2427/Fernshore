@@ -254,6 +254,7 @@ func _shaders(light: Color, dt: float) -> void:
 	main.scenery.look.set_shader_parameter("chill", Thing.chill)
 	for m: ShaderMaterial in Thing.looks.values():
 		m.set_shader_parameter("wind", wind)
+		m.set_shader_parameter("rainfall", rain)
 		m.set_shader_parameter("autumn", all.autumn)
 		m.set_shader_parameter("spring", all.spring)
 	var a: ShaderMaterial = air.material
