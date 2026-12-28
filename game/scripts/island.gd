@@ -9,6 +9,9 @@ const CHUNK := 800.0
 const SAMPLES := 101          # ground facts along each side of a chunk
 const CELL := 128.0
 
+static var cave: Object           # answers for the cave zone, x from 200000 to 400000: see world3.gd. null while there is none
+
+var sort := 1                 # which kind of island: 1 small, 2 World, 3 World3. Saved, and told to friends
 var land := FastNoiseLite.new()
 var woods := FastNoiseLite.new()
 var ponds: Array[Vector3] = []      # x, y, radius
@@ -49,6 +52,18 @@ func ground(p: Vector2) -> int:
 	if in_pond(p, 0.0): return POND
 	if h < 0.09: return SAND
 	return FOREST if woods.get_noise_2dv(p) > 0.08 else GRASS
+
+## What kind of land: one of World3.NAMES
+func biome(p: Vector2) -> String:
+	match ground(p):
+		DEEP, SHALLOW: return "sea"
+		SAND: return "beach"
+	return "snow" if climate(p) > 0.38 else "forest" if wood(p) > 0.08 else "plains"
+
+func level(_p: Vector2) -> int: return 0      # how high up, in steps of a cliff
+func cliff(_p: Vector2) -> int: return 0      # 0 no cliff, 1 a face, 2 another edge
+func burns(_p: Vector2) -> bool: return false
+func frozen(_p: Vector2) -> bool: return false
 
 func in_pond(p: Vector2, margin: float) -> bool:
 	for q in ponds:
@@ -114,7 +129,7 @@ func slide(from: Vector2, step: Vector2, radius := 9.0, may := Callable()) -> Ve
 		else: return from
 	for id in near(to, 40.0):
 		var t: Dictionary = things[id]
-		var solid: float = Items.THINGS[t.kind].get("solid", 0.0)      # how wide it blocks the way
+		var solid: float = t.get("solid", Items.THINGS[t.kind].get("solid", 0.0))      # how wide it blocks the way
 		if solid == 0.0: continue
 		var away: Vector2 = to - t.pos
 		var gap := solid + radius

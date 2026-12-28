@@ -17,6 +17,7 @@ var pools := {}               # ponds looked up so far; only for the game itself
 var known := {}
 
 func make(world_seed: int) -> void:
+	sort = 2
 	number = world_seed
 	edge = REACH * 1.2
 	var i := 0

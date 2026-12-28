@@ -94,7 +94,7 @@ func host_game(who: String, fixed_seed := 0, saved := 0) -> void:
 	next_fire = 1
 	number = saved if saved > 0 else Saves.free_number()
 	save_wait = SAVE_EVERY
-	build(old.seed if saved > 0 else fixed_seed if fixed_seed != 0 else randi_range(1, 999999999), old.get("world", 1) if saved > 0 else 2)
+	build(old.seed if saved > 0 else fixed_seed if fixed_seed != 0 else randi_range(1, 999999999), old.get("world", 1) if saved > 0 else 3)
 	me = add_player(1, who)
 	me.local = true
 	animals = Animals.new(self)
@@ -145,7 +145,7 @@ func save() -> bool:
 	for k: String in mod:
 		var d: Variant = mod[k].save_world()
 		if d != null: mods[k] = d
-	var ok := Saves.write(number, {"mods": mods, "seed": world_seed, "world": 2 if island is World else 1, "clock": clock, "days": days, "things": things, "fires": burning,
+	var ok := Saves.write(number, {"mods": mods, "seed": world_seed, "world": island.sort, "clock": clock, "days": days, "things": things, "fires": burning,
 		"next_fire": next_fire, "animals": beasts, "host": pack_player(me), "friends": friends, "at": int(Time.get_unix_time_from_system())})
 	if not ok: hud.note("The island could not be saved. Is the disk full?")
 	return ok
@@ -179,10 +179,10 @@ func join_game(who: String, address: String) -> void:
 	get_tree().create_timer(15.0).timeout.connect(func() -> void:
 		if joining and multiplayer.multiplayer_peer == peer: stop("No answer from that address. Is your friend hosting?"))
 
-## `sort` is 1 for the small islands of the first versions and 2 for the big world
+## `sort` is 1 for the small islands of the first versions and 2 for World, 3 for the archipelago
 func build(s: int, sort: int) -> void:
 	world_seed = s
-	island = World.new(s) if sort == 2 else Island.new(s)
+	island = World3.new(s) if sort == 3 else World.new(s) if sort == 2 else Island.new(s)
 
 func begin() -> void:
 	playing = true
@@ -348,7 +348,7 @@ func _welcome(id: int, who: String, version: String) -> void:
 	for k: String in mod:
 		var d: Variant = mod[k].world_for(a)
 		if d != null: mods[k] = d
-	tell(id, "welcome", [world_seed, clock, days, a.position, changed, burning, who, 2 if island is World else 1, mods])
+	tell(id, "welcome", [world_seed, clock, days, a.position, changed, burning, who, island.sort, mods])
 	tell_stats(a)
 	tell_all("note", who + " has joined.")
 
