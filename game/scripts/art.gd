@@ -2,11 +2,11 @@ class_name Art extends RefCounted
 ## Finds the pictures in art/ and puts them on the ground in the right size. 26 units are a metre.
 
 const M := 26.0
-const SIZE := {      # metres wide and high, and how far down the picture the ground point is
+static var SIZE := {      # metres wide and high, and how far down the picture the ground point is
 	"conifer": [4.4, 6.6, 0.86], "leafy": [5.2, 5.2, 0.78], "bush": [1.9, 1.7, 0.72], "tuft": [1.7, 1.6, 0.70],
 	"fern": [1.9, 1.7, 0.60], "blades": [1.0, 0.9, 0.66], "rock": [2.2, 2.2, 0.66], "campfire": [1.6, 1.6, 0.55],
 }
-const SHADOW_WIDER := {"rock": 1.5, "campfire": 1.3}
+static var SHADOW_WIDER := {"rock": 1.5, "campfire": 1.3}
 static var kept := {}
 
 static func picture(name: String) -> Texture2D:

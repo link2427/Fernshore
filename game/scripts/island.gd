@@ -105,21 +105,22 @@ func set_left(id: int, n: int, wait := 0.0) -> void:
 func forget(_people: Array) -> void: pass
 
 ## Moves from one spot to another, sliding along water, trunks and rocks.
-func slide(from: Vector2, step: Vector2, radius := 9.0) -> Vector2:
+func slide(from: Vector2, step: Vector2, radius := 9.0, may := Callable()) -> Vector2:
+	if not may.is_valid(): may = walkable
 	var to := from + step
-	if not walkable(to):
-		if walkable(from + Vector2(step.x, 0)): to = from + Vector2(step.x, 0)
-		elif walkable(from + Vector2(0, step.y)): to = from + Vector2(0, step.y)
+	if not may.call(to):
+		if may.call(from + Vector2(step.x, 0)): to = from + Vector2(step.x, 0)
+		elif may.call(from + Vector2(0, step.y)): to = from + Vector2(0, step.y)
 		else: return from
 	for id in near(to, 40.0):
 		var t: Dictionary = things[id]
-		var solid: float = {"tree": 11.0, "rock": 17.0}.get(t.kind, 0.0)
+		var solid: float = Items.THINGS[t.kind].get("solid", 0.0)      # how wide it blocks the way
 		if solid == 0.0: continue
 		var away: Vector2 = to - t.pos
 		var gap := solid + radius
 		if away.length() < gap:
 			var out: Vector2 = t.pos + (away.normalized() if away.length() > 0.01 else Vector2.RIGHT) * gap
-			if walkable(out): to = out
+			if may.call(out): to = out
 	return to
 
 ## Dry land between `least` and `most` away from a spot

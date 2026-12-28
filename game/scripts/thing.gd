@@ -43,6 +43,8 @@ func change(n: int) -> void:
 		"bush": name = "bush%d_%d" % [look % 2, clampi(left, 0, 3)]
 		"tuft": name = "tuft%d" % (look % 3) if left > 0 else "tuft_cut"
 		"rock": name = "rock%d" % (look % 4)
+		_:      # other kinds say for themselves: THINGS[kind].picture is a Callable(thing) -> name in art/
+			if Items.THINGS.get(kind, {}).has("picture"): name = Items.THINGS[kind].picture.call(self)
 	Art.dress(art, name)
 	Art.dress(shadow, name, true)
 	if kind != "campfire": art.modulate = Color.WHITE.lerp(Color(1.30, 1.06, 0.72), smoothstep(-0.12, -0.42, climate))

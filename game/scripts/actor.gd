@@ -1,14 +1,16 @@
 class_name Actor extends Node2D
 ## A player or an animal. The host decides what they do; everybody else's screen follows smoothly.
 
-const FULL := {"player": 100.0, "fernback": 45.0, "duskrunner": 70.0}
-const PICTURE := {      # metres wide, how far down the ground point is, how much wider the shadow picture is
+static var FULL := {"player": 100.0, "fernback": 45.0, "duskrunner": 70.0}
+static var PICTURE := {      # metres wide, how far down the ground point is, how much wider the shadow picture is
 	"player": [2.9, 0.76, 1.7], "fernback": [3.9, 0.62, 1.6], "duskrunner": [3.7, 0.66, 1.6],
 }
-const STEPS := {"player": 0.125, "fernback": 0.15, "duskrunner": 0.115}      # frames for every unit walked
+static var STEPS := {"player": 0.125, "fernback": 0.15, "duskrunner": 0.115}      # frames for every unit walked
 const FRAMES := 13             # 0 standing, 1-8 walking, 9-11 hitting, 12 lying dead
 static var torch_tips := []
 
+var main: Node2D
+var traits := {}               # what everybody can see about it, set by the host: {"limp": 0.5, "bandage": ["left_arm"], ...}
 var id := 0
 var kind := "player"
 var title := ""

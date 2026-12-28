@@ -1,4 +1,5 @@
 extends Node
+# parts: host+join, save1+friend1>save2+friend2, body, world, travel, apart1+apart2
 ## Plays by itself to test the game:  godot --path game -- --bot=host   (or join, or look)
 
 var part := ""

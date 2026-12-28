@@ -3,3 +3,4 @@
 # These have Windows line endings, for cmd and Notepad
 *.bat -text
 README.txt -text
+*.dll binary

@@ -10,6 +10,7 @@ const USE_WAIT := 0.45
 const SAVE_EVERY := 60.0
 const ZOOM := 1.35
 const SEND := 1700.0          # how far away a friend is told about animals
+const MOST_PLAYERS := 8
 
 var port := 24555
 var island: Island
@@ -39,6 +40,8 @@ var send_wait := 0.0
 var stat_wait := 0.0
 var use_wait := 0.0
 var hint := ""
+var mod: Dictionary = {}       # every module by name: main.mod.sky, main.mod.medical ... see modules.gd
+var told_traits := {}          # host: what every friend was last told about each actor
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():      # the test players never touch your own islands
@@ -48,6 +51,7 @@ func _ready() -> void:
 		if a.begins_with("--port="):      # lets several tests run side by side
 			port = a.trim_prefix("--port=").to_int()
 			Saves.dir = "user://test_islands/%d" % port
+	mod = Modules.make(self)
 	scenery = Scenery.new(self)
 	add_child(scenery)
 	camera.zoom = Vector2.ONE * ZOOM
@@ -64,8 +68,10 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(func() -> void: stop("The host closed the game."))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bot="):
-			var bot: Node = load("res://tests/bot.gd").new()
-			bot.set("part", a.trim_prefix("--bot="))
+			# --bot=host runs host() in tests/bot.gd; --bot=medical:host runs host() in tests/medical.gd
+			var which := a.trim_prefix("--bot=")
+			var bot: Node = load("res://tests/%s.gd" % (which.get_slice(":", 0) if ":" in which else "bot")).new()
+			bot.set("part", which.get_slice(":", 1) if ":" in which else which)
 			bot.set("main", self)
 			add_child(bot)
 
@@ -76,8 +82,8 @@ func host_game(who: String, fixed_seed := 0, saved := 0) -> void:
 	if saved > 0 and old.is_empty():
 		hud.show_menu("That island could not be read.")
 		return
-	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(port, 1) != OK:
+	var peer: MultiplayerPeer = mod.net.host_peer()
+	if peer == null:
 		hud.show_menu("Could not host. Is another copy already hosting on this computer?")
 		return
 	multiplayer.multiplayer_peer = peer
@@ -94,12 +100,19 @@ func host_game(who: String, fixed_seed := 0, saved := 0) -> void:
 	animals = Animals.new(self)
 	if saved > 0: unpack(old)
 	else: animals.fill()
+	if saved > 0:
+		for k: String in mod:
+			if old.get("mods", {}).get(k) != null: mod[k].load_world(old.mods[k])
 	begin()
 	save()
 
 # ------------------------------------------------------------ saving (host)
 func pack_player(a: Actor) -> Dictionary:
-	return {"bag": a.bag.duplicate(), "hp": a.hp, "body": a.body.pack(), "at": a.position, "dead": a.dead, "hold": a.hold, "camp": a.camp}
+	var mods := {}
+	for k: String in mod:
+		var d: Variant = mod[k].save_player(a)
+		if d != null: mods[k] = d
+	return {"bag": a.bag.duplicate(), "hp": a.hp, "body": a.body.pack(), "at": a.position, "dead": a.dead, "hold": a.hold, "camp": a.camp, "mods": mods}
 
 func unpack_player(a: Actor, k: Dictionary) -> void:
 	a.bag = k.bag.duplicate()
@@ -112,6 +125,8 @@ func unpack_player(a: Actor, k: Dictionary) -> void:
 	a.camp = k.get("camp", Vector2.INF)
 	a.position = k.at
 	a.goal = k.at
+	for m: String in k.get("mods", {}):
+		if mod.has(m): mod[m].load_player(a, k.mods[m])
 	if k.dead: revive(a)
 
 func save() -> bool:
@@ -126,7 +141,11 @@ func save() -> bool:
 	var friends := left_behind.duplicate(true)
 	for a: Actor in players():
 		if a != me: friends[a.title] = pack_player(a)
-	var ok := Saves.write(number, {"seed": world_seed, "world": 2 if island is World else 1, "clock": clock, "days": days, "things": things, "fires": burning,
+	var mods := {}
+	for k: String in mod:
+		var d: Variant = mod[k].save_world()
+		if d != null: mods[k] = d
+	var ok := Saves.write(number, {"mods": mods, "seed": world_seed, "world": 2 if island is World else 1, "clock": clock, "days": days, "things": things, "fires": burning,
 		"next_fire": next_fire, "animals": beasts, "host": pack_player(me), "friends": friends, "at": int(Time.get_unix_time_from_system())})
 	if not ok: hud.note("The island could not be saved. Is the disk full?")
 	return ok
@@ -150,14 +169,14 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST: save()
 
 func join_game(who: String, address: String) -> void:
-	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client(address, port) != OK:
+	var peer: MultiplayerPeer = mod.net.join_peer(address)
+	if peer == null:
 		hud.show_menu("That address does not look right.")
 		return
 	multiplayer.multiplayer_peer = peer
 	my_name = who
 	joining = true
-	get_tree().create_timer(10.0).timeout.connect(func() -> void:
+	get_tree().create_timer(15.0).timeout.connect(func() -> void:
 		if joining and multiplayer.multiplayer_peer == peer: stop("No answer from that address. Is your friend hosting?"))
 
 ## `sort` is 1 for the small islands of the first versions and 2 for the big world
@@ -172,10 +191,13 @@ func begin() -> void:
 	scenery.fill(me.position)
 	camera.make_current()
 	camera.reset_smoothing()
+	for m: Module in mod.values(): m.begin()
 	hud.show_game()
 
 func stop(why := "") -> void:
 	save()
+	for m: Module in mod.values(): m.clear()
+	told_traits.clear()
 	joining = false
 	playing = false
 	hosting = false
@@ -203,7 +225,8 @@ func add_actor(id: int, kind: String, at: Vector2) -> Actor:
 	var a := Actor.new()
 	a.id = id
 	a.kind = kind
-	if kind == "player" and id != 1: a.coat = Color(0.30, 0.42, 0.55)
+	a.main = self
+	if kind == "player" and id != 1: a.coat = Color.from_hsv(fposmod(0.58 + absi(id) % 97 * 0.31, 1.0), 0.42, 0.52)
 	a.position = at
 	a.goal = at
 	a.hp = Actor.FULL[kind]
@@ -251,8 +274,8 @@ func message(what: String, data: Variant) -> void:
 func moved(at: Vector2, turn: int, moving: bool, running: bool) -> void:
 	if not hosting: return
 	var a: Actor = actors.get(multiplayer.get_remote_sender_id())
-	if a == null or a.dead or not at.is_finite(): return
-	a.goal = at.limit_length(island.edge)
+	if a == null or a.dead or not at.is_finite() or not mod.values().all(func(m: Module) -> bool: return m.can_move(a)): return
+	a.goal = at.clamp(Vector2.ONE * -500000.0, Vector2.ONE * 500000.0)
 	a.turn = posmod(turn, 8)
 	a.moving = moving
 	a.running = running and moving
@@ -288,6 +311,9 @@ func _asked(from: int, what: String, data: Variant) -> void:
 		return
 	var a: Actor = actors.get(from)
 	if a == null or a.dead: return
+	for m: Module in mod.values():
+		if m.asked(a, what, data): return
+	if not can_act(a): return
 	match what:
 		"use": _use(a)
 		"hit": if data is Vector2: _hit(a, data)
@@ -301,7 +327,12 @@ func _welcome(id: int, who: String, version: String) -> void:
 		message.rpc_id(id, "bye", "The host has version %s and you have %s. Use the same game folder." % [VERSION, version])
 		return
 	who = who.strip_edges().left(16)
-	if who == "" or who == my_name: who = "Friend"
+	if who == "": who = "Friend"
+	var plain := who.left(13)
+	var n := 2
+	while players().any(func(p: Actor) -> bool: return p.title == who):      # everybody needs a name of their own
+		who = "%s %d" % [plain, n]
+		n += 1
 	var a := add_player(id, who)
 	if left_behind.has(who):
 		unpack_player(a, left_behind[who])
@@ -313,12 +344,19 @@ func _welcome(id: int, who: String, version: String) -> void:
 	for t: int in island.changed: changed.append([t, island.changed[t][0]])
 	var burning := []
 	for f: int in fires: burning.append([f, fires[f].position, fires[f].fuel])
-	tell(id, "welcome", [world_seed, clock, days, a.position, changed, burning, who, 2 if island is World else 1])
+	var mods := {}
+	for k: String in mod:
+		var d: Variant = mod[k].world_for(a)
+		if d != null: mods[k] = d
+	tell(id, "welcome", [world_seed, clock, days, a.position, changed, burning, who, 2 if island is World else 1, mods])
 	tell_stats(a)
 	tell_all("note", who + " has joined.")
 
 ## Something the host says has happened.
 func _told(what: String, data: Variant) -> void:
+	if what != "welcome" and not playing: return
+	for m: Module in mod.values():
+		if m.told(what, data): return
 	match what:
 		"welcome":
 			build(data[0], data[7])
@@ -330,6 +368,8 @@ func _told(what: String, data: Variant) -> void:
 			me.position = data[3]
 			for c: Array in data[4]: _set_left(c[0], c[1])
 			for f: Array in data[5]: _set_fire(f[0], f[1], f[2])
+			for k: String in data[8]:
+				if mod.has(k): mod[k].world_got(data[8][k])
 			begin()
 		"bye": stop(data)
 		"note": hud.note(data)
@@ -339,12 +379,17 @@ func _told(what: String, data: Variant) -> void:
 			if me == null: return
 			if not hosting: me.body.unpack(data[0])
 			me.bag = data[1]
+			for k: String in data[2]: mod[k].stats_got(data[2][k])
 			hud.refresh()
 		"swing": if actors.has(data): actors[data].swing = 1.0
 		"hurt":
 			if actors.has(data[0]): actors[data[0]].flash = 1.0
 			hud.pop(data[1], str(data[2]), Color(1.0, 0.45, 0.35))
-		"put": if me: me.position = data
+		"put":
+			if me:
+				me.position = data
+				me.goal = data
+		"traits": if actors.has(data[0]): actors[data[0]].traits = data[1]
 
 func _set_left(id: int, n: int) -> void:
 	island.set_left(id, n)
@@ -364,17 +409,62 @@ func _set_fire(id: int, at: Vector2, fuel: float) -> void:
 	fires[id].fuel = fuel
 
 func tell_stats(a: Actor) -> void:
-	tell(a.id, "stats", [a.body.pack(), a.bag])
+	var mods := {}
+	for k: String in mod:
+		var d: Variant = mod[k].stats(a)
+		if d != null: mods[k] = d
+	tell(a.id, "stats", [a.body.pack(), a.bag, mods])
+
+# ------------------------------------------------------------ what the modules have to say
+func can_act(a: Actor) -> bool: return mod.values().all(func(m: Module) -> bool: return m.can_act(a))
+func can_move(a: Actor) -> bool: return mod.values().all(func(m: Module) -> bool: return m.can_move(a))
+func strength(a: Actor) -> float:
+	var n := a.body.strength()
+	for m: Module in mod.values(): n *= m.strength(a)
+	return n
+func most_breath(a: Actor) -> float:
+	var n := a.body.stamina()
+	for m: Module in mod.values(): n *= m.stamina(a)
+	return maxf(5.0, n)
+func passable(a: Actor, p: Vector2) -> bool:
+	for m: Module in mod.values():
+		var n := m.passable(a, p)
+		if n != 0: return n > 0
+	return island.walkable(p)
+
+## Host: a.traits[key] = value is seen by everybody within a quarter of a second. For what others can see: wounds, clothes, crouching...
+func _send_traits() -> void:
+	for to: Actor in players():
+		if to.id == 1: continue
+		var knows: Dictionary = told_traits.get_or_add(to.id, {})
+		for a: Actor in actors.values():
+			if a.kind != "player" and a.position.distance_to(to.goal) > SEND:
+				knows.erase(a.id)
+				continue
+			var h := hash(a.traits)
+			if a.traits.is_empty() and not knows.has(a.id) or knows.get(a.id) == h: continue
+			knows[a.id] = h
+			tell(to.id, "traits", [a.id, a.traits])
 
 # ------------------------------------------------------------ what players do (host)
 ## The nearest thing a player can use. Both computers work it out the same way: one for the hint, one to do it.
 func in_reach(a: Actor) -> Dictionary:
+	var best := _usual_reach(a)
+	var d: float = best.get("near", 50.0 if best.has("do") else INF)
+	for m: Module in mod.values():
+		var r := m.reach(a)
+		if not r.is_empty() and r.get("near", 40.0) <= d:
+			d = r.get("near", 40.0)
+			best = r
+	return best
+
+func _usual_reach(a: Actor) -> Dictionary:
 	var best := {}
 	var near := 58.0
 	for b: Actor in actors.values():
 		if b.kind != "player" and b.dead and b.position.distance_to(a.position) < near:
 			near = b.position.distance_to(a.position)
-			best = {"do": "meat", "id": b.id, "say": "Take meat"}
+			best = {"do": "meat", "id": b.id, "say": "Take meat", "near": near}
 	if not best.is_empty(): return best
 	near = 52.0
 	for f: int in fires:
@@ -384,6 +474,7 @@ func in_reach(a: Actor) -> Dictionary:
 		elif fires[f].fuel < Items.FIRE_MAX - 30.0 and (a.bag.get("stick", 0) > 0 or a.bag.get("wood", 0) > 0): best = {"do": "fuel", "id": f, "say": "Add wood to the fire"}
 		else: continue
 		near = d
+		best.near = d
 	if not best.is_empty(): return best
 	near = 46.0
 	for id in island.near(a.position, near):
@@ -391,7 +482,7 @@ func in_reach(a: Actor) -> Dictionary:
 		var d: float = t.pos.distance_to(a.position)
 		if t.left > 0 and d < near:
 			near = d
-			best = {"do": "gather", "id": id, "say": "Chop for wood and sticks" if t.kind == "tree" and a.hold == "axe" else Items.THINGS[t.kind].say}
+			best = {"do": "gather", "id": id, "near": d, "say": "Chop" if t.kind == "tree" and a.hold == "axe" else Items.THINGS[t.kind].say}
 	if not best.is_empty(): return best
 	if island.can_drink(a.position): return {"do": "drink", "say": "Drink"}
 	return {}
@@ -409,6 +500,10 @@ func _use(a: Actor) -> void:
 	var r := in_reach(a)
 	if r.is_empty(): return
 	a.busy = USE_WAIT - 0.08
+	for m: Module in mod.values():
+		if m.use(a, r):
+			tell_stats(a)
+			return
 	if r.do == "gather": a.body.effort(1.0 if island.things[r.id].kind in ["tree", "rock"] else 0.3)
 	tell_all("swing", a.id)
 	match r.do:
@@ -431,6 +526,7 @@ func _use(a: Actor) -> void:
 			if t.kind == "tree" and a.hold == "axe": gained(a, "wood")
 			tell_all("left", [r.id, t.left - 1])
 			if t.left <= 0: island.changed[r.id][1] = Items.THINGS[t.kind].back
+			for m: Module in mod.values(): m.gathered(a, t)
 		"drink": a.body.water = minf(100.0, a.body.water + 18.0)
 	tell_stats(a)
 
@@ -448,7 +544,12 @@ func _hit(a: Actor, aim: Vector2) -> void:
 		if d.length() < near and (d.length() < 24.0 or absf(aim.angle_to(d)) < 1.1):
 			near = d.length()
 			best = b
-	if best: animals.hurt(best, tool[0] * a.body.strength(), a)
+	if best: animals.hurt(best, tool[0] * strength(a), a)
+	else:
+		for o: Dictionary in mod.objects.near(a.position, tool[1]):
+			if Objects.KINDS.get(o.kind, {}).has("hurt") and absf(aim.angle_to(o.pos - a.position)) < 1.1:
+				Objects.KINDS[o.kind].hurt.call(o, tool[0] * strength(a), a)
+				break
 
 func _make(a: Actor, what: String) -> void:
 	if not Items.can_make(what, a.bag): return
@@ -464,7 +565,7 @@ func _make(a: Actor, what: String) -> void:
 	if Items.TOOLS.has(what):
 		give(a, what)
 		a.hold = what
-	tell(a.id, "note", "You made a %s." % Items.NAMES.get(what, what).to_lower())
+	for m: Module in mod.values(): m.made(a, what)
 	tell_stats(a)
 
 func _eat(a: Actor, what: String) -> void:
@@ -480,10 +581,14 @@ func _eat(a: Actor, what: String) -> void:
 		tell(a.id, "note", "Raw meat hurts your stomach. Cook it at a campfire.")
 		harm(a, -v[4])
 	else: a.hp = minf(100.0, a.hp + v[4])
+	for m: Module in mod.values(): m.ate(a, what)
 	tell_stats(a)
 
-func harm(a: Actor, n: float, show := true) -> void:
+## how: {"by": Actor, "kind": "bite", "part": "left_leg"}, all optional
+func harm(a: Actor, n: float, show := true, how := {}) -> void:
 	if a.dead: return
+	for m: Module in mod.values(): n = m.hurt_player(a, n, how)
+	if n <= 0.0: return
 	a.hp = maxf(0.0, a.hp - n)
 	if show: tell_all("hurt", [a.id, a.position, roundi(n)])
 	if a.hp > 0.0: return
@@ -494,6 +599,7 @@ func harm(a: Actor, n: float, show := true) -> void:
 		if not Items.TOOLS.has(k): a.bag.erase(k)
 	tell_stats(a)
 	tell_all("note", a.title + " died.")
+	for m: Module in mod.values(): m.died(a)
 
 func revive(a: Actor) -> void:
 	a.dead = false
@@ -509,6 +615,7 @@ func revive(a: Actor) -> void:
 	var at := a.camp if a.camp != Vector2.INF else island.start      # where they last made a campfire, or the first beach
 	a.position = at
 	a.goal = at
+	for m: Module in mod.values(): m.revived(a)
 	tell(a.id, "put", at)
 	tell_stats(a)
 
@@ -544,7 +651,9 @@ func _process(dt: float) -> void:
 	Thing.night = d
 	scenery.look.set_shader_parameter("night", d)
 	tint.color = Color.WHITE.lerp(Color(1.0, 0.78, 0.60), 4.0 * d * (1.0 - d) * 0.8).lerp(Color(0.17, 0.21, 0.36), d)
+	for m: Module in mod.values(): m.step(dt)
 	if hosting: _host_step(dt)
+	if not playing: return
 	_my_step(dt)
 	scenery.step(me.position)
 	send_wait -= dt
@@ -578,7 +687,11 @@ func _host_step(dt: float) -> void:
 		if b.starving() or b.water <= 0.0: harm(a, dt * 1.0, false)
 		elif b.energy > Body.HUNGRY and b.water > 30.0: a.hp = minf(100.0, a.hp + dt * (0.7 if b.protein > 0.0 else 0.25))
 		if tick: tell_stats(a)
+	for m: Module in mod.values():
+		m.host_step(dt)
+		if tick: m.host_tick()
 	if tick:
+		_send_traits()
 		for t: int in island.changed.keys():
 			var e: Array = island.changed[t]
 			if e[0] > 0: continue
@@ -609,11 +722,12 @@ func _my_step(dt: float) -> void:
 		if Input.is_physical_key_pressed(KEY_E) and use_wait <= 0.0:
 			use_wait = USE_WAIT
 			ask("use")
+	if not can_move(me): way = Vector2.ZERO
 	walk(way, Input.is_physical_key_pressed(KEY_SHIFT), dt)
 	see_through(dt)
 	camera.position = camera.position.lerp(me.position + Vector2(0, -20), 1.0 - exp(-9.0 * dt))
 	var r := {} if me.dead else in_reach(me)
-	hint = "" if r.is_empty() else "E   " + r.say
+	hint = r.get("say", "")
 
 ## Trees between you and the camera turn see-through, so you never lose yourself behind one
 func see_through(dt: float) -> void:
@@ -631,14 +745,21 @@ func see_through(dt: float) -> void:
 func walk(way: Vector2, run: bool, dt: float) -> void:
 	me.moving = way.length() > 0.1 and not me.dead
 	me.running = me.moving and run and not me.winded and me.body.water > 5.0
-	var most := me.body.stamina()
+	var most := most_breath(me)
 	me.wind = clampf(me.wind + (-7.0 if me.running else 7.0 if me.moving else 14.0) * dt, 0.0, most)
 	if me.wind <= 0.0: me.winded = true      # out of breath: walk until some is back
 	elif me.wind > most * 0.25: me.winded = false
 	if not me.moving: return
 	var speed := (RUN if me.running else WALK) * me.body.speed()
 	if island.ground(me.position) in [Island.SHALLOW, Island.RIVER]: speed *= 0.6
-	me.position = island.slide(me.position, way.limit_length(1.0) * speed * minf(dt, 0.05))
+	for m: Module in mod.values(): speed *= m.speed(me)
+	me.position = island.slide(me.position, way.limit_length(1.0) * speed * minf(dt, 0.05), 9.0, func(p: Vector2) -> bool: return passable(me, p))
+	for o: Dictionary in mod.objects.near(me.position, 90.0):
+		var gap: float = mod.objects.solid(o)
+		var away: Vector2 = me.position - o.pos
+		if gap <= 0.0 or away.length() >= gap + 9.0: continue
+		var out: Vector2 = o.pos + (away.normalized() if away.length() > 0.01 else Vector2.RIGHT) * (gap + 9.0)
+		if passable(me, out): me.position = out
 	me.goal = me.position
 	me.face(way)
 
@@ -648,7 +769,7 @@ func swing_at(aim: Vector2) -> void:
 
 func next_tool() -> void:
 	var have := [""]
-	for t: String in ["axe", "spear", "torch"]:
+	for t: String in Items.ORDER.filter(func(k: String) -> bool: return Items.TOOLS.has(k)):
 		if me.bag.get(t, 0) > 0: have.append(t)
 	hold(have[(have.find(me.hold) + 1) % have.size()])
 
@@ -658,6 +779,13 @@ func hold(what: String) -> void:
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not playing: return
+	if e is InputEventMouseButton:
+		for m: Module in mod.values():
+			if m.mouse(e, get_global_mouse_position() - me.position): return
+	if e is InputEventKey and e.pressed and not e.echo:
+		if hud.press(e.physical_keycode): return
+		for m: Module in mod.values():
+			if m.press(e.physical_keycode): return
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 		if not me.dead: swing_at(get_global_mouse_position() - me.position)
 	elif e is InputEventKey and e.pressed and not e.echo:

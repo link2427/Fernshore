@@ -232,6 +232,12 @@ func _build_game() -> void:
 	keys.add_theme_constant_override("outline_size", 5)
 	keys.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
 
+	frame.theme = UI.theme()
+	frame.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	frame.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	frame.grow_vertical = Control.GROW_DIRECTION_BOTH
+	frame.hide()
+	game.add_child(frame)
 	big.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	big.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	big.add_theme_font_size_override("font_size", 34)
@@ -267,6 +273,7 @@ func show_game() -> void:
 	pause.hide()
 	craft.hide()
 	body.hide()
+	close_screen()
 	game.show()
 	shown = ""
 	for n in notes.get_children(): n.queue_free()
@@ -279,7 +286,51 @@ func show_game() -> void:
 	refresh()
 
 func typing() -> bool:
-	return pause.visible
+	return pause.visible or get_viewport().gui_get_focus_owner() is LineEdit
+
+# ------------------------------------------------------------ screens: windows the modules put up
+## Registers a window, once, from begin() of your module: main.hud.add_screen(name, what).
+## what: {"title": "Map", "key": KEY_M, "build": func() -> Control, "refresh": func(c: Control) -> void (optional, twice a second and on change)}
+## Only one is open at a time. The frame, title, closing, sizes and position are done here.
+var screens := {}
+var open := ""
+var frame := PanelContainer.new()
+var inside: Control
+var again := 0.0
+
+func add_screen(name: String, what: Dictionary) -> void: screens[name] = what
+
+func toggle_screen(name: String) -> void:
+	var was := open
+	close_screen()
+	if was == name or not screens.has(name): return
+	craft.hide()
+	body.hide()
+	open = name
+	inside = screens[name].build.call()
+	frame.add_child(UI.column([UI.text(screens[name].title, "title"), inside], 12))
+	frame.show()
+	update_screen()
+
+func close_screen() -> void:
+	open = ""
+	inside = null
+	frame.hide()
+	for n in frame.get_children(): n.queue_free()
+
+func update_screen() -> void:
+	if open != "" and screens[open].has("refresh"): screens[open].refresh.call(inside)
+
+func press(code: Key) -> bool:
+	if code == KEY_ESCAPE and open != "":
+		close_screen()
+		return true
+	if pause.visible: return false
+	for k: String in screens:
+		if screens[k].get("key", KEY_NONE) == code:
+			toggle_screen(k)
+			return true
+	return false
 
 func toggle_craft() -> void:
 	craft.visible = not craft.visible
@@ -342,9 +393,13 @@ func refresh() -> void:
 
 func _process(_dt: float) -> void:
 	if main.me == null or not main.playing: return
+	again -= _dt
+	if again <= 0.0:
+		again = 0.5
+		update_screen()
 	bars["Health"].value = main.me.hp
 	var b: Body = main.me.body
-	bars["Stamina"].max_value = b.stamina()
+	bars["Stamina"].max_value = main.most_breath(main.me)
 	bars["Stamina"].value = main.me.wind
 	bars["Energy"].value = b.energy / Body.STORE_ABOVE * 100.0
 	bars["Protein"].value = b.protein
@@ -352,7 +407,7 @@ func _process(_dt: float) -> void:
 	if body.visible: show_body()
 	var minutes := int(main.clock * 1440.0)
 	time.text = "Day %d   %02d:%02d" % [main.days, minutes / 60, minutes % 60]
-	tip.text = main.hint
+	tip.text = "" if main.hint == "" else "E   " + main.hint
 	ways.text = main.ways()
 	ways.visible = ways.text != ""
 	big.text = "You died. You wake up in a moment, where you last made a campfire." if main.me.dead else ""
