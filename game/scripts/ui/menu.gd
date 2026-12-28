@@ -21,7 +21,7 @@ func _init(m: Node2D, over := false) -> void:
 	main = m
 	paused = over
 	theme = UI.theme()
-	set_anchors_preset(PRESET_FULL_RECT)
+	# Hud._fit sizes this control in scaled viewport coordinates.
 
 func _ready() -> void:
 	if not paused and ResourceLoader.exists("res://art/menu_back.webp"): picture.texture = load("res://art/menu_back.webp")
@@ -61,11 +61,24 @@ func who() -> String:
 	return n if n != "" else "Player"
 
 func open(what: String) -> void:
+	var leaving_editor := page in ["appearance", "guide"]
 	page = what
 	for n in panel.get_children():
 		for keep: Control in [status, name_box]: if n.is_ancestor_of(keep): keep.get_parent().remove_child(keep)
 		panel.remove_child(n)
 		n.queue_free()
+	if what in ["appearance", "guide"]:
+		panel.set_anchors_and_offsets_preset(PRESET_CENTER)
+		panel.grow_horizontal = GROW_DIRECTION_BOTH
+		var close := _go("home")
+		if what == "guide": panel.add_child(UI.frame("Cretaceous field guide", UIFieldGuide.new(main), close, "journal"))
+		else: panel.add_child(UI.frame("Appearance", UIAppearance.new(main, close), close, "friend"))
+		panel.reset_size()
+		return
+	if leaving_editor:
+		panel.set_anchors_and_offsets_preset(PRESET_CENTER_LEFT)
+		panel.offset_left = 72.0
+		panel.grow_horizontal = GROW_DIRECTION_END
 	var kids: Array = {"home": _home, "new": _new, "islands": _islands, "join": _join, "settings": _settings, "pause": _pause, "invite": _invite}[what].call()
 	kids.append(status)
 	var c := UI.column(kids, 10)
@@ -97,9 +110,16 @@ func _home() -> Array:
 		kids.append(UI.text("%s, day %d" % [i.name, i.days], "small", UI.QUIET))
 	kids.append(_big("New island", _go("new"), "quiet" if not all.is_empty() else "main"))
 	if not all.is_empty(): kids.append(_big("Islands", _go("islands")))
-	kids.append_array([_big("Join", _go("join")), _big("Settings", _go("settings")), _big("Quit", func() -> void: get_tree().quit())])
+	var books := UI.row([_big("Appearance", _go("appearance")), _big("Field guide", _go("guide"))])
+	for b: Button in books.get_children(): b.custom_minimum_size.x = 126
+	kids.append_array([_big("Join", _go("join")), books, _big("Settings", _go("settings")), _big("Quit", func() -> void: get_tree().quit())])
 	if not main.mod.net.invites.is_empty(): kids.insert(1, _invites())
 	return kids
+
+func _unhandled_input(e: InputEvent) -> void:
+	if page in ["appearance", "guide"] and is_visible_in_tree() and e.is_action_pressed("ui_cancel"):
+		open("home")
+		get_viewport().set_input_as_handled()
 
 func _new() -> Array:
 	var name := UI.entry(making.name, "Island %d" % Saves.free_number())

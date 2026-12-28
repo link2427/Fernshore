@@ -14,7 +14,7 @@ const FEEDS := {"compost": 0.6, "dung": 0.45, "ash": 0.25}
 const TICK := 3.0
 const MILK_EVERY := 0.8        # days
 
-static var MILKS := ["fernback", "goat"]      # kinds that can be milked once they are tame; the owner of the animals may add to it
+static var MILKS := ["goat"]
 
 var wait := TICK
 var past := 0.0

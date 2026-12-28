@@ -353,7 +353,7 @@ func _meteorite(o: Dictionary) -> Node2D:
 	for dark: bool in [true, false]:
 		var s := Sprite2D.new()
 		n.add_child(s)
-		Art.dress(s, "obsidian", dark)
+		Art.dress(s, "obsidian0", dark)
 		s.scale *= 0.7 + 0.25 * o.data.left
 	Art.glow(n, 0.7, Color(1.0, 0.45, 0.20), Vector2.ZERO)
 	return n

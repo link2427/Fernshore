@@ -5,13 +5,11 @@ class_name Actor extends Node2D
 ##
 ## Traits that show (all optional): "clothes" {slot: item}, "wounds", "bandage", "splint", "scars" (a list of body parts, or {part: how bad}),
 ## "limp", "wet", "mud", "burnt", "pale", "cold", "faint" (0 to 1 or true), "crouch", "crawl", "swim", "climb", "sleep", "sit", "down", "aim", "dodge" (true),
-## "carry" (an item), "look" (see LOOK), "beard" (0 to 3), "fly" (metres above the ground, animals)
+## "carry" (an item), "look" (see Survivor.OPTIONS), "beard" (0 to 4), "fly" (metres above the ground, animals)
 
-static var FULL := {"player": 100.0, "fernback": 45.0, "duskrunner": 70.0}
-static var PICTURE := {      # metres wide, how far down the ground point is, how much wider the shadow picture is; then, if not 13 and 8: frames, directions
-	"player": [2.1, 0.68, 1.7, 56, 16], "fernback": [3.9, 0.62, 1.6], "duskrunner": [3.7, 0.66, 1.6],
-}
-const STRIDE := {"player": [1.10, 2.44], "fernback": [0.56, 1.09], "duskrunner": [1.10, 2.56]}      # metres covered by one full step cycle, walking and running; the others in gait.gd
+static var FULL := {"player": 100.0}
+static var PICTURE := {"player": [2.1, 0.68, 1.7, 56, 16]}      # animal lengths added by Species.register
+const STRIDE := [1.10, 2.44]      # metres covered by one full step cycle, walking and running
 const STEP_OF := {"sneak": 0.95, "crawl": 0.52, "haul": 0.95, "climb": 0.66}
 const FREE := ["stand", "breathe", "walk", "run", "hit"]      # these are worked out in pose.gd; the others flow through the frames of person.json
 const SLOWLY := {"dead": 0.55, "sleep": 0.9, "sit": 0.6, "faint": 0.6, "dodge": 0.10, "stagger": 0.12, "draw": 0.14, "swim": 0.35}      # seconds to get into a pose
@@ -22,12 +20,7 @@ const POSES := {               # people: first frame, how many
 	"stand": [0, 1], "walk": [1, 8], "hit": [9, 3], "dead": [12, 1], "run": [13, 8], "crouch": [21, 1], "sneak": [22, 4], "crawl": [26, 4], "swim": [30, 4], "climb": [34, 4],
 	"carry": [38, 1], "haul": [39, 4], "sleep": [43, 1], "stagger": [44, 2], "eat": [46, 2], "dodge": [48, 2], "aim": [50, 1], "bow": [51, 1], "draw": [52, 1], "faint": [53, 1], "sit": [54, 1], "breathe": [55, 1],
 }
-const LOOK := {
-	"skin": [Color(1, 1, 1), Color(1.13, 1.20, 1.24), Color(1.05, 1.08, 1.08), Color(0.84, 0.76, 0.68), Color(0.60, 0.50, 0.43), Color(0.40, 0.32, 0.28)],
-	"tone": [Color(0.23, 0.14, 0.09), Color(0.08, 0.07, 0.07), Color(0.42, 0.25, 0.12), Color(0.86, 0.66, 0.36), Color(0.52, 0.24, 0.13), Color(0.80, 0.79, 0.77)],
-	"hair": ["", "hair_tail", "hair_long", "hair_knot", "hair_curls", "hair_braids"],
-	"cloth": [Color(0.58, 0.40, 0.27), Color(0.34, 0.44, 0.50), Color(0.38, 0.44, 0.28), Color(0.54, 0.27, 0.22), Color(0.64, 0.55, 0.38), Color(0.40, 0.33, 0.44), Color(0.27, 0.30, 0.32), Color(0.66, 0.62, 0.54)],
-}
+const LOOK := Survivor.OPTIONS
 const TILT := 0.87
 const LEFT_FROM := {"left_arm": [3, 4], "right_arm": [5, 6], "left_leg": [7, 8], "right_leg": [9, 10]}
 static var stand_ins := {      # what a tool looks like in the hand when it has no picture of its own; the first word found in its name or tags wins
@@ -107,6 +100,11 @@ var light: PointLight2D
 var flame: Sprite2D
 var look := ShaderMaterial.new()
 var figure: Figure             # only those who are seen get a body
+var portrait := false          # appearance editor, eye-level camera
+var close_up := false
+var bust := false
+var stature := 1.0
+var dressed := []
 
 # only used by the host
 var bag := {}
@@ -198,11 +196,12 @@ func _process(dt: float) -> void:
 	var slant := sin(Figure.ELEV)
 	var way := Vector2.from_angle(view)
 	heading = atan2(way.y / slant, way.x)
-	var long: Array = STRIDE.get(kind, [])
+	var long: Array = STRIDE
 	var unit := 1.0
-	if long.is_empty():
-		long = Gait.stride(kind)
-		unit = PICTURE[kind][0] / Gait.SIZE[kind][0]
+	if not person():
+		var rig: String = Species.of(kind).rig
+		long = Gait.stride(rig)
+		unit = figure.unit if figure else PICTURE[kind][0] / Gait.SIZE[rig][0]
 	var stride: float = STEP_OF[pose] if person() and STEP_OF.has(pose) else lerpf(long[0], long[1], run) * maxf(go, 0.4)
 	walk = fposmod(walk + gone / Art.M / (stride * unit * Vector2(way.x, way.y * slant).length() * scale.x), 1.0)
 	if person(): _person(dt)
@@ -255,6 +254,7 @@ func _person(dt: float) -> void:
 			if not dead:      # nobody is ever quite still
 				var air_in := Vector3(0, sin(since * 1.7) * 0.006, 0)
 				for i in [1, 2, 3, 5]: p.j[i] += air_in
+	if portrait: Survivor.stand(p, since)
 	var limp := much("limp")
 	if limp > 0.0 and go > 0.0 and sort == "free":
 		var beat := maxf(0.0, sin(walk * TAU)) * limp * go
@@ -266,23 +266,44 @@ func _show(dt: float) -> void:
 	if figure == null:
 		figure = Figure.new()
 		add_child(figure)
-		figure.setup(kind, look, art, shadow)
+		figure.setup(kind, look, art, shadow, main != null and not portrait)
+		if portrait:
+			figure.foot = 0.5
+			figure.cell = 55.0 / Art.M
+			figure.size = 0
+			figure.aside.hide()
 		layers.clear()
-	var across := get_global_transform_with_canvas().get_scale().x * get_viewport().get_screen_transform().get_scale().x
+		dressed.clear()
+	var across := get_global_transform_with_canvas().get_scale().x
+	if not portrait: across *= get_viewport().get_screen_transform().get_scale().x
 	figure.resolution(across)
 	look.set_shader_parameter("flash", flash)
 	figure.soft.set_shader_parameter("dark", 0.62 * (1.0 - 0.75 * Thing.night))
 	if person():
 		_dress()
-		figure.pose(shown, heading, clampf(-spin * pace * 0.0004, -0.16, 0.16), 0.0)
+		figure.pose(shown, view if portrait else heading, clampf(-spin * pace * 0.0004, -0.16, 0.16), 0.0)
+		if stature != 1.0:
+			var stretch := Vector3(1.0, stature, 1.0)
+			figure.turn3.transform = figure.turn3.transform.scaled(stretch)
+			figure.aside.transform = figure.aside.transform.scaled(stretch)
+		if portrait:
+			var cam := figure.camera
+			cam.rotation.x = -0.08
+			cam.size = (0.66 if bust else 0.54) if close_up else figure.cell
+			var high := (1.505 if bust else 1.54) * stature if close_up else 0.95
+			cam.position = Vector3(cam.size * 0.5, high, 0.0) + cam.basis.z * 16.0
 		marks.queue_redraw()
 		return
-	figure.skin(kind)
 	var up: float = traits.get("fly", 0.0) * Art.M
 	if up > 0.0: art.position.y = -up * TILT
 	var hit := (1.0 - swing) * Pose.SWING if swing > 0.0 else 0.0
-	var p := Pose.of(kind, walk, go * (1.0 - fall), run, hit, since, dip, low, threat) if kind != "skyrake" else Gait.flyer(fposmod(since * lerpf(1.0, 1.5, run), 1.0), air, hit, since, dip, low, threat)
-	if dead: p = Pose.of(kind, walk, 0.0, 0.0, 0.0, 0.0) if kind != "skyrake" else Gait.flyer(0.0, 0.0, 0.0, 0.0, 0.0, 0.6 * fall, 0.0)
+	var p: Dictionary
+	if figure.rig == "skyrake":
+		var cycle := walk if air < 0.1 else fposmod(since * lerpf(1.0, 1.5, run), 1.0)
+		p = Gait.flyer(cycle, air, hit, since, dip, low, threat, go) if not dead else Gait.flyer(0.0, 0.0, 0.0, 0.0, 0.0, 0.6 * fall, 0.0)
+	else:
+		p = Gait.of(figure.rig, walk, go * (1.0 - fall), run, hit, since, dip, low, threat) if not dead else Gait.rest(figure.rig)
+	shown = p
 	figure.pose(p, heading, clampf(-spin * pace * 0.0004, -0.16, 0.16), 1.0 - pow(1.0 - fall, 2.0) if not dead else fall * fall)
 
 func _hide() -> void:
@@ -313,6 +334,27 @@ func _pose() -> String:
 
 # ------------------------------------------------------------ where things are on the screen
 static func seen(v: Vector3) -> Vector2: return Vector2(v.x, v.z * sin(TILT) - v.y * cos(TILT)) * Art.M
+
+const BIPED_SPINE := [4, 3, 0, 1, 2]
+const QUADRUPED_SPINE := [2, 7, 0, 8, 1]
+const BIRD_SPINE := [2, 0, 8, 1]
+## Distance to the articulated back in the same projection as the island.
+## This keeps the head and tail selectable even when the hips are off screen.
+func animal_distance(point: Vector2) -> float:
+	var local_point := point - position - art.position * scale
+	if not figure or shown.is_empty(): return local_point.length()
+	var j: PackedVector3Array = shown.j
+	var spine := BIPED_SPINE if Gait.TWO.has(figure.rig) else QUADRUPED_SPINE
+	if figure.rig == "skyrake": spine = BIRD_SPINE
+	var last := Vector2.ZERO
+	var gap := local_point.length_squared()
+	for i: int in spine:
+		var here := seen(figure.at * j[i]) * figure.unit * scale
+		if i != spine[0]:
+			gap = minf(gap, local_point.distance_squared_to(Geometry2D.get_closest_point_to_segment(local_point, last, here)))
+		last = here
+	return sqrt(gap)
+
 static func turned(v: Vector3, a: float) -> Vector3: return Vector3(cos(a) * v.x - sin(a) * v.z, v.y, sin(a) * v.x + cos(a) * v.z)
 
 ## Every joint as it is now, already turned: [places in metres, tool direction, how far the chest leans, how far the head does]
@@ -322,8 +364,8 @@ func joints() -> Array:
 		_person(1.0)
 	var way := Basis(Vector3.UP, PI / 2.0 - heading)
 	var list := PackedVector3Array()
-	for v: Vector3 in shown.j: list.append(way * v)
-	return [list, way * (shown.tool as Vector3), shown.back, shown.nod]
+	for v: Vector3 in shown.j: list.append((way * v) * Vector3(1.0, stature, 1.0))
+	return [list, (way * (shown.tool as Vector3)) * Vector3(1.0, stature, 1.0), shown.back, shown.nod]
 
 # ------------------------------------------------------------ clothes and tools
 static func words_of(item: String) -> String:
@@ -375,18 +417,29 @@ func looks() -> Dictionary:
 	var l: Dictionary = traits.get("look", {})
 	if l.is_empty():
 		var h := absi(hash(title) * 7919 + hash(title + "x"))
-		l = {"skin": h % 6, "hair": h / 7 % 6, "tone": [0, 0, 1, 2, 3, 0, 2, 4, 1][h / 43 % 9], "beard": h / 11 % 2 == 0, "cloth": h / 101 % 8}
-	return l
+		l = {"skin": h % 6, "hair": h / 7 % 6, "tone": [0, 0, 1, 2, 3, 0, 2, 4, 1][h / 43 % 9], "cloth": h / 101 % 8,
+			"face": h / 17 % 6, "eyes": h / 71 % 6, "brow": h / 603 % 5, "nose": h / 403 % 5, "whiskers": 1 if h / 11 % 2 == 0 else 0}
+	return Survivor.complete(l)
 
 func _dress() -> void:
 	var shape := build()
-	figure.skin(shape)
+	var now := [shape, title, hash(traits.get("look")), hash(traits.get("clothes")), traits.get("beard", 0), pose == "sleep"]
+	if now != dressed:
+		dressed = now
+		_outfit(shape)
+	var phase := fposmod(since, 4.9)
+	figure.paint.set_shader_parameter("blink", 1.0 if pose in ["sleep", "faint", "dead"] else 1.0 - smoothstep(0.013, 0.096, absf(phase - 0.12)))
+	for k: String in ["wet", "mud", "burnt", "pale", "cold"]: figure.paint.set_shader_parameter(k, much(k))
+	for k: String in figure.on: for t: String in ["wet", "mud"]: figure.on[k][2].set_shader_parameter(t, much(t))
+	shadow.visible = pose != "swim" and not portrait
+	_take_in_hand()
+
+func _outfit(shape: String) -> void:
 	var l := looks()
-	var cloth: Color = LOOK.cloth[posmod(int(l.cloth), 8)] if l.has("cloth") else coat
-	var tone: Color = LOOK.tone[posmod(int(l.get("tone", 0)), 6)]
-	var skin: Color = LOOK.skin[posmod(int(l.get("skin", 0)), 6)]
-	var legs := Vector4.ZERO
-	var leather := Color.WHITE
+	stature = [0.92, 1.0, 1.08][l.height]
+	var cloth: Color = LOOK.cloth[l.cloth]
+	var legs: Color = LOOK.trousers[l.trousers]
+	var leather := Color("6a432d")
 	var on := {}
 	var worn: Variant = traits.get("clothes", {})
 	if worn is Dictionary:
@@ -396,34 +449,27 @@ func _dress() -> void:
 			var c: Color = g[2]
 			match g[0]:
 				"tunic": cloth = c
-				"trousers": legs = Vector4(c.r, c.g, c.b, 1.0)
-				"boots": leather = c * 1.25
+				"trousers": legs = c
+				"boots": leather = c
 				"coat": on.coat = ["wear_coat", c]
 				"armour": on.armour = ["wear_armour", c]
 				"hat", "pack": on[g[0]] = [g[1], c]
 	if much("sleep") > 0.0: on.erase("pack")
-	var style: String = LOOK.hair[posmod(int(l.get("hair", 0)), 6)]
-	var grown: int = traits.get("beard", 0)
-	if style != "" and (not on.has("hat") or on.hat[0] in ["hat_band", "hat_straw"]): on.hair = [style, tone]
-	if l.get("beard", false) and grown > 1: on.beard = ["beard_long" if grown > 3 else "beard_short", tone]
-	for k: String in ["coat", "armour", "pack", "beard", "hair", "hat"]:
+	SurvivorMesh.fit(figure, l, shape, on.hat[0] if on.has("hat") else "", traits.get("beard", 0), on.has("coat") or on.has("armour"))
+	for k: String in ["coat", "armour", "pack", "hat"]:
 		if on.has(k):
 			figure.wear(k, on[k][0], on[k][1])
 			if k in ["coat", "armour"]: figure.on[k][2].set_shader_parameter("puff", Figure.PUFF.get(shape, 0.0))
 			layers[k] = figure.on[k][0]
 		else: figure.wear(k, "")
 	var paint := figure.paint
-	paint.set_shader_parameter("cloth", Vector3(cloth.r, cloth.g, cloth.b))
-	paint.set_shader_parameter("flesh", Vector3(skin.r, skin.g, skin.b))
-	paint.set_shader_parameter("hair", Vector3(tone.r, tone.g, tone.b))
-	paint.set_shader_parameter("leather", Vector3(leather.r, leather.g, leather.b))
-	paint.set_shader_parameter("legs", legs)
-	paint.set_shader_parameter("no_hair", on.has("hair") or on.has("hat") and on.hat[0] != "hat_band")
-	paint.set_shader_parameter("no_pelt", on.has("coat") or on.has("armour"))
-	for k: String in ["wet", "mud", "burnt", "pale", "cold"]: paint.set_shader_parameter(k, much(k))
-	for k: String in figure.on: for t: String in ["wet", "mud"]: figure.on[k][2].set_shader_parameter(t, much(t))
-	shadow.visible = pose != "swim"
-	_take_in_hand()
+	var colours := {"cloth": cloth, "legs": legs, "leather": leather, "trim": LOOK.trim[l.trim], "flesh": LOOK.skin[l.skin],
+		"hair": LOOK.tone[l.tone], "iris": LOOK.eyes[l.eyes], "dye": LOOK.dye[l.dye]}
+	for k: String in colours:
+		var c: Color = colours[k]
+		paint.set_shader_parameter(k, Vector3(c.r, c.g, c.b))
+	for k: String in ["outfit", "detail", "paint"]: paint.set_shader_parameter(k, l[k])
+	paint.set_shader_parameter("portrait", portrait)
 
 func _take_in_hand() -> void:
 	var there := hold != "" and not dead and not pose in ["sleep", "carry", "haul", "climb", "swim", "eat"]

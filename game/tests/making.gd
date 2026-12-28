@@ -380,7 +380,8 @@ func farm() -> void:
 	b.mind = main.animals.fresh_mind(99.0)
 	check("wild ones give no milk", not fm.milk(main.me, b))
 	b.traits["tame"] = true
-	check("tame ones do", fm.milk(main.me, b) and have("milk") == 2 and not fm.milk(main.me, b))
+	check("even tame dinosaurs give no milk", not fm.milk(main.me, b))
+	check("milk comes from nuts", Items.RECIPES.milk.has("nuts"))
 	await done("farm")
 
 func traps() -> void:

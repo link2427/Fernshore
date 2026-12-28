@@ -26,7 +26,7 @@ static var RECIPES := {
 }
 static var RECIPE_NOTE := {
 	"axe": "Trees also give wood while you hold it", "spear": "Hits hard and reaches far",
-	"torch": "Light to carry at night", "campfire": "Cooks meat and scares off duskrunners",
+	"torch": "Light to carry at night", "campfire": "Cooks meat and deters small predators",
 }
 static var FUEL := {"wood": 100.0, "stick": 30.0}
 const FIRE_START := 150.0

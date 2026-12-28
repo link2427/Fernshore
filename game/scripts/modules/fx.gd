@@ -356,9 +356,10 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 		return true
 	if what != "fx_look": return false
 	if not d is Dictionary: return true
-	var l := {}
-	for k: String in ["skin", "tone", "hair", "cloth"]: if d.get(k) is int: l[k] = posmod(d[k], Actor.LOOK[k].size())
-	l.beard = d.get("beard") == true
+	var l := Survivor.clean(d)
+	if l.get("whiskers", 0) > 0 and l.whiskers != a.traits.get("look", {}).get("whiskers", 0):
+		looked[a.id] = 4
+		a.traits.beard = 4
 	a.traits.look = l
 	return true
 
@@ -383,6 +384,9 @@ func host_tick() -> void:
 func ate(a: Actor, _what: String) -> void: main.tell_all("fx_pose", [a.id, "eat", 0.8])
 func save_player(a: Actor) -> Variant: return [a.traits.get("look", {}), looked.get(a.id, 0)]
 func load_player(a: Actor, d: Variant) -> void:
-	if not d[0].is_empty(): a.traits.look = d[0]
-	looked[a.id] = d[1]
-	if d[1] > 0: a.traits.beard = mini(4, d[1])
+	if not d is Array or d.size() < 2: return
+	var l := Survivor.clean(d[0])
+	if not l.is_empty(): a.traits.look = l
+	looked[a.id] = clampi(d[1], 0, 4) if d[1] is int else 0
+	if looked[a.id] > 0: a.traits.beard = looked[a.id]
+	else: a.traits.erase("beard")

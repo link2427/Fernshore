@@ -2,6 +2,14 @@
 
 The part under a version's number is shown in the launcher and on its release page.
 
+## 0.7
+
+- Create a survivor with a new 3D body, face, hair, clothes, jewelry and paint. Press L to change your look.
+- Press G to browse 1,242 Cretaceous dinosaurs and early birds. Compare their size with your survivor.
+- Watch migrating herds, nesting parents, fishing birds and predators choosing their prey.
+- Make nut milk at camp. Dinosaurs no longer give milk.
+- Older islands still open. Both players need 0.7 for multiplayer.
+
 ## 0.6
 
 - New look: people and animals are live 3D figures that show clothes, hair, packs and tools.

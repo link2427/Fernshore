@@ -2,7 +2,7 @@ extends Node2D
 ## Runs a game. One player hosts: their computer decides everything except where the friend walks.
 ## Messages: a player asks the host with ask(), the host answers with tell() or tell_all().
 
-const VERSION := "0.6"
+const VERSION := "0.7"
 const DAY := 900.0             # seconds in a full day and night
 const WALK := Actor.WALK
 const RUN := Actor.RUN
@@ -247,6 +247,8 @@ func add_actor(id: int, kind: String, at: Vector2) -> Actor:
 	a.position = at
 	a.goal = at
 	a.hp = Actor.FULL[kind]
+	# Reliable appearance updates can arrive before the first movement snapshot.
+	if not hosting and heard_traits.has(id): a.traits = heard_traits[id]
 	entities.add_child(a)
 	actors[id] = a
 	return a
@@ -262,6 +264,7 @@ func players() -> Array:
 func _peer_left(id: int) -> void:
 	if not hosting or not actors.has(id): return
 	var a: Actor = actors[id]
+	told_traits.erase(id)
 	left_behind[a.title] = pack_player(a)
 	hud.note(a.title + " left. Their things are kept for next time.")
 	drop_actor(id)
@@ -322,13 +325,14 @@ func snapshot(time: float, day: int, list: Array, herd := PackedInt32Array(), wh
 		var id := herd[i]
 		seen[id] = true
 		var f := herd[i + 3]
+		var species := f >> 8 & 65535
+		if species >= Species.ids.size(): continue
 		var a: Actor = actors.get(id)
-		if a == null or a.kind != Species.ORDER[f >> 8 & 255]:
+		if a == null or a.kind != Species.ids[species]:
 			if a: drop_actor(id)
-			a = add_actor(id, Species.ORDER[f >> 8 & 255], Vector2(herd[i + 1], herd[i + 2]))
-			if heard_traits.has(id): a.traits = heard_traits[id]
+			a = add_actor(id, Species.ids[species], Vector2(herd[i + 1], herd[i + 2]))
 		a.goal = Vector2(herd[i + 1], herd[i + 2])
-		a.aim = wrapf((f >> 16 & 255) * TAU / 256.0, -PI, PI)
+		a.aim = wrapf((f >> 24 & 255) * TAU / 256.0, -PI, PI)
 		a.moving = f & 8 != 0
 		a.dead = f & 16 != 0
 		a.running = f & 32 != 0
@@ -703,7 +707,9 @@ func _send_snapshot() -> void:
 		for a: Actor in actors.values():
 			if a.kind != "player":
 				if a.position.distance_to(to.goal) < (SEND if whole else 800.0):
-					herd.append_array([a.id, roundi(a.position.x), roundi(a.position.y), posmod(roundi(a.aim / TAU * 256.0), 256) << 16 | int(a.moving) << 3 | int(a.dead) << 4 | int(a.running) << 5 | Species.ORDER.find(a.kind) << 8, ceili(a.hp)])
+					var flags := int(a.moving) << 3 | int(a.dead) << 4 | int(a.running) << 5
+					var turn := posmod(roundi(a.aim / TAU * 256.0), 256)
+					herd.append_array([a.id, roundi(a.position.x), roundi(a.position.y), turn << 24 | Species.index[a.kind] << 8 | flags, ceili(a.hp)])
 				continue
 			list.append([a.id, a.kind, a.position.round(), snappedf(a.aim, 0.01), a.moving, a.dead, a.hold, a.hp, a.title, a.body.fat if a.body else 0.0, a.body.muscle if a.body else 0.0])
 		snapshot.rpc_id(to.id, clock, days, list, herd, whole)

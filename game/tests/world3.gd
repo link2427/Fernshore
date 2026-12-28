@@ -424,6 +424,9 @@ func year() -> void:
 	main.me.position = hot
 	main.me.goal = hot
 	check("lava burns", await until(func() -> bool: return main.me.hp < 80.0, 6.0), main.me.hp)
+	var meteor := sky._meteorite({"data": {"left": 3}})
+	check("meteorite has a surface and shadow", meteor.get_child(0).texture.diffuse_texture != null and meteor.get_child(1).texture.diffuse_texture != null)
+	meteor.free()
 	for k: String in Weather.LENGTH:
 		sky.start_event(k, place(w, "forest") if k == "fire" else Vector2.INF)
 		check("event " + k, sky.event == k)

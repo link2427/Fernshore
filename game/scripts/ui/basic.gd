@@ -5,6 +5,7 @@ static func fill_in(hud: Hud) -> void:
 	for k: Array in [["craft", {"title": "Craft", "sign": "craft", "key": KEY_C, "build": _craft.bind(hud), "refresh": _craft_new.bind(hud)}],
 			["bag", {"title": "Bag", "sign": "bag", "key": KEY_I, "build": _bag.bind(hud), "refresh": _bag_new.bind(hud)}],
 			["health", {"title": "Body", "sign": "health", "key": KEY_H, "build": _body.bind(hud), "refresh": _body_new.bind(hud)}],
+			["guide", {"title": "Cretaceous field guide", "sign": "journal", "key": KEY_G, "build": func() -> Control: return UIFieldGuide.new(hud.main)}],
 			["look", {"title": "Appearance", "sign": "friend", "key": KEY_L, "build": func() -> Control: return UIAppearance.new(hud.main)}]]:
 		if not hud.screens.has(k[0]): hud.add_screen(k[0], k[1])
 

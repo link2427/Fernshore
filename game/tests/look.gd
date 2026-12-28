@@ -55,12 +55,13 @@ func gallery() -> void:
 	check("the window is open", main.hud.open == "gallery" and main.hud.frame.is_visible_in_tree())
 	var stage: Rect2 = Rect2(Vector2.ZERO, main.hud.game.size)
 	check("and fits on the screen", stage.encloses(main.hud.frame.get_rect()), main.hud.frame.get_rect())
+	var t: UIToasts = main.hud.game.toasts
+	var before := t.get_child_count()      # the island may already have announced a species
 	main.hud.note("+1 Stick")
 	main.hud.note("+2 Stick")
 	main.hud.note("+1 Stone")
 	main.hud.note("Buddy has joined.")
-	var t: UIToasts = main.hud.game.toasts
-	check("the same things add up", t.get_child_count() == 3 and t.known["Stick"].count.text == "+3", t.known.keys())
+	check("the same things add up", t.get_child_count() == before + 3 and t.known["Stick"].count.text == "+3", t.known.keys())
 	await pic("gallery")
 	await click(button("Craft", main.hud.frame).get_global_rect().get_center())
 	check("a button works", said == ["press"], said)
@@ -177,8 +178,11 @@ func poses() -> void:
 	var jump := 0.0
 	var last := a.view
 	for i in 400:
+		# process_frame fires before Actor._process. This turn uses the current
+		# step's dt, which can differ substantially from the next frame's.
+		var step_time := get_process_delta_time()
 		await get_tree().process_frame
-		jump = maxf(jump, absf(angle_difference(last, a.view)) / maxf(get_process_delta_time(), 0.001))
+		jump = maxf(jump, absf(angle_difference(last, a.view)) / maxf(step_time, 0.001))
 		last = a.view
 		ways[a.way16] = true
 		if absf(angle_difference(a.view, a.aim)) < 0.02: break

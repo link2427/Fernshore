@@ -2,7 +2,17 @@
 
 A two-player island survival game made with Godot 4.8. How to play is in [README.txt](README.txt).
 
-![A beach](pictures/beach.png)
+![An adult and a young Triceratops on the shore with a survivor](pictures/cretaceous.png)
+
+## Characters and dinosaurs
+
+Open the [character editor](pictures/appearance.png) on the menu or press **L** while playing. You can keep three looks on this PC.
+Press **G** to browse 1,242 Cretaceous species in the [field guide](pictures/field-guide.png), including early birds. Point at an animal first to open
+its entry. Rotate the model, try a movement and choose **Compare** to see your character beside it.
+
+Different regions support different populations. New arrivals can change every three game days.
+The island combines species from many places and times. The [catalogue and reconstruction notes](tools/cretaceous/README.md)
+include fossil photographs, sources for body lengths and the limits of the behavioral reconstructions.
 
 ## Playing
 

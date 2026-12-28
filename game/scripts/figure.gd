@@ -4,9 +4,7 @@ class_name Figure extends Node
 ## the right; two sprites of the actor show them.
 
 const ELEV := 0.87             # how steeply the camera looks down, as in the pictures of plants and rocks
-const CELL := {"player": [3.3, 0.72], "fernback": [4.7, 0.60], "duskrunner": [4.4, 0.62]}      # metres across, and how far down the feet are
 const SHIFT := 0.12            # the shadow falls to the right: part of the width
-const ROLL := {"player": [0.95, 0.16], "fernback": [0.55, 0.30], "duskrunner": [0.55, 0.26]}      # lying down: middle of the body, and its height then
 const PUFF := {"person_heavy": 0.050, "person_strong": 0.020}
 
 static var meshes := {}
@@ -14,6 +12,10 @@ static var rests := {}
 static var still := PackedVector4Array()
 
 var kind := "player"
+var rig := "player"
+var camera := Camera3D.new()
+var bounds := AABB()
+var proportions := Vector3.ONE
 var view := SubViewport.new()
 var turn3 := Node3D.new()      # turns and lies down with everything on it
 var aside := Node3D.new()
@@ -26,36 +28,48 @@ var soft := ShaderMaterial.new()
 var art: Sprite2D
 var shadow: Sprite2D
 var size := 0
+var in_world := false
 var cell := 3.3
 var unit := 1.0                # metres in the game for a metre of the sculpture
 var foot := 0.7
 var at := Transform3D()
 
-func setup(k: String, look: ShaderMaterial, art_sprite: Sprite2D, shadow_sprite: Sprite2D) -> void:
+func setup(k: String, look: ShaderMaterial, art_sprite: Sprite2D, shadow_sprite: Sprite2D, playing := false) -> void:
 	kind = k
+	in_world = playing
 	art = art_sprite
 	shadow = shadow_sprite
-	var room: Array = CELL[k] if CELL.has(k) else [Gait.SIZE[k][1], Gait.SIZE[k][2]]
-	cell = room[0]
-	foot = room[1]
-	if Gait.knows(k): unit = Actor.PICTURE[k][0] / Gait.SIZE[k][0]
+	foot = 0.72
+	if k != "player":
+		var info := Species.of(k)
+		rig = info.rig
+		var model := DinoMesh.model(k)
+		bounds = model.bounds
+		proportions = model.proportions
+		body.mesh = model.shape
+		body_shadow.mesh = model.shadow
+		unit = info.length_m / (bounds.size.z * proportions.z)
+		var radius := maxf(maxf(-bounds.position.z, bounds.end.z) * proportions.z, bounds.size.x * proportions.x * 0.5)
+		cell = maxf(radius * 2.42, bounds.size.y * proportions.y * 2.0)
+		foot = 0.59
 	view.own_world_3d = true
 	view.transparent_bg = true
 	view.msaa_3d = Viewport.MSAA_4X
 	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	view.positional_shadow_atlas_size = 0
 	add_child(view)
-	var cam := Camera3D.new()
-	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = cell
-	cam.near = 0.1
-	cam.far = 40.0
-	cam.rotation.x = -ELEV
-	cam.position = Vector3(cell * 0.5, 0, 0) + Vector3(0, cos(ELEV), -sin(ELEV)) * (foot - 0.5) * cell + Vector3(0, sin(ELEV), cos(ELEV)) * 16.0
-	view.add_child(cam)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = cell
+	camera.near = 0.1
+	camera.far = 40.0
+	elevation(ELEV)
+	view.add_child(camera)
 	if still.is_empty(): for i in 20: still.append_array([Vector4(1, 0, 0, 0), Vector4(0, 1, 0, 0), Vector4(0, 0, 1, 0)])
-	paint.shader = load("res://art/figure3d.gdshader")
-	paint.set_shader_parameter("mode", 1 if k == "player" else 0)
+	if k == "player":
+		paint.shader = preload("res://art/survivor.gdshader")
+	else:
+		paint.shader = preload("res://art/dinosaur.gdshader")
+		DinoMesh.colour(paint, k)
 	dark.shader = load("res://art/figure_shadow.gdshader")
 	body.material_override = paint
 	body_shadow.material_override = dark
@@ -74,13 +88,13 @@ func setup(k: String, look: ShaderMaterial, art_sprite: Sprite2D, shadow_sprite:
 	shadow.light_mask = 0
 	resolution(2.0)
 
+func elevation(angle: float) -> void:
+	camera.rotation.x = -angle
+	camera.position = Vector3(cell * 0.5, 0, 0) + Vector3(0, cos(angle), -sin(angle)) * (foot - 0.5) * cell + Vector3(0, sin(angle), cos(angle)) * 16.0
+
 static func mesh(name: String) -> Mesh:
 	if not meshes.has(name): meshes[name] = load("res://art/models/%s.res" % name)
 	return meshes[name]
-
-## Everything of a kind that has to be read from the disk
-static func files(k: String) -> Array:
-	return ["%s.res" % k, "%s_simple.res" % k, "%s_skin.png" % k, "%s_relief.png" % k].map(func(f: String) -> String: return "res://art/models/" + f)
 
 static func rest(k: String) -> Array:
 	if not rests.has(k): rests[k] = Pose.bones(k, Pose.rest(k))
@@ -89,9 +103,12 @@ static func rest(k: String) -> Array:
 ## Draws with as many dots as the screen shows, so it is sharp at any window size
 func resolution(dots_per_unit: float) -> void:
 	var wide := cell * unit * Art.M
-	var want := clampi(ceili(wide * dots_per_unit * 1.1 / 16.0) * 16, 64, 1200)
+	# Each texture includes a separate shadow. Limit the combined footprint
+	# of a herd of very large animals while keeping full detail in the guide.
+	var want := clampi(ceili(wide * dots_per_unit * 1.1 / 16.0) * 16, 64, 832 if in_world else 1200)
 	if want == size: return
 	size = want
+	view.msaa_3d = Viewport.MSAA_2X if in_world and size > 608 else Viewport.MSAA_4X
 	view.size = Vector2i(size * 2, size)
 	for i in 2:
 		var p: Sprite2D = [art, shadow][i]
@@ -99,22 +116,14 @@ func resolution(dots_per_unit: float) -> void:
 		p.scale = Vector2.ONE * wide / size
 		p.offset = Vector2(-size * (0.5 if i == 0 else 0.5 - SHIFT), -size * foot)
 
-func skin(name: String) -> void:
-	if body.mesh == mesh(name): return
-	body.mesh = mesh(name)
-	body_shadow.mesh = mesh(name + "_simple")
-	paint.set_shader_parameter("painted", true)
-	paint.set_shader_parameter("skin", load("res://art/models/%s_skin.png" % name))
-	paint.set_shader_parameter("relief", load("res://art/models/%s_relief.png" % name))
-
-## Puts something on, or changes it. place: "coat", "armour", "pack", "beard", "hair", "hat", "held"
+## Puts something on, or changes it. place: "coat", "armour", "pack", "hat", "held"
 func wear(place: String, name: String, tint := Color.WHITE) -> void:
 	if name == "":
 		if on.has(place): for i in 2: on[place][i].visible = false
 		return
 	if not on.has(place):
 		var p := ShaderMaterial.new()
-		p.shader = paint.shader
+		p.shader = load("res://art/figure3d.gdshader")
 		p.set_shader_parameter("mode", 2)
 		var d := dark
 		if place == "held":
@@ -144,15 +153,17 @@ func shows(place: String) -> bool: return on.has(place) and on[place][0].visible
 ## heading: the way it faces on the ground. fall: 0 upright, 1 lying on its side
 func pose(p: Dictionary, heading: float, lean: float, fall: float) -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
-	var m := Pose.moves(rest(kind), Pose.bones(kind, p))
+	if rig == "longshade": Quadrupeds.adjust(kind, p)
+	var m := Pose.moves(rest(rig), Pose.bones(rig, p))
 	paint.set_shader_parameter("bones", m)
 	dark.set_shader_parameter("bones", m)
 	for k: String in on: if k != "held" and on[k][0].visible: on[k][2].set_shader_parameter("bones", m)
 	var turn := Basis(Vector3.UP, PI / 2.0 - heading)
 	var roll := Basis(Vector3.BACK, 1.45 * fall + lean)
-	var down: Array = ROLL[kind] if ROLL.has(kind) else Gait.side(kind)
+	var down: Array = [0.95, 0.16] if kind == "player" else Gait.side(rig)
 	var mid: float = down[0] * fall
 	at = Transform3D(turn * roll, turn * (Vector3(0, down[1] * fall, 0) + roll * Vector3(0, -mid, 0) + Vector3(0, mid * (1.0 - fall), 0)))
+	at = at.scaled_local(proportions)
 	turn3.transform = at
 	aside.transform = at.translated(Vector3(cell * (1.0 - SHIFT), 0, 0))
 	if shows("held"):

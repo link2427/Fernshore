@@ -95,7 +95,7 @@ static var FOODS := {
 	"animal_fat": ["Animal fat", 0.4, ["fat"], [450.0, 1.0, 0.0, 9.0, 0.0], [0, 50, 0, 0, 0, 2], 1900.0, {"fuel": 50.0, "raw": 0.05}],
 	"organs": ["Organs", 0.6, ["meat"], [260.0, 28.0, 3.0, 14.0, 0.0], [4, 9, 0, 1, 16, 9], 380.0, {"raw": 0.3}],
 	"egg": ["Egg", 0.12, [], [110.0, 11.0, 2.0, 7.0, 0.0], [1, 9, 0, 0, 0, 5], 3400.0, {"raw": 0.12}],
-	"milk": ["Milk", 0.5, [], [160.0, 9.0, 22.0, 11.0, 0.0], [12, 9, 0, 0, 1, 4], 600.0, {"raw": 0.04}],
+	"milk": ["Nut milk", 0.5, [], [160.0, 9.0, 22.0, 11.0, 0.0], [12, 9, 0, 0, 1, 4], 600.0, {"raw": 0.04}],
 	"honey": ["Honey", 0.25, [], [300.0, 0.0, 2.0, 6.0, 1.0], [76, 0, 0, 0, 0, 0], 0.0, {}],
 	"coconut": ["Coconut", 1.2, ["fruit"], [280.0, 3.0, 24.0, 16.0, 0.0], [14, 27, 8, 0, 4, 0], 7200.0, {}],
 	"nuts": ["Nuts", 0.15, [], [260.0, 8.0, 0.0, 7.0, 0.0], [10, 24, 6, 0, 0, 0], 14000.0, {}],
@@ -328,11 +328,12 @@ static var RECIPES := {
 	"sour_greens": ["Food", {"greens": 3, "salt": 1}, {"at": "jars", "time": 200.0, "makes": 3}],
 	"berry_wine": ["Food", {"#fruit": 4}, {"at": "jars", "time": 280.0, "makes": 2}],
 	"mead": ["Food", {"honey": 2}, {"at": "jars", "time": 280.0, "makes": 2}],
+	"milk": ["Food", {"nuts": 2, "waterskin_clean": 1}, {"time": 8.0, "makes": 2}],
 	"yoghurt": ["Food", {"milk": 1}, {"at": "jars", "time": 80.0}],
 	"cheese": ["Food", {"milk": 2, "salt": 1}, {"at": "jars", "time": 240.0, "makes": 2}],
 }
 # what else comes out of a recipe
-const ALSO := {"raw_meat": {"hide": 1, "bone": 1, "sinew": 1}, "dough": {"waterskin": 1}, "charcoal": {"ash": 1}}
+const ALSO := {"raw_meat": {"hide": 1, "bone": 1, "sinew": 1}, "dough": {"waterskin": 1}, "milk": {"waterskin": 1}, "charcoal": {"ash": 1}}
 # which skill a recipe practises; the group's skill when it is not here
 const SKILL_OF := {"Tools": "knapping", "Weapons": "knapping", "Materials": "knapping", "Clay and metal": "pottery", "Carrying": "sewing", "Clothes": "sewing", "Medicine": "healing", "Food": "cooking", "Camp": "building",
 	"copper": "smithing", "copper_blade": "smithing", "iron_bloom": "smithing", "iron": "smithing", "iron_blade": "smithing", "nails": "smithing", "copper_pot": "smithing",

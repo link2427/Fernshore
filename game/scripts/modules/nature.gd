@@ -35,6 +35,7 @@ var card: PanelContainer       # what the thing under the mouse needs
 var bars := []
 var title: Label
 var state: Label
+var animal_info: Label
 var asked_at := 0.0
 var seen := {}                 # what the host said about the animal under the mouse
 
@@ -308,7 +309,8 @@ func step(dt: float) -> void:
 func _make_card() -> void:
 	title = UI.text("", "heading")
 	state = UI.text("", "small", UI.QUIET)
-	var kids := [title, state]
+	animal_info = UI.text("", "small", UI.QUIET)
+	var kids := [title, state, animal_info]
 	for i in 4:
 		var l := UI.text("", "small")
 		l.custom_minimum_size.x = 58.0
@@ -323,9 +325,11 @@ func _make_card() -> void:
 	card.hide()
 
 const TONES := {"Food": Color(0.85, 0.62, 0.27), "Water": Color(0.32, 0.60, 0.80), "Rest": Color(0.62, 0.55, 0.80), "Breath": Color(0.55, 0.72, 0.36), "Sun": Color(0.95, 0.82, 0.36), "Soil": Color(0.62, 0.45, 0.30)}
-func fill_card(name_of: String, about: String, values: Array) -> void:
+func fill_card(name_of: String, about: String, values: Array, info := "") -> void:
 	title.text = name_of
 	state.text = about
+	animal_info.visible = info != ""
+	animal_info.text = info
 	for i in 4:
 		bars[i][0].visible = i < values.size()
 		if i >= values.size(): continue
@@ -340,12 +344,19 @@ func creature(p: Vector2) -> Actor:
 	var best: Actor = null
 	var near := INF
 	for a: Actor in main.actors.values():
-		if a.kind == "player" or a.dead or a.traits.get("hid", false): continue
-		var d := p.distance_to(a.position + Vector2(0, -14 - 46 * a.traits.get("alt", 0)))
-		if d < near and d < 26.0 + Species.of(a.kind).wide * a.traits.get("size", 1.0):
+		if a.kind == "player" or a.dead: continue
+		var width: float = Species.of(a.kind).wide * a.traits.get("size", 1.0)
+		var d := a.animal_distance(p)
+		if d < near and d < 26.0 + width:
 			near = d
 			best = a
 	return best
+
+const ACTIVITY := {
+	"sleep": "Asleep", "eat": "Eating", "graze": "Grazing", "browse": "Browsing", "drink": "Drinking", "fish": "Fishing", "forage": "Foraging",
+	"brood": "Brooding", "shelter": "Seeking cover", "watch": "Watching", "lurk": "Waiting", "charge": "Charging", "threat": "Warning", "fight": "Sparring",
+	"flee": "Fleeing", "chase": "Chasing", "stalk": "Stalking", "flank": "Flanking", "strike": "Striking", "circle": "Circling"
+}
 
 func _show_card(dt: float) -> void:
 	card.hide()
@@ -360,9 +371,15 @@ func _show_card(dt: float) -> void:
 			main.ask("needs", a.id)
 		if seen.get("id", 0) != a.id: return
 		var n := seen
-		var about := "Asleep" if n.do == "sleep" else "Eating" if n.do in ["graze", "eat"] else "Drinking" if n.do == "drink" else "Out of breath" if n.wind < 15.0 else "Starving" if n.food < 4.0 else "Thirsty" if n.water < 30.0 else "Hungry" if n.food < 40.0 else "Tired" if n.rest < 20.0 else "Content"
+		var about := "Out of breath" if n.wind < 15.0 else "Starving" if n.food < 4.0 else "Thirsty" if n.water < 30.0 else "Hungry" if n.food < 40.0 else "Tired" if n.rest < 20.0 else "Content"
+		about = ACTIVITY.get(n.do, about)
 		var called: String = a.traits.get("name", "")
-		fill_card(called if called != "" else ("Young " + Species.of(a.kind).name.to_lower()) if n.young else Species.of(a.kind).name, about, [["Food", n.food], ["Water", n.water], ["Rest", n.rest], ["Breath", n.wind]])
+		var s := Species.of(a.kind)
+		var length_m: float = s.get("length_m", 0.0) * a.traits.get("size", 1.0)
+		if n.young: about = "Young · " + about
+		if length_m > 0.0: about += " · ~%.1f m" % length_m
+		if called != "": about = called + " · " + about
+		fill_card(s.name, about, [["Food", n.food], ["Water", n.water], ["Rest", n.rest], ["Breath", n.wind]], "G · Field guide")
 	else:
 		var best := {}
 		var near := 34.0

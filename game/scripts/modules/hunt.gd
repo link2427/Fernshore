@@ -36,7 +36,6 @@ var send := 0.0
 var draw := -1.0               # below 0: not drawing a bow
 var again := 0.0
 var aim_line := Node2D.new()
-var wanted_art := []
 
 func _ready() -> void:
 	Species.register()
@@ -52,9 +51,6 @@ func begin() -> void:
 		var had := Items.NAMES.has(k)
 		if not had or RANGED[k][1].has("ranged") and not Items.DATA.get(k, {}).has("ranged"): Items.add(k, Items.NAMES.get(k, RANGED[k][0]), RANGED[k][1])
 		if not Items.RECIPES.has(k): Items.recipe(k, RANGED[k][2], {"group": "Hunting"})
-	for k: String in Species.ORDER:      # the pictures are big, so they are fetched on the side
-		for f: String in Figure.files(k):
-			if ResourceLoader.exists(f) and not ResourceLoader.has_cached(f): wanted_art.append(f)
 	if main.hosting and king.is_empty() and main.island is World: _crown(true)
 
 func clear() -> void:
@@ -83,7 +79,7 @@ func load_world(d: Variant) -> void:
 func danger_near(p: Vector2) -> float:
 	var worst := 0.0
 	for a: Actor in main.actors.values():
-		if a.kind == "player" or a.dead or not (Species.hunter(a.kind) or a.kind == "rotback") or a.traits.get("pose", 0) == 1 or a.traits.has("tame"): continue
+		if a.kind == "player" or a.dead or not (Species.hunter(a.kind) or Species.base(a.kind) == "rotback") or a.traits.get("pose", 0) == 1 or a.traits.has("tame"): continue
 		var s: Dictionary = Species.ALL[a.kind]
 		var far := 1500.0 if a.kind == "old_king" else 850.0
 		worst = maxf(worst, clampf(1.0 - a.position.distance_to(p) / far, 0.0, 1.0) * clampf(0.5 + s.damage / 30.0, 0.0, 1.0) * (0.4 if a.traits.has("hid") else 1.0))
@@ -273,7 +269,8 @@ func _fly(dt: float) -> void:
 
 func _hit_by(s: Dictionary, step: Vector2) -> Actor:
 	var by: Actor = main.actors.get(s.by)
-	for a: Actor in main.animals.near(s.pos, 260.0):
+	# A titanosaur's hit region can extend more than 350 units from the hips.
+	for a: Actor in main.animals.near(s.pos, 480.0 + step.length()):
 		if a.kind == "player" or a.dead: continue
 		if by and a.mind.get("tame", {}).get("owner", "") == by.title and by.title != "": continue      # over one's own
 		var spec := Species.of(a.kind)
@@ -394,10 +391,10 @@ func _nest_use(a: Actor, o: Dictionary) -> void:
 	for b: Actor in main.animals.near(o.pos, 460.0):      # the parents
 		if b.kind != o.data.kind or b.dead or b.mind.age < Species.GROWN: continue
 		main.animals.wake(b)
-		if Species.of(b.kind).temper == "flee" and Species.of(b.kind).mass < 3.0 and b.kind != "ashstrider": continue
+		if Species.of(b.kind).temper == "flee" and Species.of(b.kind).mass < 3.0 and Species.base(b.kind) != "ashstrider": continue
 		b.mind.mad = 9.0
 		b.mind.prey = a.id
-		if b.kind == "ashstrider" or b.kind == "bellower":
+		if Species.base(b.kind) in ["ashstrider", "bellower"]:
 			b.mind.panic = 0.0
 			main.animals._charge(b, a, false)
 
@@ -538,7 +535,6 @@ func gathered(a: Actor, t: Dictionary) -> void:
 
 func step(dt: float) -> void:
 	if main.me == null: return
-	if not wanted_art.is_empty() and Engine.get_process_frames() % 4 == 0: ResourceLoader.load_threaded_request(wanted_art.pop_back())
 	_mine(dt)
 	_fly(dt)
 	for a: Actor in main.actors.values():
@@ -563,7 +559,7 @@ func _dress(a: Actor, dt: float) -> void:
 	a.shadow.visible = not t.has("hid")
 	var c: Color = TONES[t.get("tone", 0) % TONES.size()]
 	if t.get("scars", 0) > 0: c = c * Color(0.86, 0.80, 0.80)
-	if t.has("hid"): c.a = 0.30
+	if t.has("hid"): c *= Color(0.72, 0.88, 0.91, 0.84)
 	a.art.self_modulate = a.art.self_modulate.lerp(c, minf(1.0, dt * 6.0))
 	a.art.rotation = sin(a.walk * 0.8) * 0.09 * t.get("limp", 0.0) if a.moving else 0.0
 	var tag: Label = a.get_meta("tag") if a.has_meta("tag") else null

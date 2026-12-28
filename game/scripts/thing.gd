@@ -100,6 +100,9 @@ func change(n: int) -> void:
 	if name == "": return
 	Art.dress(art, name)
 	Art.dress(shadow, name, true)
+	# Keep low grass with the ground cover. Sorting it against the hip of a
+	# large animal would draw it over the animal's shoulders and neck.
+	if kind == "tuft": art.z_index = -6
 	if kind != "campfire":
 		art.modulate = Color.WHITE.lerp(Color(1.30, 1.06, 0.72), smoothstep(-0.12, -0.42, climate)) if kind in ["tree", "bush", "tuft"] else Color.WHITE
 		if kind == "rock": art.modulate = STONE.get(biome, Color.WHITE)

@@ -11,7 +11,7 @@ const TOLD := 9                # numbers for one print on the way to a friend
 var all := {}                  # id -> [kind, place, angle, when, pace 0-2, limp, blood 0-3, size, animal, left or right]
 var cells := {}
 var next_id := 1
-var ground := Node2D.new()
+var ground: Node2D
 var follow := 0                # the animal whose trail was read last
 var redraw := 0.0
 var card: PanelContainer
@@ -20,12 +20,13 @@ var card_for := 0.0
 var last := {}                 # animal -> [where its last print is, side]
 var knows := {}                # player -> prints they have
 
-func _ready() -> void:
+func begin() -> void:
+	# A session spent in the editor or field guide never needs a track layer.
+	if ground: return
+	ground = Node2D.new()
 	ground.z_index = -7
 	ground.draw.connect(_draw_prints)
-
-func begin() -> void:
-	if ground.get_parent() == null: main.add_child(ground)
+	main.add_child(ground)
 
 func clear() -> void:
 	all.clear()
@@ -70,7 +71,7 @@ func bleed(at: Vector2, much: float) -> void:
 	_leave("", at + Vector2.from_angle(randf() * TAU) * 8.0, randf() * TAU, 0, 0.0, clampi(ceili(much * 3.0), 1, 3), 1.0, 0, 0)
 	if main.animals == null: return
 	for a: Actor in main.animals.near(at, 1400.0):      # the hungry come to see
-		if a.kind == "player" or a.dead or not (Species.hunter(a.kind) or a.kind == "rotback") or a.mind.is_empty() or a.mind.full > 60.0: continue
+		if a.kind == "player" or a.dead or not (Species.hunter(a.kind) or Species.of(a.kind).temper == "scavenge") or a.mind.is_empty() or a.mind.full > 60.0: continue
 		if a.position.distance_to(at) < Species.of(a.kind).smells * (0.6 + much):
 			a.mind.heard = at
 			a.mind.heard_for = 14.0
@@ -107,7 +108,7 @@ func host_tick() -> void:
 			if has.has(id): continue
 			has[id] = true
 			var t: Array = all[id]
-			list.append_array([id, Species.ORDER.find(t[0]), roundi(t[1].x), roundi(t[1].y), roundi(t[2] * 100.0), roundi(now() - t[3]), t[4] | roundi(t[5] * 7.0) << 2 | t[6] << 6 | t[9] << 8, roundi(t[7] * 100.0), t[8]])
+			list.append_array([id, Species.index.get(t[0], -1), roundi(t[1].x), roundi(t[1].y), roundi(t[2] * 100.0), roundi(now() - t[3]), t[4] | roundi(t[5] * 7.0) << 2 | t[6] << 6 | t[9] << 8, roundi(t[7] * 100.0), t[8]])
 			if list.size() >= TOLD * 80: break
 		if not list.is_empty(): main.tell(p.id, "tracks", list)
 
@@ -145,7 +146,8 @@ func told(what: String, d: Variant) -> bool:
 	if what != "tracks": return false
 	for i in range(0, d.size(), TOLD):
 		_drop(d[i])
-		_add(d[i], [Species.ORDER[d[i + 1]] if d[i + 1] >= 0 else "", Vector2(d[i + 2], d[i + 3]), d[i + 4] / 100.0, now() - d[i + 5], d[i + 6] & 3, (d[i + 6] >> 2 & 15) / 7.0, d[i + 6] >> 6 & 3, d[i + 7] / 100.0, d[i + 8], d[i + 6] >> 8 & 1])
+		var kind: String = Species.ids[d[i + 1]] if d[i + 1] >= 0 and d[i + 1] < Species.ids.size() else ""
+		_add(d[i], [kind, Vector2(d[i + 2], d[i + 3]), d[i + 4] / 100.0, now() - d[i + 5], d[i + 6] & 3, (d[i + 6] >> 2 & 15) / 7.0, d[i + 6] >> 6 & 3, d[i + 7] / 100.0, d[i + 8], d[i + 6] >> 8 & 1])
 	if all.size() > MOST: _drop(all.keys()[0])
 	return true
 

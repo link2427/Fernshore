@@ -221,7 +221,7 @@ func _watch(a: Actor) -> void:
 			fresh = true
 			if land_regions > 0 and seen_land() >= ENOUGH: complete("map", a)
 	for b: Actor in main.actors.values():
-		if b.kind != "player" and not seen.has("beast:" + b.kind) and b.position.distance_to(p) < 260.0: discover(a, "beast:" + b.kind, b.kind.capitalize())
+		if b.kind != "player" and not seen.has("beast:" + b.kind) and b.position.distance_to(p) < 260.0: discover(a, "beast:" + b.kind, Species.of(b.kind).name)
 
 func seen_land() -> float:
 	return regions.keys().filter(_is_land).size() / maxf(1.0, land_regions)
@@ -229,7 +229,7 @@ func seen_land() -> float:
 func hurt_player(_a: Actor, n: float, how: Dictionary) -> float:
 	var kind: String = how.get("kind", "")
 	var by: Actor = how.get("by")
-	why[_a.id] = by.kind.capitalize() if by and by.kind != "player" else {"fall": "Fall", "drown": "Drowned", "air": "Bad air", "crush": "Falling rock", "burn": "Burns", "cold": "Cold", "blood": "Blood loss", "": "Hunger"}.get(kind, kind.capitalize())
+	why[_a.id] = Species.of(by.kind).name if by and by.kind != "player" else {"fall": "Fall", "drown": "Drowned", "air": "Bad air", "crush": "Falling rock", "burn": "Burns", "cold": "Cold", "blood": "Blood loss", "": "Hunger"}.get(kind, kind.capitalize())
 	return n
 
 func hurt_animal(a: Actor, n: float, by: Actor, _how: Dictionary) -> float:
@@ -334,7 +334,10 @@ func save_world() -> Variant:
 
 func load_world(d: Variant) -> void:
 	found = d.found.duplicate()
-	seen = d.seen.duplicate()
+	seen = d.seen.duplicate(true)
+	for slot: String in Species.ORDER:
+		var key := "beast:" + slot
+		if seen.has(key): seen[key][0] = Species.of(slot).name
 	done = d.done.duplicate()
 	people = d.people.duplicate(true)
 	tally = d.stats.duplicate(true)

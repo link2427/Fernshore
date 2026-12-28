@@ -84,7 +84,7 @@ func think(a: Actor, t: float) -> bool:
 			var best := 420.0
 			for b: Actor in animals.near(middle, best):
 				if b == a or b.dead or b.kind == "player" or not b.mind.get("tame", {}).is_empty() or b.traits.get("alt", 0) > 0: continue
-				var wanted: bool = Species.hunter(b.kind) or b.kind in ["rotback", "nestrobber"]
+				var wanted: bool = Species.hunter(b.kind) or Species.of(b.kind).temper in ["scavenge", "thief"]
 				if order == "hunt": wanted = Species.of(b.kind).mass <= s.mass * 1.6
 				if wanted and b.position.distance_to(middle) < best:
 					best = b.position.distance_to(middle)
@@ -93,7 +93,7 @@ func think(a: Actor, t: float) -> bool:
 		if foe:
 			m.prey = foe.id
 			animals.wake(a)
-			if a.position.distance_to(foe.position) - animals.wide(a) - animals.wide(foe) < s.reach - 12.0: animals._strike(a, foe)
+			if a.position.distance_to(foe.position) - animals.wide(a) - animals.wide(foe) < maxf(6.0, s.reach - 12.0): animals._strike(a, foe)
 			else:
 				m.do = "chase"
 				m.to = foe.position
@@ -371,6 +371,7 @@ func _refresh(s: Control) -> void:
 	if state == shown or at is LineEdit or at is OptionButton and at.get_popup().visible: return
 	shown = state
 	for k in c.get_children(): k.queue_free()
+	c.add_child(UI.row([UI.button("Field guide", func() -> void: main.hud.toggle_screen("guide"), "quiet", "journal"), UI.key("G")]))
 	if mine.is_empty() and eggs.is_empty(): c.add_child(UI.text("No animals yet", "body", UI.QUIET))
 	for m: Array in mine: c.add_child(_card(m))
 	for k: String in eggs: c.add_child(UI.card(UI.field(Items.NAMES[k], UI.button("Warm by fire", func() -> void: main.ask("taming_warm", [k])))))

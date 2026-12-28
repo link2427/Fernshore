@@ -59,9 +59,9 @@ func done() -> void:
 
 func kinds() -> void:
 	await open()
-	check("all kinds are registered", Species.ORDER.all(func(k: String) -> bool: return Actor.FULL.has(k) and Actor.PICTURE.has(k) and (Gait.knows(k) or Actor.STRIDE.has(k)) and ResourceLoader.exists("res://art/models/%s.res" % k)))
-	check("all have models", Species.ORDER.all(func(k: String) -> bool: return Figure.files(k).all(func(f: String) -> bool: return ResourceLoader.exists(f))))
-	check("everything they give is an item", Species.ORDER.all(func(k: String) -> bool: return Species.ALL[k].loot.keys().all(func(i: String) -> bool: return Items.NAMES.has(i))))
+	check("all kinds are registered", Species.ids.all(func(k: String) -> bool: return Actor.FULL.has(k) and Actor.PICTURE.has(k) and Gait.knows(Species.of(k).rig)))
+	check("every original slot has a model", Species.ORDER.all(func(k: String) -> bool: return DinoMesh.model(k).shape.get_surface_count() > 0))
+	check("everything they give is an item", Species.ids.all(func(k: String) -> bool: return Species.ALL[k].loot.keys().all(func(i: String) -> bool: return Items.NAMES.has(i))))
 	var i := 0
 	for k: String in Species.ORDER:
 		put(k, Vector2.from_angle(i * TAU / 14.0) * 380.0)
@@ -241,7 +241,9 @@ func wounds() -> void:
 	var a := put("bellower", Vector2(60, 0))
 	a.mind.wait = 99.0
 	a.turn = 0
-	check("parts", animals.part_at(a, Vector2(48, 0)) in ["head", "eye"] and animals.part_at(a, Vector2(-50, 0)) == "tail" and animals.part_at(a, Vector2(2, 0)) == "body", [animals.part_at(a, Vector2(48, 0)), animals.part_at(a, Vector2(-50, 0)), animals.part_at(a, Vector2(2, 0))])
+	var span: float = Species.of(a.kind).length_m * Art.M * a.traits.get("size", 1.0)
+	var parts := [animals.part_at(a, Vector2.RIGHT * span * 0.30), animals.part_at(a, Vector2.LEFT * span * 0.33), animals.part_at(a, Vector2(2, 0))]
+	check("parts", parts[0] in ["head", "eye"] and parts[1] == "tail" and parts[2] == "body", parts)
 	animals.hurt(a, 25.0, main.me, {"part": "leg"})
 	check("a hit leg limps", a.traits.get("limp", 0.0) > 0.1 and a.mind.blood > 0.05, a.traits)
 	animals.hurt(a, 15.0, main.me, {"part": "eye"})
