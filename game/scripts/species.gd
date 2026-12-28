@@ -5,7 +5,7 @@ class_name Species extends RefCounted
 ##   "flee" runs, "stand" threatens and then charges or strikes, "hunt" hunts, "ambush" waits in the water, "thief" steals, "scavenge" follows blood
 const ALL := {
 	"fernback": {"name": "Fernback", "hp": 45.0, "pic": [3.9, 0.62, 1.6], "step": 0.15, "wide": 13.0, "mass": 2.0, "walk": 38.0, "run": 150.0, "temper": "flee", "eats": "plants",
-		"group": [4, 6], "around": 10, "home": {"plains": 1.0, "meadow": 1.0, "forest": 1.0, "snow": 0.8, "swamp": 0.8, "volcano": 0.4, "beach": 1.0}, "awake": "day",
+		"group": [4, 6], "around": 14, "home": {"plains": 1.0, "meadow": 1.0, "forest": 1.0, "snow": 0.8, "swamp": 0.8, "volcano": 0.4, "beach": 1.0}, "awake": "day",
 		"sees": 260.0, "hears": 230.0, "smells": 200.0, "shy": 120.0, "damage": 8.0, "reach": 34.0, "every": 1.8, "blow": "charge", "wound": "bruise",
 		"loot": {"raw_meat": 3, "animal_fat": 1, "hide": 1, "sinew": 1, "bone": 2, "organs": 1}, "fights": true, "leaves": true, "print": "pad", "young": 2, "tame": {"food": ["berries"], "can": ["carry", "guard"], "load": 30.0}, "voice": 1.0},
 	"duskrunner": {"name": "Duskrunner", "hp": 70.0, "pic": [3.7, 0.66, 1.6], "step": 0.115, "wide": 11.0, "mass": 2.0, "walk": 52.0, "run": 168.0, "temper": "hunt", "eats": "meat",

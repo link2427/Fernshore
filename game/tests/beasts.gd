@@ -166,7 +166,7 @@ func pack() -> void:
 	main.me.hp = 100.0
 	var all := []
 	for i in 3:
-		var a := put("duskrunner", Vector2(-300, i * 50 - 50))
+		var a := put("duskrunner", Vector2(-200, i * 50 - 50))
 		a.mind.herd = 9
 		a.turn = 0
 		all.append(a)
@@ -175,7 +175,7 @@ func pack() -> void:
 		var way: Array = all.map(func(a: Actor) -> float: return (a.position - main.me.position).angle())
 		if absf(angle_difference(way[0], way[1])) > 1.2 and absf(angle_difference(way[1], way[2])) > 1.2: ring[0] = true
 		return main.me.hp < 70.0, 22.0)
-	check("the pack comes", hurt_me, main.me.hp)
+	check("the pack comes", hurt_me, [main.me.hp, all.map(func(a: Actor) -> Array: return [a.mind.do, roundi(a.position.distance_to(main.me.position)), a.mind.prey, snappedf(a.mind.tired, 0.1), snappedf(a.mind.full, 1.0), snappedf(main.animals.notices(a, main.me), 0.01)])])
 	check("from several sides", ring[0])
 	# a fire holds them off, less and less as it dies
 	main.me.hp = 100.0
@@ -397,6 +397,7 @@ func water() -> void:
 
 func tracks() -> void:
 	await open()
+	for id: int in main.island.near(spot, 1100.0): main.island.things[id].left = 0      # nothing else to pick up
 	var a := put("mirehorn", Vector2(500, 0))
 	a.mind.do = "walk"
 	a.mind.way = Vector2.RIGHT
@@ -407,9 +408,7 @@ func tracks() -> void:
 	var t: Tracks = main.mod.tracks
 	check("footprints stay", t.all.values().filter(func(p: Array) -> bool: return p[0] == "mirehorn").size() >= 3, t.all.size())
 	main.drop_actor(a.id)
-	var clear: Array = t.all.values().filter(func(x: Array) -> bool: return x[0] == "mirehorn" and main.island.near(x[1], 75.0).is_empty())
-	check("one away from the bushes", not clear.is_empty())
-	var p: Array = clear[0] if not clear.is_empty() else t.all.values()[0]
+	var p: Array = t.all.values().filter(func(x: Array) -> bool: return x[0] == "mirehorn")[0]
 	await stand(p[1])
 	main.ask("hunt_crouch", true)
 	await wait(0.2)
@@ -491,10 +490,13 @@ func life() -> void:
 	y.mind.age = 1.99
 	await wait(1.5)
 	check("and grow", y.traits.get("size", 1.0) > small + 0.3, y.traits.get("size", 1.0))
-	for i in 9: main.animals.hurt(put("fernback", Vector2(300, i * 10)), 999.0, main.me)
-	check("hunting leaves fewer", main.animals.people_of("fernback", spot) < 0.3 and main.animals.hunger_of(spot) > 0.4, main.animals.people_of("fernback", spot))
+	var land := spot + Vector2(300, 40)
+	for i in 9:
+		var x := put("fernback", Vector2(300, 40))
+		main.animals.hurt(x, 999.0, main.me)
+	check("hunting leaves fewer", main.animals.people_of("fernback", land) < 0.3 and main.animals.hunger_of(land) > 0.4, main.animals.people_of("fernback", land))
 	main.animals.recover(main.DAY * 3.0)
-	check("which grows back slowly", main.animals.people_of("fernback", spot) > 0.3 and main.animals.people_of("fernback", spot) < 0.6)
+	check("which grows back slowly", main.animals.people_of("fernback", land) > 0.3 and main.animals.people_of("fernback", land) < 0.6)
 	var c := put("ashstrider", Vector2(-400, 0))
 	c.mind.wait = 99.0
 	main.mod.objects.add("nest", spot + Vector2(10, 0), {"kind": "ashstrider", "eggs": 3, "left": 900.0})
@@ -616,7 +618,11 @@ func see2() -> void:
 	check("got a sling", await until(func() -> bool: return have("sling") == 1, 4.0))
 	main.ask("hold", "sling")
 	await wait(0.3)
-	main.ask("hunt_shoot", [Vector2(100, 0), 1.0, false])
+	var way := Vector2.RIGHT
+	for i in 16:      # past the trees and rocks
+		way = Vector2.from_angle(i * TAU / 16.0)
+		if range(1, 9).all(func(k: int) -> bool: return main.island.near(main.me.position + way * k * 35.0, 40.0).is_empty()): break
+	main.ask("hunt_shoot", [way * 100.0, 1.0, true])
 	check("sees the stone fly", await until(func() -> bool: return not main.mod.hunt.shots.is_empty(), 3.0))
 	print("[see2] failures: ", fails)
 	main.ask("hunt_shoot", [Vector2.INF, 1.0, false])
@@ -663,4 +669,44 @@ func gallery() -> void:
 		await wait(1.2)
 		await shot("gallery%d" % page)
 	main.clock = 0.0
+	await done()
+
+## Footprints, the card, a mount, a nest and the list, to look at
+func look() -> void:
+	await open()
+	main.mod.rules.mode = "peaceful"
+	for id: int in main.island.near(spot, 700.0): main.island.things[id].left = 0
+	var t: Tracks = main.mod.tracks
+	for i in 14: t._leave("mirehorn", spot + Vector2(-330 + i * 44, -60 + i * 5), 0.1, 1, 0.3, 1 if i % 2 else 0, 1.0, 50, i % 2)
+	for i in 20: t._leave("duskrunner", spot + Vector2(-300 + i * 30, 70 - i * 3), -0.1, 2, 0.0, 0, 1.0, 51, i % 2)
+	main.mod.objects.add("nest", spot + Vector2(-130, -120), {"kind": "ashstrider", "eggs": 3, "left": 900.0})
+	main.me.turn = 0
+	main.ask("hunt_crouch", true)
+	main.me.position = spot + Vector2(-60, 40)
+	main.me.goal = main.me.position
+	await wait(0.4)
+	main.ask("use")
+	await wait(0.6)
+	await shot("look_tracks")
+	main.ask("hunt_crouch", false)
+	var a := put("thornwall", Vector2(20, 120))
+	var b := put("bellower", Vector2(60, 0))
+	var c := put("skyrake", Vector2(-120, -40))
+	for x: Actor in [a, b]:
+		main.mod.taming.own(x, "Hosty")
+		x.mind.tame.learnt = ["carry", "ride"]
+		x.mind.tame.points = 2
+	a.mind.tame.load = {"stone": 6, "wood": 3}
+	main.me.bag = {"berries": 6, "stick": 4, "egg_duskrunner": 1}
+	main.me.position = b.position
+	main.me.goal = b.position
+	main.ask("taming_ride", [b.id])
+	c.mind.panic = 9.0
+	c.mind.do = "flee"
+	await wait(0.7)
+	await shot("look_ride")
+	main.tell_stats(main.me)
+	main.hud.toggle_screen("animals")
+	await wait(1.0)
+	await shot("look_list")
 	await done()

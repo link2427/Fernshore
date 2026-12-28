@@ -22,6 +22,7 @@ var grid_wait := 0.0
 var traps := []
 var trap_wait := 0.0
 var population := {}           # region -> {kind: 0 empty to 1 as it was}
+var to_settle := []
 var stored := {}               # region -> animals waiting for somebody to come back: [day, pack]
 var next_herd := 1
 var thinking := 0
@@ -62,25 +63,30 @@ func settle(at: Vector2, first := false) -> void:
 	var winter: bool = main.mod.sky.season == Weather.WINTER
 	var cold: float = main.island.climate(at)
 	for k: String in Species.ORDER:
-		var s: Dictionary = Species.ALL[k]
-		if s.around == 0: continue
-		var fit := 0.0
-		for b: String in places: fit += places[b] * Species.likes(k, b)
-		if s.temper == "ambush": fit = 0.0 if at.x > 150000.0 else 1.0
-		if s.get("roams", false) and winter: fit *= clampf(0.75 - cold * 2.0, 0.15, 1.4)      # the herds go south for the winter
-		if s.has("hunts") or s.temper == "scavenge": fit *= lerpf(0.6, 1.0, minf(1.0, danger()))
-		var gentle: bool = s.temper in ["flee"] or k == "longshade"
-		if not gentle and main.days <= 1 and at.distance_to(main.island.start) < 2600.0 and k != "duskrunner": fit *= 0.4
-		var want := roundi(s.around * fit * lerpf(0.0, 1.0, people_of(k, at)))
-		var missing := want - count(k, at)
-		if missing <= 0 or (missing < s.group[0] and want > s.group[0] and missing * 2 < want): continue
-		var n: int = clampi(missing, 1, maxi(s.group[1], 1))
-		if first and k == "fernback":      # everywhere around on the first day
-			while missing > 0:
-				if not herd(k, at, 260.0, mini(missing, s.group[1])): break
-				missing -= s.group[1]
-			continue
-		herd(k, at, (750.0 if s.temper == "hunt" else 520.0) if first else 1000.0, n)
+		if first: _settle(k, at, places, winter, cold, true)
+		else: to_settle.append([k, at, places, winter, cold])      # one a frame, so nobody feels it
+
+func _settle(k: String, at: Vector2, places: Dictionary, winter: bool, cold: float, first := false) -> void:
+	var s: Dictionary = Species.ALL[k]
+	if s.around == 0: return
+	var fit := 0.0
+	for b: String in places: fit += places[b] * Species.likes(k, b)
+	if k == "fernback": fit = maxf(fit, 0.75) if at.x < 150000.0 else 0.0      # they get by anywhere under the sky
+	if s.temper == "ambush": fit = 0.0 if at.x > 150000.0 else 1.0
+	if s.get("roams", false) and winter: fit *= clampf(0.75 - cold * 2.0, 0.15, 1.4)      # the herds go south for the winter
+	if s.has("hunts") or s.temper == "scavenge": fit *= lerpf(0.6, 1.0, minf(1.0, danger()))
+	var gentle: bool = s.temper in ["flee"] or k == "longshade"
+	if not gentle and main.days <= 1 and at.distance_to(main.island.start) < 2600.0 and k != "duskrunner": fit *= 0.4
+	var want := roundi(s.around * fit * lerpf(0.0, 1.0, people_of(k, at)))
+	var missing := want - count(k, at)
+	if missing <= 0 or (missing < s.group[0] and want > s.group[0] and missing * 2 < want): return
+	var n: int = clampi(missing, 1, maxi(s.group[1], 1))
+	if first and k == "fernback":      # everywhere around on the first day
+		while missing > 0:
+			if not herd(k, at, 260.0, mini(missing, s.group[1])): break
+			missing -= s.group[1]
+		return
+	herd(k, at, (750.0 if s.temper == "hunt" else 520.0) if first else 1000.0, n)
 
 func count(kind: String, at: Vector2) -> int:
 	var n := killed.filter(func(d: Array) -> bool: return d[0] == kind and d[2].distance_to(at) < AROUND).size()
@@ -443,6 +449,9 @@ func step(dt: float) -> void:
 	if trap_wait <= 0.0:
 		trap_wait = 0.35
 		_traps()
+	if not to_settle.is_empty():
+		var j: Array = to_settle.pop_front()
+		_settle(j[0], j[1], j[2], j[3], j[4])
 	if refill <= 0.0:      # animals stay behind as you travel, and new ones live further on
 		refill = 3.0
 		var people: Array = main.players()
