@@ -194,10 +194,11 @@ func look() -> void:
 		var a: Actor = main.add_actor(-800 - main.actors.size(), k[0], spot + k[1])
 		a.mind = main.animals.fresh_mind(99.0)
 	main.animals.main = main
-	main.hud.toggle_craft()
+	main.hud.toggle_screen("craft")
 	main.camera.position = spot
 	await wait(0.25)
 	await shot("day")
+	main.hud.close_screen()
 	main.hud.toggle_body()
 	main.me.body.muscle = 42.0
 	f.body.fat = 30.0
@@ -276,7 +277,9 @@ func keys() -> void:
 	press(KEY_C, false)
 	await wait(0.3)
 	check("C opens crafting", main.hud.open == "craft")
-	await click(button("Axe", main.hud.frame).get_global_rect().get_center())
+	main.mod.craft.craft_screen.picked = "axe"
+	await wait(0.6)
+	await click(button("Make", main.mod.craft.craft_screen.side).get_global_rect().get_center())
 	await wait(0.3)
 	check("click makes the axe", have("axe") == 1 and main.me.hold == "axe", main.me.bag)
 	press(KEY_Q, true)
