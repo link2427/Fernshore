@@ -25,7 +25,7 @@ var mine := fresh()
 var was := {}
 
 static func fresh() -> Dictionary:
-	var p := {}
+	var p := {"meals": [], "history": [], "until_sample": 0.0}
 	for k: String in STORES: p[k] = STORES[k][0]
 	return p
 
@@ -54,11 +54,24 @@ func holds(item: String) -> Dictionary:
 func add(a: Actor, what: Dictionary) -> void:
 	var p := of(a)
 	for k: String in what:
-		if p.has(k): p[k] = clampf(p[k] + what[k], 0.0, 100.0)
+		if STORES.has(k): p[k] = clampf(p[k] + what[k], 0.0, 100.0)
 
 func ate(a: Actor, what: String) -> void:
 	add(a, holds(what))
-	if Items.FOOD.has(what): add(a, {"salt": Items.FOOD[what][1] * 0.06})      # there is a little in all meat
+	if not Items.FOOD.has(what): return
+	add(a, {"salt": Items.FOOD[what][1] * 0.06})      # there is a little in all meat
+	var meals: Array = of(a).meals
+	meals.push_front([what, main.days, int(main.clock * 24.0)])
+	if meals.size() > 8: meals.pop_back()
+
+## A rolling day of hourly readings. Keep the raw body composition for the
+## physique comparison as well as the normalized values for the chart.
+func sample(p: Dictionary, b: Body, dt: float) -> void:
+	p.until_sample -= dt
+	if p.until_sample > 0.0: return
+	p.until_sample += main.DAY / 24.0
+	p.history.append(PackedFloat32Array([100.0 * b.energy / Body.ENERGY_MAX, b.protein, b.water, b.muscle, b.fat]))
+	if p.history.size() > 24: p.history.pop_front()
 
 func low(p: Dictionary, what: String) -> float: return clampf(1.0 - p[what] / 15.0, 0.0, 1.0)      # 0 enough, 1 none at all
 
@@ -84,12 +97,16 @@ func host_step(dt: float) -> void:
 		var p := of(a)
 		var b := a.body
 		b.hunger = hunger
+		var record: Dictionary = main.mod.medical.of(a)
+		b.efficiency = 1.0 - 0.20 * record.adapt.work
+		b.resting = record.sleep > 0
 		b.uses = 0.45 if wastes(p) else 0.85 if p.fibre < 8.0 else 1.0
 		var asleep: bool = a.traits.has("sleep")
 		for k: String in STORES: p[k] = maxf(0.0, p[k] - STORES[k][1] / main.DAY * dt * hunger * (0.6 if asleep else 1.6 if a.running and k in ["carbs", "salt"] else 1.0))
-		if main.dark() < 0.2 and a.position.x < 200000.0 and main.mod.build.shelter(a.position).roof < 0.5: p.d = minf(100.0, p.d + dt * Body.PACE * 0.035 * (1.0 - 0.7 * main.mod.sky.rain))      # the sun
-		b.energy = maxf(0.0, b.energy - cost(a, dt) * dt * Body.PACE * hunger)
-		if p.c <= 0.0 and not main.mod.medical.of(a).ill.has("scurvy"): main.mod.medical.sicken(a, "scurvy", 0.2)
+		p.d = minf(100.0, p.d + dt * Body.PACE * 0.035 * record.sun)
+		b.energy = maxf(0.0, b.energy - cost(a, dt) * dt * Body.PACE * hunger * b.efficiency)
+		if p.c <= 0.0 and not record.ill.has("scurvy"): main.mod.medical.sicken(a, "scurvy", 0.2)
+		sample(p, b, dt)
 
 ## Calories a second on top of what walking costs: a load, a slope, deep snow or water
 func cost(a: Actor, dt: float) -> float:
@@ -102,8 +119,10 @@ func cost(a: Actor, dt: float) -> float:
 
 func stats(a: Actor) -> Variant: return of(a)
 func stats_got(d: Variant) -> void: mine = d
-func save_player(a: Actor) -> Variant: return of(a).duplicate()
-func load_player(a: Actor, d: Variant) -> void: of(a).merge(d, true)
+func save_player(a: Actor) -> Variant: return of(a).duplicate(true)
+func load_player(a: Actor, d: Variant) -> void:
+	people[a.id] = fresh()
+	people[a.id].merge(d, true)
 func revived(a: Actor) -> void:
 	for k: String in STORES: of(a)[k] = maxf(of(a)[k], 25.0)
 

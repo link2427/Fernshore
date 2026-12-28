@@ -71,6 +71,13 @@ func common() -> void:
 func host() -> void:
 	main.host_game("Hosty", 4242)
 	calm()
+	# This test exercises replication inside the guest's view. The roaming
+	# herd sometimes starts with only two animals in that area.
+	var nearby: Array = main.actors.values().filter(func(a: Actor) -> bool:
+		return a.kind == "fernback" and a.position.distance_to(main.me.position) < 500.0)
+	for i in range(nearby.size(), 3):
+		var p: Vector2 = main.island.land_near(main.animals.rng, main.me.position, 180.0, 380.0)
+		main.animals.make("fernback", p)
 	check("world", main.island is World and main.island.things.size() > 400, "%d things near the start" % main.island.things.size())
 	check("friend joined", await until(func() -> bool: return main.players().size() == 2, 25.0))
 	await common()
@@ -155,7 +162,8 @@ func join() -> void:
 	main.join_game("Buddy", "127.0.0.1")
 	check("in the world", await until(func() -> bool: return main.playing, 15.0))
 	check("same island", main.world_seed == 4242 and main.island.things.size() > 400, main.island.things.size())
-	check("sees host and animals", await until(func() -> bool: return main.actors.size() > 4), main.actors.size())
+	check("sees host and animals", await until(func() -> bool:
+		return main.actors.has(1) and main.actors.values().filter(func(a: Actor) -> bool: return a.kind == "fernback").size() >= 3), main.actors.size())
 	await common()
 	check("sees both campfires", await until(func() -> bool: return main.fires.size() == 2, 20.0), main.fires.size())
 	check("sees gathered things as gone", main.island.things.values().any(func(t: Dictionary) -> bool: return t.left == 0))

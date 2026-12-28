@@ -3,26 +3,26 @@ class_name UILook extends RefCounted
 ## Kinds of a control are theme type variations: Button -> ButtonMain, ButtonQuiet, ButtonDanger, ButtonIcon, Row, Slot...
 
 # ---- colour
-const INK := Color("f4efe0")
-const QUIET := Color("a9b1a6")
-const FAINT := Color("6f7a73")
-const PAPER := Color("11191af0")        # windows
-const RAISED := Color("1f2a2bff")       # cards and wells on a window
-const LIFTED := Color("2c3a3aff")       # under the mouse
-const GLASS := Color("0c1213b8")        # on top of the world
-const EDGE := Color("f4efe01a")
-const MOSS := Color("3f6358")
-const FIRE := Color("c2742f")
-const GOOD := Color("8cb85c")
-const WARN := Color("e0a94a")
-const BAD := Color("d4544a")
-const COLD := Color("7fb6d9")
-const METER := {"health": Color("d4544a"), "stamina": Color("a5c95f"), "energy": Color("e59b3c"), "water": Color("57a5d8"), "protein": Color("bd82b4"), "warmth": Color("e3784a"), "blood": Color("b5323a"), "sleep": Color("8d87cf")}
+const INK := Color("f7eed9")
+const QUIET := Color("b9c9b9")
+const FAINT := Color("92a59b")
+const PAPER := Color("102520fa")        # windows
+const RAISED := Color("1c342eff")       # cards and wells on a window
+const LIFTED := Color("314d41ff")       # under the mouse
+const GLASS := Color("091b18e6")        # on top of the world
+const EDGE := Color("ddbd7a55")
+const MOSS := Color("39604e")
+const FIRE := Color("e8b86e")
+const GOOD := Color("a9cf89")
+const WARN := Color("f7c77a")
+const BAD := Color("f77c65")
+const COLD := Color("9fd4df")
+const METER := {"health": Color("f77c65"), "stamina": Color("a5c95f"), "energy": Color("e59b3c"), "water": Color("57a5d8"), "protein": Color("bd82b4"), "warmth": Color("e3784a"), "blood": Color("b5323a"), "sleep": Color("8d87cf")}
 
 # ---- size
 const SPACE := {"xs": 4, "s": 8, "m": 12, "l": 18, "xl": 28}
-const TYPE := {"title": 25, "heading": 18, "body": 15, "small": 13, "tiny": 11, "huge": 44}
-const ROUND := {"s": 4, "m": 7, "l": 12}
+const TYPE := {"title": 27, "heading": 18, "body": 15, "small": 13, "tiny": 12, "huge": 44}
+const ROUND := {"s": 3, "m": 4, "l": 6}
 const SLOT := 52
 
 # ---- motion
@@ -36,7 +36,7 @@ static var _fonts := {}
 static func font(weight := 400) -> Font:
 	if not _fonts.has(weight):
 		var s := SystemFont.new()
-		s.font_names = PackedStringArray(["Bahnschrift", "Segoe UI", "Noto Sans", "DejaVu Sans", "sans-serif"])
+		s.font_names = PackedStringArray(["Segoe UI", "Noto Sans", "Bahnschrift", "DejaVu Sans", "sans-serif"])
 		s.font_weight = weight
 		s.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
 		s.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
@@ -45,6 +45,62 @@ static func font(weight := 400) -> Font:
 		v.variation_opentype = {"wght": weight}
 		_fonts[weight] = v
 	return _fonts[weight]
+
+## A book face for display text, with the same metrics on the map and in the field guide.
+static func display() -> Font:
+	if not _fonts.has("book"):
+		var s := SystemFont.new()
+		s.font_names = PackedStringArray(["Georgia", "Cambria", "Liberation Serif", "DejaVu Serif", "serif"])
+		s.font_weight = 500
+		_fonts["book"] = s
+	return _fonts["book"]
+
+## A little brass engraving. Strokes and bearings are shared between the field book and the title.
+static func rose(c: CanvasItem, at: Vector2, r: float, ink: Color) -> void:
+	for n in 2:
+		c.draw_arc(at, r * (0.63 + n * 0.12), 0.0, TAU, 64, Color(ink, ink.a * 0.65), 1.0, true)
+	for n in 8:
+		var a := Vector2.from_angle(n * TAU / 8.0)
+		var b := a.orthogonal()
+		var tip := at + a * r * (1.05 if n % 2 == 0 else 0.55)
+		var root := at + (a + b) * r * 0.13
+		c.draw_colored_polygon(PackedVector2Array([at, tip, root]), ink)
+		c.draw_line(tip, at + (a - b) * r * 0.13, ink, 1.0, true)
+	c.draw_circle(at, r * 0.10, ink, true, -1.0, true)
+
+## A curved rachis and alternating tapered pinnae. Draw at the destination resolution
+## so fine veins stay legible on both the bookplate and the title page.
+static func fern(c: CanvasItem, foot: Vector2, tip: Vector2, bend: float, ink: Color, pairs := 13) -> void:
+	var axis := tip - foot
+	var normal := axis.normalized().orthogonal()
+	var path := PackedVector2Array()
+	for i in 31:
+		var t := i / 30.0
+		path.append(foot + axis * t + normal * (t * (1 - t) * 4 * bend))
+	c.draw_polyline(path, ink, 1.3, true)
+	for i in pairs * 2:
+		var t := lerpf(0.15, 0.98, i / float(pairs * 2))
+		var side := 1 if i % 2 == 0 else -1
+		var stem := foot + axis * t + normal * (t * (1 - t) * 4 * bend)
+		var along := (axis + normal * (4 * bend * (1 - 2 * t))).normalized()
+		var span := axis.length() * 0.18 * pow(1.0 - t, 0.56) * (0.68 + 0.32 * sin(minf(t, 0.48) * PI))
+		var reach := (along.orthogonal() * side + along * (t + 0.23)) * span
+		var vein := reach.normalized().orthogonal() * side
+		var width := minf(span * 0.21, axis.length() * 0.31 / pairs)
+		var outer := stem + reach
+		var high := stem + reach * 0.37 + vein * width * 0.88
+		var low := stem + reach * 0.32 - vein * width
+		var blade := PackedVector2Array([stem, high, outer, low, stem])
+		c.draw_colored_polygon(blade.slice(0, 4), Color(ink, ink.a * 0.24))
+		c.draw_polyline(blade, ink, 0.9, true)
+		if width > 1.2:
+			c.draw_line(stem, outer, Color(ink, ink.a * 0.85), 0.7, true)
+		if width > 3.2:
+			for u in [0.18, 0.33, 0.48]:
+				var root: Vector2 = stem + reach * u
+				var end: Vector2 = stem + reach * (u + 0.14)
+				for sign_of in [-1.0, 1.0]:
+					c.draw_line(root, end + vein * width * sign_of * (1.0 - u), Color(ink, ink.a * 0.6), 0.6, true)
 
 static func box(c: Color, pad := 8, round := ROUND.m, edge := Color.TRANSPARENT, line := 1) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -105,7 +161,8 @@ static func theme() -> Theme:
 		var v: String = "Text" + k.capitalize()
 		t.set_type_variation(v, "Label")
 		t.set_font_size("font_size", v, TYPE[k])
-		if k in ["title", "heading", "huge"]: t.set_font("font", v, font(600))
+		if k in ["title", "huge"]: t.set_font("font", v, display())
+		elif k in ["heading", "tiny"]: t.set_font("font", v, font(600))
 	t.set_type_variation("OnWorld", "Label")      # text straight on the game world
 	t.set_constant("outline_size", "OnWorld", 5)
 	t.set_color("font_outline_color", "OnWorld", Color(0.03, 0.05, 0.05, 0.75))
@@ -130,20 +187,23 @@ static func theme() -> Theme:
 		t.set_constant("h_separation", k, SPACE.s)
 		t.set_constant("icon_max_width", k, 22)
 	_button(t, "ButtonMain", FIRE)
+	for variant: String in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color", "icon_normal_color", "icon_hover_color"]:
+		t.set_color(variant, "ButtonMain", Color("15221b"))
+	t.set_font("font", "ButtonMain", font(600))
 	_button(t, "ButtonQuiet", Color(RAISED, 1.0))
-	_button(t, "ButtonDanger", BAD.darkened(0.22))
+	_button(t, "ButtonDanger", BAD.darkened(0.49))
 	_button(t, "ButtonIcon", Color(0, 0, 0, 0), "Button", 7, 7)
 	_button(t, "Row", Color(0, 0, 0, 0), "Button", 0, 0)
 	_button(t, "RowOn", Color(FIRE, 0.30), "Button", 0, 0)
-	t.set_stylebox("normal", "RowOn", box(Color(FIRE, 0.28), 0, ROUND.m, Color(FIRE, 0.8)))
-	t.set_stylebox("hover", "RowOn", box(Color(FIRE, 0.36), 0, ROUND.m, Color(FIRE, 0.9)))
+	t.set_stylebox("normal", "RowOn", box(Color(FIRE, 0.14), 0, ROUND.m, Color(FIRE, 0.8)))
+	t.set_stylebox("hover", "RowOn", box(Color(FIRE, 0.21), 0, ROUND.m, Color(FIRE, 0.9)))
 	_button(t, "Slot", RAISED, "Button", 4, 4)
-	t.set_stylebox("normal", "Slot", box(Color("0d1415c8"), 4, ROUND.m, Color(1, 1, 1, 0.09)))
-	t.set_stylebox("hover", "Slot", box(Color("2a3737e6"), 4, ROUND.m, Color(1, 1, 1, 0.28)))
-	t.set_stylebox("disabled", "Slot", box(Color("0d141580"), 4, ROUND.m, Color(1, 1, 1, 0.05)))
+	t.set_stylebox("normal", "Slot", box(Color("0c1c19ec"), 4, ROUND.m, Color(1, 1, 1, 0.09)))
+	t.set_stylebox("hover", "Slot", box(Color("274338f5"), 4, ROUND.m, Color(1, 1, 1, 0.28)))
+	t.set_stylebox("disabled", "Slot", box(Color("0d1b18ab"), 4, ROUND.m, Color(1, 1, 1, 0.05)))
 	_button(t, "SlotOn", FIRE, "Button", 4, 4)
-	t.set_stylebox("normal", "SlotOn", box(Color(FIRE.darkened(0.45), 0.92), 4, ROUND.m, FIRE.lightened(0.15), 2))
-	t.set_stylebox("hover", "SlotOn", box(Color(FIRE.darkened(0.30), 0.95), 4, ROUND.m, FIRE.lightened(0.25), 2))
+	t.set_stylebox("normal", "SlotOn", box(Color(FIRE.darkened(0.65), 0.96), 4, ROUND.m, FIRE.lightened(0.15), 2))
+	t.set_stylebox("hover", "SlotOn", box(Color(FIRE.darkened(0.54), 0.96), 4, ROUND.m, FIRE.lightened(0.25), 2))
 	# typing
 	for k: String in ["LineEdit", "TextEdit"]:
 		t.set_stylebox("normal", k, wide(box(Color(0, 0, 0, 0.32), 9, ROUND.m, Color(1, 1, 1, 0.12)), 12, 8))
@@ -168,10 +228,10 @@ static func theme() -> Theme:
 		t.set_icon("grabber_highlight", k, svg('<circle cx="10" cy="10" r="9" fill="#ffffff"/>'))
 		t.set_icon("grabber_disabled", k, svg('<circle cx="10" cy="10" r="7.500" fill="#6f7a73"/>'))
 	var switch := func(on: bool, dim := false) -> Texture2D:
-		return svg('<rect x="1" y="8" width="38" height="22" rx="11" fill="%s"/><circle cx="%d" cy="19" r="8" fill="%s"/>' % ["#c2742f" if on else "#000000", 28 if on else 12, "#6f7a73" if dim else "#f4efe0"], 40)
+		return svg('<rect x="1" y="8" width="38" height="22" rx="11" fill="%s"/><circle cx="%d" cy="19" r="8" fill="%s"/>' % ["#8d6429" if on else "#000000", 28 if on else 12, "#6f7a73" if dim else "#f4efe0"], 40)
 	for k: Array in [["checked", true, false], ["unchecked", false, false], ["checked_disabled", true, true], ["unchecked_disabled", false, true]]:
 		t.set_icon(k[0], "CheckButton", switch.call(k[1], k[2]))
-		t.set_icon(k[0], "CheckBox", svg('<rect x="1.500" y="1.500" width="17" height="17" rx="4" fill="%s" stroke="#ffffff" stroke-opacity="0.25"/>%s' % ["#c2742f" if k[1] else "#0d1415", '<path d="M5.500 10.500l3 3 6-7" fill="none" stroke="#f4efe0" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>' if k[1] else ""]))
+		t.set_icon(k[0], "CheckBox", svg('<rect x="1.500" y="1.500" width="17" height="17" rx="4" fill="%s" stroke="#ffffff" stroke-opacity="0.25"/>%s' % ["#8d6429" if k[1] else "#0d1415", '<path d="M5.500 10.500l3 3 6-7" fill="none" stroke="#f4efe0" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/>' if k[1] else ""]))
 	for k: String in ["CheckButton", "CheckBox"]:
 		t.set_constant("icon_max_width", k, 0)
 		for s: String in ["normal", "hover", "pressed", "disabled", "hover_pressed"]: t.set_stylebox(s, k, wide(box(Color.TRANSPARENT, 0), 2, 0))
@@ -201,7 +261,7 @@ static func theme() -> Theme:
 		t.set_stylebox("tab_selected", k, on)
 		t.set_stylebox("tab_focus", k, _focus())
 		t.set_stylebox("tab_disabled", k, line)
-		t.set_color("font_selected_color", k, INK)
+		t.set_color("font_selected_color", k, FIRE.lightened(0.15))
 		t.set_color("font_unselected_color", k, QUIET)
 		t.set_color("font_hovered_color", k, INK)
 		t.set_font("font", k, font(600))
@@ -216,6 +276,7 @@ static func theme() -> Theme:
 		t.set_stylebox("scroll", k, wide(box(Color(0, 0, 0, 0.0), 3, 4), 3, 3))
 		for g: Array in [["grabber", 0.22], ["grabber_highlight", 0.40], ["grabber_pressed", 0.55]]: t.set_stylebox(g[0], k, wide(box(Color(INK, g[1]), 3, 4), 3, 3))
 	t.set_stylebox("panel", "ScrollContainer", StyleBoxEmpty.new())
+	t.set_constant("separation", "HSeparator", 2)
 	for k: String in ["HSeparator", "VSeparator"]:
 		var l := StyleBoxLine.new()
 		l.color = Color(1, 1, 1, 0.10)
@@ -235,7 +296,7 @@ static func theme() -> Theme:
 	return t
 
 static func _keycap() -> StyleBoxFlat:
-	var s := wide(box(Color("f4efe0"), 0, ROUND.s, Color("b9b19a")), 7, 1)
+	var s := wide(box(Color("f7eed9"), 0, ROUND.s, Color("b9b19a")), 7, 1)
 	s.set_border_width_all(0)
 	s.border_width_bottom = 3
 	return s

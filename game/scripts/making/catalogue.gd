@@ -3,7 +3,24 @@ class_name Catalogue extends RefCounted
 
 ## Tags that stand for "any of these" in recipes
 const TAGS := {"blade": "Blade", "shaft": "Shaft", "binding": "Binding", "hafting": "Heavy head", "skin": "Skin", "weave": "Weave", "plank": "Timber", "tip": "Point",
-	"meat": "Raw meat", "fish": "Raw fish", "fat": "Fat", "fruit": "Fruit", "veg": "Vegetable", "starch": "Starch", "cover": "Covering", "pot": "Pot", "seed": "Seed", "smoke": "Kindling", "spin": "Fibre"}
+	"grip": "Grip", "finish": "Treatment", "meat": "Raw meat", "fish": "Raw fish", "fat": "Fat", "fruit": "Fruit", "veg": "Vegetable", "starch": "Starch", "cover": "Covering", "pot": "Pot", "seed": "Seed", "smoke": "Kindling", "spin": "Fibre"}
+
+# These modifiers apply only when the item is used in the specified role.
+const EXTRAS := {
+	"#grip": {"bark": [1.04, 1.02], "cloth": [1.08, 1.05], "leather_strip": [1.12, 1.12], "sinew": [1.06, 1.16]},
+	"#finish": {"resin": [1.03, 1.12], "beeswax": [1.0, 1.25], "glue": [1.04, 1.35]},
+}
+const STARTERS := ["axe", "spear", "torch", "knife", "campfire", "digging_stick", "club", "rope", "back_basket", "shield"]
+const PROCESSES := {
+	"Tanning": ["Cure hide with bark on a tanning rack. Cut finished leather into strips.", ["leather", "leather_strip", "fur", "belt", "hide_pack"]],
+	"Pottery": ["Shape wet clay by hand. Fire it in a fuelled kiln.", ["raw_pot", "clay_pot", "raw_brick", "brick"]],
+	"Woodworking": ["Fit timber and stone by hand. At a workbench, seal dense hardwood shafts with resin for heavier, longer-lasting tools.", ["hammer", "shield", "hardwood", "saw", "framed_pack", "longbow"]],
+	"Metallurgy": ["Burn wood to charcoal. Smelt ore, then hammer hot metal on an anvil.", ["charcoal", "copper", "copper_blade", "iron_bloom", "iron", "iron_blade", "nails"]],
+	"Fermentation": ["Fill jars with fruit, honey, greens or milk. Give them time to ferment.", ["berry_wine", "mead", "sour_greens", "yoghurt", "cheese"]],
+	"Preservation": ["Dry food under cover, salt it or hang it in a smokehouse to slow spoilage.", ["salt", "salted_meat", "dried_meat", "dried_fish", "smoked_fish", "smoked_meat", "pemmican"]],
+	"Knapping": ["Collect flint from rock. Shape an edge on the knapping stone.", ["knife", "flint_blade", "obsidian_blade", "pickaxe"]],
+	"Weaving": ["Spin fibre into thread. Weave on the loom, then sew clothing.", ["thread", "cloth", "cloth_shirt", "cloth_trousers"]],
+}
 
 # item: [name, kilos, litres, tags, more]. mat = how a material changes what is made from it: [damage, how long it lasts]
 static var ITEMS := {
@@ -11,6 +28,7 @@ static var ITEMS := {
 	"stick": ["Stick", 0.35, 1.0, ["shaft", "smoke"], {"mat": [1.0, 1.0]}],
 	"bamboo": ["Bamboo", 0.3, 1.4, ["shaft"], {"mat": [0.95, 1.25], "fuel": 25.0}],
 	"wood": ["Wood", 1.6, 3.0, ["plank", "shaft"], {"mat": [1.08, 1.5]}],
+	"hardwood": ["Seasoned hardwood", 2.05, 2.4, ["shaft"], {"mat": [1.17, 1.95], "about": "A dense, resin-sealed shaft. It hits harder and lasts longer. Each piece adds 1.75 kg over bamboo."}],
 	"fibre": ["Fibre", 0.06, 0.4, ["binding", "weave", "smoke", "spin"], {"mat": [1.0, 0.85]}],
 	"reed": ["Reed", 0.1, 0.8, ["weave", "cover"], {"fuel": 10.0}],
 	"bark": ["Bark", 0.2, 0.8, ["cover", "smoke"], {"fuel": 20.0}],
@@ -59,7 +77,7 @@ static var ITEMS := {
 	"iron_bloom": ["Iron bloom", 1.6, 0.3, [], {}],
 	"iron": ["Iron bar", 1.0, 0.1, [], {}],
 	"copper_blade": ["Copper blade", 0.4, 0.1, ["blade", "tip", "hafting"], {"mat": [1.4, 2.0]}],
-	"iron_blade": ["Iron blade", 0.45, 0.1, ["blade", "tip", "hafting"], {"mat": [1.75, 3.2]}],
+	"iron_blade": ["Iron blade", 0.85, 0.15, ["blade", "tip", "hafting"], {"mat": [1.75, 3.2]}],
 	"nails": ["Nails", 0.2, 0.05, [], {}],
 	"tallow": ["Tallow", 0.3, 0.3, ["fat"], {"fuel": 60.0, "spoil": 9600.0}],
 	"glue": ["Hide glue", 0.2, 0.2, [], {}],
@@ -176,6 +194,7 @@ static var TOOLS := {
 	"sickle": ["Sickle", 0.5, 1.0, 10.0, 46.0, 100, "axe", {}],
 	"saw": ["Saw", 0.8, 1.5, 7.0, 42.0, 160, "axe", {}],
 	"club": ["Club", 1.6, 2.5, 17.0, 50.0, 110, "axe", {}],
+	"shield": ["Shield", 2.2, 4.0, 7.0, 40.0, 140, "shield", {}],
 	"fishing_rod": ["Fishing rod", 0.5, 3.0, 4.0, 50.0, 60, "spear", {}],
 	"bow": ["Bow", 0.7, 3.0, 5.0, 44.0, 90, "spear", {"ranged": {"ammo": "arrow", "speed": 620.0, "damage": 27.0, "kind": "arrow"}}],
 	"longbow": ["Longbow", 1.0, 4.0, 5.0, 44.0, 120, "spear", {"ranged": {"ammo": "arrow", "speed": 780.0, "damage": 38.0, "kind": "arrow"}}],
@@ -215,10 +234,11 @@ static var CLOTHES := {
 	"leather_cloak": ["Leather cloak", 1.5, "cloak", 2.5, 0.75, 0.04, "leather"],
 	"fur_cloak": ["Fur cloak", 2.2, "cloak", 6.0, 0.45, 0.04, "fur"],
 	"back_basket": ["Back basket", 1.0, "back", 0.0, 0.0, 0.0, "basket", [10.0, 45.0]],
+	"belt": ["Utility belt", 0.4, "belt", 0.0, 0.0, 0.02, "leather", [3.0, 8.0]],
 	"hide_pack": ["Hide pack", 1.3, "back", 0.0, 0.0, 0.02, "hide", [14.0, 55.0]],
 	"framed_pack": ["Framed pack", 2.0, "back", 0.0, 0.0, 0.02, "leather", [24.0, 90.0]],
 }
-const SLOTS := {"head": "Head", "cloak": "Shoulders", "body": "Body", "hands": "Hands", "legs": "Legs", "feet": "Feet", "back": "Back"}
+const SLOTS := {"head": "Head", "cloak": "Shoulders", "body": "Body", "hands": "Hands", "legs": "Legs", "feet": "Feet", "back": "Back", "belt": "Belt"}
 
 # recipes: what: [group, need, rule]
 static var RECIPES := {
@@ -237,7 +257,8 @@ static var RECIPES := {
 	"bark_map": ["Tools", {"bark": 2, "charcoal": 1}, {}],
 	# weapons
 	"spear": ["Weapons", {"#shaft": 2, "#blade": 1, "#binding": 2}, {}],
-	"club": ["Weapons", {"#plank": 1, "#hafting": 1, "#binding": 2}, {}],
+	"club": ["Weapons", {"#shaft": 1, "#hafting": 1, "#binding": 2}, {}],
+	"shield": ["Weapons", {"#shaft": 3, "#cover": 2, "#binding": 2}, {}],
 	"sling": ["Weapons", {"#binding": 3}, {}],
 	"bola": ["Weapons", {"stone": 3, "#binding": 3}, {}],
 	"bow": ["Weapons", {"#shaft": 2, "#binding": 3}, {"skill": ["hunting", 0.02]}],
@@ -261,6 +282,7 @@ static var RECIPES := {
 	"tallow": ["Materials", {"animal_fat": 2}, {"at": "campfire", "keep": ["clay_pot"], "makes": 2}],
 	"poison": ["Materials", {"mushroom": 3, "resin": 1}, {"at": "herb_table", "time": 12.0, "makes": 2}],
 	"charcoal": ["Materials", {"wood": 3}, {"at": "kiln", "time": 60.0, "makes": 4}],
+	"hardwood": ["Materials", {"wood": 3, "resin": 1}, {"at": "workbench", "time": 45.0, "makes": 2}],
 	"salt": ["Materials", {}, {"at": "campfire", "keep": ["clay_pot"], "by": "sea", "makes": 2}],
 	"bait": ["Materials", {"#fish": 1}, {"makes": 5}],
 	"compost": ["Materials", {"rotten_food": 2, "straw": 1}, {"makes": 3}],
@@ -278,6 +300,7 @@ static var RECIPES := {
 	"copper_pot": ["Clay and metal", {"copper": 3}, {"at": "anvil", "time": 40.0, "keep": ["hammer"]}],
 	# carrying
 	"basket": ["Carrying", {"#weave": 8}, {}],
+	"belt": ["Carrying", {"leather_strip": 3, "#binding": 2}, {}],
 	"back_basket": ["Carrying", {"#weave": 10, "#binding": 3}, {}],
 	"hide_pack": ["Carrying", {"leather": 3, "#binding": 4}, {}],
 	"framed_pack": ["Carrying", {"leather": 4, "#shaft": 4, "leather_strip": 4}, {"at": "workbench"}],
@@ -336,7 +359,7 @@ const ALSO := {"raw_meat": {"hide": 1, "bone": 1, "sinew": 1}, "dough": {"waters
 # which skill a recipe practises; the group's skill when it is not here
 const SKILL_OF := {"Tools": "knapping", "Weapons": "knapping", "Materials": "knapping", "Clay and metal": "pottery", "Carrying": "sewing", "Clothes": "sewing", "Medicine": "healing", "Food": "cooking", "Camp": "building",
 	"copper": "smithing", "copper_blade": "smithing", "iron_bloom": "smithing", "iron": "smithing", "iron_blade": "smithing", "nails": "smithing", "copper_pot": "smithing",
-	"cloth": "sewing", "leather": "sewing", "fur": "sewing", "thread": "sewing", "rope": "sewing", "mat": "sewing", "copper_helmet": "smithing", "copper_armour": "smithing"}
+	"hardwood": "chopping", "cloth": "sewing", "leather": "sewing", "fur": "sewing", "thread": "sewing", "rope": "sewing", "mat": "sewing", "copper_helmet": "smithing", "copper_armour": "smithing"}
 const SKILLS := {"knapping": "Knapping", "chopping": "Woodcutting", "mining": "Mining", "digging": "Digging", "building": "Building", "sewing": "Sewing", "pottery": "Pottery", "smithing": "Smithing",
 	"cooking": "Cooking", "farming": "Farming", "fishing": "Fishing", "hunting": "Hunting", "tracking": "Tracking", "healing": "Healing", "taming": "Taming", "climbing": "Climbing", "sailing": "Sailing"}
 const AGES := [["Iron", ["iron", "iron_blade"]], ["Copper", ["copper", "copper_blade"]], ["Clay", ["clay_pot", "brick"]], ["Bone and hide", ["bone", "leather", "hide"]], ["Stone", []]]
@@ -346,6 +369,8 @@ static func fill() -> void:
 	for k: String in ITEMS:
 		var i: Array = ITEMS[k]
 		var d := {"weight": i[1], "bulk": i[2], "tags": i[3]}
+		for role: String in EXTRAS:
+			if EXTRAS[role].has(k) and not role.substr(1) in d.tags: d.tags.append(role.substr(1))
 		d.merge(i[4])
 		Items.add(k, i[0], d)
 	for k: String in FOODS:
@@ -358,7 +383,10 @@ static func fill() -> void:
 	for k: String in TOOLS:
 		var t: Array = TOOLS[k]
 		var d := {"weight": t[1], "bulk": t[2], "uses": t[5], "held": t[6]}
-		if t[4] > 0.0: d.tool = [t[3], t[4]]
+		if t[4] > 0.0:
+			d.tool = [t[3], t[4]]
+			d.tags = [k]
+			if k in ["bow", "longbow"]: d.hands = 2
 		else: d.tags = ["ammo"]
 		d.merge(t[7])
 		Items.add(k, t[0], d)

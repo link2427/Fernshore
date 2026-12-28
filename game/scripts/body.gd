@@ -26,6 +26,9 @@ var gut_cal := 0.0
 var gut_protein := 0.0
 var hunger := 1.0                 # how fast it all goes, from the rules; set by the nutrition module
 var uses := 1.0                   # how much of the food the body can use, 0 to 1; the same
+var pending_effort := 0.0         # consumed by the host's limb conditioning step
+var resting := false
+var efficiency := 1.0             # adapted workers spend less on repeated exertion
 
 func weight() -> float: return 34.0 + fat + muscle
 func strength() -> float: return clampf(1.0 + (muscle - 28.0) * 0.03, 0.6, 1.5)
@@ -43,7 +46,8 @@ func eat(calories: float, prot: float, drink: float, size: float) -> void:
 
 ## One swing, chop or pull
 func effort(n: float) -> void:
-	energy = maxf(0.0, energy - 3.0 * n)
+	pending_effort += n
+	energy = maxf(0.0, energy - 3.0 * n * hunger * efficiency)
 	work = minf(100.0, work + 0.7 * n)
 
 func step(dt: float, moving: bool, running: bool) -> void:
@@ -56,7 +60,8 @@ func step(dt: float, moving: bool, running: bool) -> void:
 		gut_protein -= gut_protein * part
 		full = maxf(0.0, full - 0.33 * dt)
 	# burning: a heavier body needs more
-	var burn := REST * weight() / 71.0 + (2.4 if running else 0.7 if moving else 0.0)
+	var burn := REST * weight() / 71.0 * (0.55 if resting else 1.0 if moving else 0.78)
+	burn += (2.4 if running else 0.7 if moving else 0.0) * efficiency
 	burn *= hunger
 	if energy < HUNGRY and fat > LEAN:      # fat covers most of what is missing, not all
 		var from_fat := burn * 0.85 * dt
@@ -68,13 +73,13 @@ func step(dt: float, moving: bool, running: bool) -> void:
 		energy -= spare
 		fat = minf(45.0, fat + spare / FAT_CAL)
 	energy = minf(energy, ENERGY_MAX)
-	water = maxf(0.0, water - dt * hunger * (0.185 + (0.16 if running else 0.0)))
+	water = maxf(0.0, water - dt * hunger * (0.08 if resting else 0.32 if running else 0.16 if moving else 0.12))
 	# muscles
 	protein = maxf(0.0, protein - 45.0 / DAY * hunger * dt)
 	if running: work = minf(100.0, work + 0.10 * dt)
 	if growing():
 		work = maxf(0.0, work - 0.12 * dt)
-		protein = maxf(0.0, protein - 0.06 * dt)
+		protein = maxf(0.0, protein - 0.06 * dt * hunger)
 		muscle += 0.0065 * clampf((48.0 - muscle) / 20.0, 0.0, 1.0) * dt
 	elif energy <= 0.0: muscle -= (1.5 if fat > LEAN else 4.0) / DAY * dt
 	elif protein <= 0.0: muscle -= 1.5 / DAY * dt

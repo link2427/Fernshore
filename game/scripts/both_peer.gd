@@ -11,17 +11,26 @@ var refuse := false
 var open := true
 
 func add(p: MultiplayerPeer) -> void:
+	var index := ways.size()
 	ways.append(p)
 	p.refuse_new_connections = refuse
-	p.peer_connected.connect(func(id: int) -> void:
-		if of.has(id): p.disconnect_peer(id)      # two people with one number: the second has to try again
-		else:
-			of[id] = p
-			peer_connected.emit(id))
-	p.peer_disconnected.connect(func(id: int) -> void:
-		if of.get(id) != p: return
-		of.erase(id)
-		peer_disconnected.emit(id))
+	# Capture only the index. Holding the peer in its own signal callbacks
+	# keeps the whole host alive after leaving an island.
+	p.peer_connected.connect(_arrive.bind(index))
+	p.peer_disconnected.connect(_depart.bind(index))
+
+func _arrive(id: int, index: int) -> void:
+	if index >= ways.size(): return
+	var p := ways[index]
+	if of.has(id): p.disconnect_peer(id)
+	else:
+		of[id] = p
+		peer_connected.emit(id)
+
+func _depart(id: int, index: int) -> void:
+	if index >= ways.size() or of.get(id) != ways[index]: return
+	of.erase(id)
+	peer_disconnected.emit(id)
 
 func _next() -> MultiplayerPeer:
 	for p in ways: if p.get_connection_status() == CONNECTION_CONNECTED and p.get_available_packet_count() > 0: return p

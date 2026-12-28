@@ -9,6 +9,9 @@ var page := "home"
 var picture := TextureRect.new()
 var shade := TextureRect.new()
 var panel := PanelContainer.new()
+var area := ScrollContainer.new()
+var body: VBoxContainer
+var hero := Control.new()
 var status := UI.text("", "small", UI.WARN)
 var name_box := UI.entry("")
 var making := {"name": "", "mode": "standard", "seed": "", "set": {}}
@@ -21,14 +24,13 @@ func _init(m: Node2D, over := false) -> void:
 	main = m
 	paused = over
 	theme = UI.theme()
-	set_anchors_preset(PRESET_FULL_RECT)
 
 func _ready() -> void:
 	if not paused and ResourceLoader.exists("res://art/menu_back.webp"): picture.texture = load("res://art/menu_back.webp")
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	var fade := Gradient.new()
-	fade.colors = PackedColorArray([Color(0.02, 0.035, 0.035, 0.88), Color(0.02, 0.035, 0.035, 0.45), Color(0.02, 0.035, 0.035, 0.45 if paused else 0.0)])
+	fade.colors = PackedColorArray([Color("051611f5"), Color("061812a0"), Color(0.02, 0.035, 0.035, 0.45 if paused else 0.0)])
 	fade.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
 	var t := GradientTexture2D.new()
 	t.gradient = fade
@@ -38,19 +40,59 @@ func _ready() -> void:
 		c.set_anchors_preset(PRESET_FULL_RECT)
 		c.mouse_filter = MOUSE_FILTER_IGNORE
 		add_child(c)
-	panel.set_anchors_and_offsets_preset(PRESET_CENTER_LEFT)
-	panel.offset_left = 72.0
-	panel.grow_vertical = GROW_DIRECTION_BOTH
-	panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	hero.mouse_filter = MOUSE_FILTER_IGNORE
+	hero.set_anchors_preset(PRESET_FULL_RECT)
+	hero.draw.connect(_decoration)
+	add_child(hero)
 	add_child(panel)
+	panel.add_child(area)
+	area.follow_focus = true
+	resized.connect(_layout)
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status.custom_minimum_size.x = 300.0
+	status.hide()
+	status.minimum_size_changed.connect(func() -> void: status.visible = status.text != "")
 	name_box.max_length = 16
 	name_box.text = Prefs.get_it("name")
 	if name_box.text == "": name_box.text = main.mod.net.my_name().left(16) if main.mod.net.works() else "Player"
 	name_box.text_changed.connect(func(_t: String) -> void: Prefs.set_it("name", who()))
 	main.mod.net.changed.connect(func() -> void: if is_visible_in_tree() and page in ["join", "invite"]: open(page))
 
+## Small decorative impressions, like the edge of a printed chart.
+func _decoration() -> void:
+	if page != "home": return
+	var c := Color(UI.FIRE, 0.55)
+	var x := maxf(12, size.x * 0.035)
+	# Ferns in the margins, under the page rule.
+	var foot := Vector2(0.0, size.y + 12)
+	var spread := clampf(size.y * 0.27, 125, 265)
+	UILook.fern(hero, foot, foot + Vector2(spread, -spread * 0.53), -21, Color(UI.FIRE, 0.39), 17)
+	UILook.fern(hero, foot, foot + Vector2(77, -spread), -26, Color(UI.GOOD, 0.42), 15)
+	UILook.fern(hero, foot + Vector2(54, 2), foot + Vector2(spread * 1.42, -42), -7, Color(UI.INK, 0.24), 15)
+	hero.draw_line(Vector2(x, 0), Vector2(x, size.y), Color(c, 0.22))
+	for n in ceili(size.y / 18):
+		var span := 8.0 if n % 5 == 0 else 3.0
+		hero.draw_line(Vector2(x - span, n * 18 + 5), Vector2(x, n * 18 + 5), c)
+	var at := Vector2(size.x - 66, size.y - 66)
+	UILook.rose(hero, at, 27, Color(UI.INK, 0.58))
+	hero.draw_arc(at, 31, 0, TAU, 64, Color(UI.INK, 0.22), 1.0, true)
+
+func _layout() -> void:
+	if not is_instance_valid(body) or size.x < 40.0: return
+	var inset := Vector2(clampf(size.x * 0.084, 24, 162), 20)
+	var border := Vector2.ZERO if page == "home" else Vector2(44, 44)
+	var room := (size - inset * 2 - border).floor()
+	var need := body.get_combined_minimum_size()
+	if need.y > room.y: need.x += 12
+	area.custom_minimum_size = need.min(room).ceil()
+	panel.reset_size()
+	panel.position = Vector2(inset.x, (size.y - panel.size.y) * 0.5).round()
+	hero.queue_redraw()
+
 func _process(dt: float) -> void:
-	if not is_visible_in_tree() or picture.texture == null: return
+	if not is_visible_in_tree(): return
+	status.visible = not status.text.is_empty()
+	if picture.texture == null: return
 	drift += dt
 	picture.pivot_offset = size * 0.5
 	picture.scale = Vector2.ONE * (1.07 + 0.03 * sin(drift * 0.05))
@@ -62,21 +104,33 @@ func who() -> String:
 
 func open(what: String) -> void:
 	page = what
-	for n in panel.get_children():
+	for n in area.get_children():
 		for keep: Control in [status, name_box]: if n.is_ancestor_of(keep): keep.get_parent().remove_child(keep)
-		panel.remove_child(n)
+		area.remove_child(n)
 		n.queue_free()
 	var kids: Array = {"home": _home, "new": _new, "islands": _islands, "join": _join, "settings": _settings, "pause": _pause, "invite": _invite}[what].call()
 	kids.append(status)
-	var c := UI.column(kids, 10)
-	c.custom_minimum_size.x = WIDE
-	panel.add_child(c)
-	panel.reset_size()
+	panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new() if page == "home" else UILook.shadowed(UILook.box(UILook.PAPER, 22, 6, UILook.EDGE)))
+	if page != "home": kids.insert(1, UI.line())
+	body = UI.column(kids, 10)
+	body.custom_minimum_size.x = WIDE
+	body.size_flags_horizontal = SIZE_EXPAND_FILL
+	area.add_child(body)
+	area.scroll_vertical = 0
+	body.minimum_size_changed.connect(_layout)
+	_layout()
+	UI.appear(body, 0.99)
 
 func _big(words: String, act: Callable, style := "quiet") -> Button:
 	var b := UI.button(words, act, style)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size = Vector2(260, 44)
+	b.custom_minimum_size = Vector2(288 if page in ["home", "pause"] else 244, 45)
+	var mark: String = {"Continue": "play", "Resume": "play", "Islands": "map", "New island": "plus", "Join": "friends", "Invite": "friend", "Settings": "settings", "Back": "left", "Quit": "exit", "Leave": "exit", "Create": "flag"}.get(words, "")
+	if mark != "": b.icon = UI.small_icon(mark, 18)
+	b.add_theme_constant_override("h_separation", 14)
+	b.add_theme_font_size_override("font_size", 17)
+	if page == "home" and style == "quiet":
+		b.add_theme_stylebox_override("normal", UILook.wide(UILook.box(Color("0a1b17c0"), 6, 4, Color(UI.INK, 0.15)), 16, 8))
 	b.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	return b
 
@@ -89,12 +143,21 @@ func _back() -> Button: return _big("Back", _go("pause" if paused else "home"))
 
 # ------------------------------------------------------------ pages
 func _home() -> Array:
-	var kids := [UI.text("Fernshore", "title")]
+	var title := UI.text("Fernshore", "huge")
+	title.add_theme_font_size_override("font_size", 66)
+	var rule := Control.new()
+	rule.custom_minimum_size = Vector2(290, 27)
+	rule.mouse_filter = MOUSE_FILTER_IGNORE
+	rule.draw.connect(func() -> void:
+		rule.draw_line(Vector2(0, 8), Vector2(124, 8), UI.FIRE)
+		UILook.rose(rule, Vector2(144, 8), 12, UI.FIRE)
+		rule.draw_line(Vector2(164, 8), Vector2(288, 8), UI.FIRE))
+	var kids := [title, rule]
 	var all := Saves.all()
 	if not all.is_empty():
 		var i: Dictionary = all[0]
 		kids.append(_big("Continue", func() -> void: play(i.n), "main"))
-		kids.append(UI.text("%s, day %d" % [i.name, i.days], "small", UI.QUIET))
+		kids.append(UI.text("%s    ·    Day %d" % [i.name, i.days], "small", UI.INK))
 	kids.append(_big("New island", _go("new"), "quiet" if not all.is_empty() else "main"))
 	if not all.is_empty(): kids.append(_big("Islands", _go("islands")))
 	kids.append_array([_big("Join", _go("join")), _big("Settings", _go("settings")), _big("Quit", func() -> void: get_tree().quit())])
@@ -221,13 +284,19 @@ func _settings() -> Array:
 	kids.append_array([UI.field("Fullscreen", UI.toggle(Prefs.get_it("full"), func(on: bool) -> void: Prefs.set_it("full", on))),
 		UI.field("Vertical sync", UI.toggle(Prefs.get_it("vsync"), func(on: bool) -> void: Prefs.set_it("vsync", on))),
 		UI.field("Interface size", UI.choice(["75%", "100%", "125%", "150%"], clampi(roundi((Prefs.get_it("scale") - 0.75) * 4.0), 0, 3), func(i: int) -> void: Prefs.set_it("scale", 0.75 + i * 0.25))),
-		UI.field("Screen shake", _slide("shake", 0.0, 1.0)), _back()])
+		UI.field("Screen shake", _slide("shake", 0.0, 1.0)),
+		UI.field("First camp guide", UI.toggle(Prefs.get_it("guide"), func(on: bool) -> void: Prefs.set_it("guide", on))),
+		UI.field("Immersive view  ·  %s" % main.bindings.label(KEY_F2), UI.toggle(Prefs.get_it("immersive"), func(on: bool) -> void: Prefs.set_it("immersive", on))),
+		UI.row([_back(), UI.button("Controls", func() -> void: main.bindings.open(), "main")])])
 	return kids
 
 func _slide(what: String, least: float, most: float) -> HSlider: return UI.slider(Prefs.get_it(what), least, most, func(v: float) -> void: Prefs.set_it(what, v))
 
 func _pause() -> Array:
-	var kids := [UI.text(main.island_name if main.island_name != "" else "Fernshore", "title"), _big("Resume", func() -> void: hide(), "main"), _big("Invite", _go("invite")), _big("Settings", _go("settings")),
+	var state := "Paused" if main.paused() else "Time is passing in co-op"
+	var kids := [UI.text(main.island_name if main.island_name != "" else "Fernshore", "title"),
+		UI.text("%s   ·   Day %d" % [state, main.days], "small", UI.FIRE),
+		_big("Resume", func() -> void: main.hud.toggle_pause(), "main"), _big("Invite", _go("invite")), _big("Settings", _go("settings")),
 		_big("Leave", func() -> void: main.stop()), _big("Quit", func() -> void:
 			main.save()
 			get_tree().quit())]

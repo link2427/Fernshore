@@ -12,6 +12,29 @@ static func wide(c: Control, w: float, h := 0.0) -> Control:
 	c.custom_minimum_size = Vector2(w, h)
 	return c
 
+static func size_for(main: Node2D) -> Vector2:
+	var size: Vector2 = main.hud.game.size
+	return (size - Vector2(98, 170)).clamp(Vector2(746, 336), Vector2(1080, 552))
+
+static func pane(box: Control, width: float, height: float) -> ScrollContainer:
+	var s := UI.scroll(box, height)
+	s.custom_minimum_size.x = width
+	s.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	return s
+
+static func caption(words: String, color := UI.QUIET) -> Label:
+	return UI.text(words.to_upper(), "tiny", color)
+
+static func heading(words: String) -> Label:
+	var h := UI.text(words, "heading")
+	h.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return h
+
+static func station(main: Node2D, o: Dictionary) -> Array:
+	if o.is_empty(): return []
+	return [caption(Buildings.name_of(o.kind), UI.FIRE)] + place(main, o)
+
 static func fact(label: String, value: String) -> Control: return UI.field(label, UI.text(value))
 static func meter(label: String, value: float, most := 1.0, color := UI.GOOD) -> Control:
 	return UI.field(label, UI.bar(value, most, UI.BAD if color == UI.GOOD and value < most * 0.2 else color))
@@ -36,9 +59,15 @@ static func tip(item: String, facts := {}, age := 0.0) -> String:
 	if facts.has("wear"): t.append("Wear %d%%" % roundi(facts.wear * 100.0))
 	return "\n".join(t)
 
-static func slot(item: String, n: int, act := Callable(), chosen := false, facts := {}, age := 0.0) -> Button:
+static func slot(item: String, n: int, act := Callable(), chosen := false, facts := {}, age := 0.0) -> UISlot:
 	var b := UI.slot(item, n, act, chosen)
 	b.tooltip_text = tip(item, facts, age)
+	b.facts = facts
+	if facts.has("wear"): b.wear = 1.0 - facts.wear
+	if Items.DATA.get(item, {}).has("spoil"): b.tip_more.append(["leaf", "%d%% fresh" % roundi(clampf(1.0 - age, 0.0, 1.0) * 100.0)])
+	if Items.DATA.get(item, {}).has("clothes"):
+		var c: Dictionary = Items.DATA[item].clothes
+		b.tip_more.append(["warmth", "%+.1f°C   %d%% dry   %d%% armour" % [c.warm, c.dry * 100, c.armour * 100]])
 	return b
 
 ## The row of what something takes. need: {need: how many}; choice is changed when a material is picked, then again() is called
@@ -52,6 +81,7 @@ static func needs(a: Actor, need: Dictionary, choice: Dictionary, again: Callabl
 			continue
 		var can: Array = Items.with_tag(k.substr(1)).filter(func(i: String) -> bool: return a.bag.get(i, 0) > 0)
 		can = can.filter(func(i: String) -> bool: return a.bag[i] >= need[k]) + can.filter(func(i: String) -> bool: return a.bag[i] < need[k])
+		if choice.has(k) and not choice[k] in can: choice.erase(k)
 		var picked: String = used.get(k, choice.get(k, can[0] if not can.is_empty() else Items.with_tag(k.substr(1))[0]))
 		var slots := []
 		for i: String in can.slice(0, 6):
@@ -76,16 +106,16 @@ static func place(main: Node2D, o: Dictionary) -> Array:
 		var left: float = maxf(0.0, o.data.get("burn", 0.0) - build.now())
 		var add := UI.button("Add fuel", func() -> void: main.ask("build_fuel", o.id), "normal", build.fuel_for(main.me))
 		add.disabled = build.fuel_for(main.me) == ""
-		list.append(UI.row([wide(UI.text("Fuel", "body", UI.QUIET), 44), UI.bar(left, b.burn, UI.WARN), add]))
+		list.append(UI.row([UI.text("%ds" % ceili(left), "body", UI.WARN), UI.bar(left, b.burn, UI.WARN), add]))
 	var line := []
 	for w: Dictionary in o.data.get("q", []):
 		var left: float = w.left if w.end == 0.0 else maxf(0.0, w.end - build.now())
-		line.append(UI.column([slot(w.what, w.make.get(w.what, 1)), wide(UI.bar(w["for"] - left, w["for"]), 48, 6)], 3))
-	if not line.is_empty(): list.append(UI.row(line, 6))
+		line.append(UI.column([slot(w.what, w.make.get(w.what, 1)), wide(UI.bar(w["for"] - left, w["for"]), 48, 6), UI.text("%ds" % ceili(left), "tiny", UI.QUIET)], 3))
+	if not line.is_empty(): list.append(UI.flow(line))
 	var out: Dictionary = o.data.get("out", {})
 	if not out.is_empty():
 		var ready := []
 		for k: String in out: ready.append(slot(k, out[k], func() -> void: main.ask("build_out", o.id)))
 		ready.append(UI.button("Take", func() -> void: main.ask("build_out", o.id), "main"))
-		list.append(UI.row(ready, 6))
+		list.append(UI.flow(ready))
 	return list

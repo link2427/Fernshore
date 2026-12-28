@@ -41,7 +41,6 @@ var over := CanvasLayer.new()
 var post := ColorRect.new()
 var look := ShaderMaterial.new()
 var on := true                 # false without a screen: nothing is drawn
-var looked := {}               # host: actor -> days since the last shave
 var today := 0
 
 func _ready() -> void:
@@ -125,11 +124,13 @@ func clear() -> void:
 	steps.clear()
 	felt.clear()
 	is_felt.clear()
-	looked.clear()
 	trauma = 0.0
 	over.hide()
 
 func _put(kind: String, at: Vector2, way: float, wide: float, fly: Vector2, size: float, c: Color) -> void:
+	if main.get("wild") and main.wild.visible:
+		main.wild.particles(kind, at, way, wide, fly, size, c)
+		return
 	var p: Dictionary = pools[kind]
 	var i: int = p.next
 	p.next = (i + 1) % p.many
@@ -181,8 +182,13 @@ func told(what: String, d: Variant) -> bool:
 			return true
 		"hurt":
 			var much := clampf(float(d[2]) / 18.0, 0.3, 1.8)
-			burst("drops", d[1] + Vector2(0, -20), Vector2.UP, much)
-			for i in 1 + int(much * 2.0): mark("blood", d[1] + Vector2(rng.randf_range(-16, 16), rng.randf_range(-8, 12)), Vector2.RIGHT, rng.randf_range(0.5, 1.1) * much)
+			var way: Vector2 = d[4] if d.size() > 4 and d[4] is Vector2 else Vector2.UP
+			var where: Vector2 = d[1] if main.get("wild") and main.wild.visible else d[1] + Vector2(0, -20)
+			if d.size() > 3 and d[3] == "stone_hit":
+				burst("spark", where, -way, much)
+			else:
+				burst("drops", where, way, much)
+				for i in 1 + int(much * 2.0): mark("blood", d[1] + way.rotated(rng.randf_range(-0.9, 0.9)) * rng.randf_range(1, 21), way, rng.randf_range(0.5, 1.1) * much)
 			if main.me and d[0] == main.me.id:
 				is_felt["pain"] = clampf(float(d[2]) / 22.0, 0.35, 1.0)
 				shake(0.20 + float(d[2]) / 70.0)
@@ -270,7 +276,7 @@ func _walks(a: Actor) -> void:
 				_print(kind, at, gone, size, Color(0.09, 0.07, 0.03, 0.30 if ground == "leaves" else 0.17))
 				if fast and ground == "leaves" and rng.randf() < 0.4: burst("leaves", at, -gone + Vector2(0, -20), 0.25)
 	elif ground == "water": mark("ring", at, Vector2.RIGHT, size * 1.4)
-	if a.much("mud") > 0.4 and ground != "water": mark("mud", at, gone, 0.9)
+	if maxf(a.much("mud"), a.traits.get("body_look", {}).get("mud", 0.0)) > 0.4 and ground != "water": mark("mud", at, gone, 0.9)
 	var loud := size * (0.30 if a.much("crouch") > 0.0 else 1.0 if fast else 0.6)
 	main.mod.sound.play("step_" + ground, a.position, 1.0 / pow(size, 0.45), loud)
 	if size > 1.9:      # the ground shakes under giants
@@ -351,8 +357,7 @@ func _feelings(dt: float) -> void:
 # ------------------------------------------------------------ appearance (host)
 func asked(a: Actor, what: String, d: Variant) -> bool:
 	if what == "fx_shave":
-		looked[a.id] = 0
-		a.traits.erase("beard")
+		main.mod.medical.asked(a, "medical_care", "beard")
 		return true
 	if what != "fx_look": return false
 	if not d is Dictionary: return true
@@ -363,26 +368,19 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 	return true
 
 func host_tick() -> void:
-	var new_day: bool = main.days != today
+	if main.days == today: return
 	today = main.days
 	for a: Actor in main.players():
-		if new_day and not a.dead:
-			looked[a.id] = looked.get(a.id, 0) + 1
-			a.traits.beard = mini(4, looked[a.id])
-		var mud: float = a.traits.get("mud", 0.0)
-		var g: int = main.island.ground(a.position)
-		if g in [Island.SHALLOW, Island.RIVER]: mud -= 0.10
-		elif a.moving and main.mod.sky.rain > 0.3 and g in [Island.GRASS, Island.FOREST] or a.much("crawl") > 0.0 and a.moving: mud += 0.02
-		mud = clampf(mud, 0.0, 1.0)
-		looked["mud%d" % a.id] = looked.get("mud%d" % a.id, a.traits.get("mud", 0.0)) + mud - a.traits.get("mud", 0.0)
-		var round_mud := snappedf(clampf(looked["mud%d" % a.id], 0.0, 1.0), 0.2)      # told in steps, so that it is not sent all the time
-		if round_mud != a.traits.get("mud", 0.0):
-			if round_mud <= 0.0: a.traits.erase("mud")
-			else: a.traits.mud = round_mud
+		if a.dead: continue
+		var p: Dictionary = main.mod.medical.of(a)
+		p.adapt.beard = minf(3.0, p.adapt.beard + 1.0)
+		main.mod.medical._seen(a, p)
 
 func ate(a: Actor, _what: String) -> void: main.tell_all("fx_pose", [a.id, "eat", 0.8])
-func save_player(a: Actor) -> Variant: return [a.traits.get("look", {}), looked.get(a.id, 0)]
+func save_player(a: Actor) -> Variant: return [a.traits.get("look", {}), int(main.mod.medical.of(a).adapt.beard)]
 func load_player(a: Actor, d: Variant) -> void:
 	if not d[0].is_empty(): a.traits.look = d[0]
-	looked[a.id] = d[1]
-	if d[1] > 0: a.traits.beard = mini(4, d[1])
+	# Prior islands stored days since the last shave only in the FX record.
+	var p: Dictionary = main.mod.medical.of(a)
+	p.adapt.beard = clampf(d[1], 0.0, 3.0)
+	main.mod.medical._seen(a, p)

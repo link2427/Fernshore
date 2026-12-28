@@ -30,16 +30,21 @@ func _init(m: Node2D) -> void:
 
 var loading: Array[String] = []       # pictures are fetched beside the game, so that a new kind of land never makes it stop
 var fetched := []
+var pending: Array[String] = []
 
 func _ready() -> void:
+	if DisplayServer.get_name() == "headless": return
 	for f in ResourceLoader.list_directory("res://art"):
-		if f.ends_with(".png") and Art.family(f) != "": loading.append("res://art/" + f)
-	for f in loading: ResourceLoader.load_threaded_request(f)
+		if f.ends_with(".png") and Art.family(f) != "": pending.append("res://art/" + f)
 
 func _process(_dt: float) -> void:
-	for i in mini(4, loading.size()):
-		if ResourceLoader.load_threaded_get_status(loading[-1]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: return
-		fetched.append(ResourceLoader.load_threaded_get(loading.pop_back()))
+	for file in loading.duplicate():
+		if ResourceLoader.load_threaded_get_status(file) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: continue
+		fetched.append(ResourceLoader.load_threaded_get(file))
+		loading.erase(file)
+	while loading.size() < 4 and not pending.is_empty():
+		var f: String = pending.pop_back()
+		if not ResourceLoader.has_cached(f) and ResourceLoader.load_threaded_request(f) == OK: loading.append(f)
 
 func quad(name: String) -> QuadMesh:
 	var k := Art.family(name)
@@ -118,6 +123,8 @@ func _finish(c: Vector2i) -> void:
 		s.texture = t
 		s.material = fine
 	s.name = "Ground"
+	s.set_meta("fields", r.image)
+	if r.has("more"): s.set_meta("heights", r.more)
 	s.centered = false
 	s.position = Vector2(-0.5, -0.5)
 	s.scale = Vector2.ONE * (Island.CHUNK + 1.0) / Island.SAMPLES
@@ -127,6 +134,7 @@ func _finish(c: Vector2i) -> void:
 	var green: Array = r.get("decor", [])
 	if r.has("green"):
 		for k in 6: green.append([["blades%d", "fern%d"][k / 3] % (k % 3), r.green[k]])
+	n.set_meta("decor", green)
 	var cold: int = Thing.cover(main.island.climate(n.position + Vector2.ONE * Island.CHUNK * 0.5))
 	for d: Array in green:
 		if d[1].is_empty(): continue
@@ -209,4 +217,7 @@ func clear() -> void:
 	for c: Vector2i in shown: shown[c].queue_free()
 	shown.clear()
 
-func _exit_tree() -> void: clear()
+func _exit_tree() -> void:
+	clear()
+	for file in loading: ResourceLoader.load_threaded_get(file)
+	loading.clear()

@@ -2,6 +2,17 @@
 
 The part under a version's number is shown in the launcher and on its release page.
 
+## 0.7
+
+- Explore the islands and caves in 3D. The sun casts shadows as it moves, water reveals the ground below and plants bend as you pass.
+- Sprint over low obstacles, crouch, crawl, dive, or plant your torch to free a hand. Carry a bundle, drag a heavy pile or hand supplies to a friend.
+- Time weapon contact, parry with a shield, brace or throw a spear and recover ammunition. Weapon and creature sounds use new recorded takes generated for the game.
+- Choose tool parts, save a favourite design, replace a worn component or salvage materials. Tend your fire from the cooking screen.
+- Plan settlements together. Build a two-storey lodge, furnish rooms, route water through channels and maintain the supports beneath a loft. Choose from 88 plans and five finishes.
+- See how injury, workload, food and weather affect your body over time. Inspect limbs, dress wounds and help a downed friend.
+- Find your way with a field journal, named routes and shared discoveries. Manage pockets, packs and equipment around a live preview. Change keys under Settings.
+- Use the same version on every computer when playing together. Old islands can still be opened.
+
 ## 0.6
 
 - New look: people and animals are live 3D figures that show clothes, hair, packs and tools.

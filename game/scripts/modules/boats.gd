@@ -15,6 +15,10 @@ var was_boat := 0
 var tired := 0.0
 var pools := {}                 # patches of water in front of those who swim
 var count := {}                 # host: how many of a boat somebody had when they began to build one
+var was_swimming := false
+var diving := false
+var under := {}                 # host: continuous time underwater
+var searched := {}              # host: when each patch of bottom can be searched again
 
 func _ready() -> void:
 	for k: String in KIND:
@@ -33,13 +37,18 @@ func clear() -> void:
 	moving = Vector2.ZERO
 	pools.clear()
 	count.clear()
+	under.clear()
+	searched.clear()
+	tired = 0.0
+	was_swimming = false
+	diving = false
 
 # ------------------------------------------------------------ who is where
 func aboard(a: Actor) -> int: return a.traits["boat"][0] if a.traits.has("boat") else 0
 func boat_of(a: Actor) -> Dictionary: return main.mod.objects.all.get(aboard(a), {})
 func water(p: Vector2) -> bool: return main.island.ground(p) in WATER
 func deep(p: Vector2) -> bool: return main.island.ground(p) in [Island.DEEP, Island.POND]
-func swims(a: Actor) -> bool: return aboard(a) == 0 and not a.dead and deep(a.position)
+func swims(a: Actor) -> bool: return aboard(a) == 0 and not a.dead and a.traits.get("storey", 0) == 0 and deep(a.position) and main.mod.build.passable(a, a.position) != 1
 
 func crew(id: int) -> Dictionary:      # seat -> actor
 	var c := {}
@@ -49,7 +58,8 @@ func crew(id: int) -> Dictionary:      # seat -> actor
 func seat(kind: String, n: int, turn: int) -> Vector2:
 	var s: Array = KIND[kind].seats[n]
 	var a := turn * PI / 4.0
-	return Vector2(cos(a) * s[0] - sin(a) * s[1], (sin(a) * s[0] + cos(a) * s[1]) * sin(0.87)) * Art.M + Vector2(0, -3)
+	var p := Vector2(s[0], s[1]).rotated(a) * Art.M
+	return p if main.island is World3 else p * Vector2(1.0, sin(Figure.ELEV)) + Vector2(0, -3)
 
 func passable(a: Actor, p: Vector2) -> int:
 	if aboard(a) != 0: return 1 if water(p) else -1
@@ -59,7 +69,8 @@ func passable(a: Actor, p: Vector2) -> int:
 func speed(a: Actor) -> float:
 	if aboard(a) != 0: return 0.0      # step() below moves them
 	if a.traits.has("drag"): return 0.45
-	return 0.40 if deep(a.position) else 1.0
+	if not swims(a): return 1.0
+	return 0.46 if a.traits.has("dive") else 0.31 if a.winded else 0.40
 
 ## How fast wind drives a sail: not against it, best from the side
 func pull(way: Vector2, wind: Vector2) -> float:
@@ -70,6 +81,15 @@ func pull(way: Vector2, wind: Vector2) -> float:
 func step(dt: float) -> void:
 	var me: Actor = main.me
 	if me == null: return
+	var swimming := swims(me)
+	if swimming != was_swimming:
+		main.mod.sound.play("splash", me.position, 0.87 if swimming else 1.15)
+		was_swimming = swimming
+	var plunge: bool = swimming and main.down(KEY_CTRL) and not me.winded and me.wind > 12.0 and main.can_move(me)
+	if plunge != diving:
+		diving = plunge
+		main.ask("boats_dive", diving)
+		main.mod.sound.play("splash", me.position, 0.69 if diving else 1.12)
 	var id := aboard(me)
 	if id != was_boat:
 		was_boat = id
@@ -78,10 +98,15 @@ func step(dt: float) -> void:
 		if id == 0 and main.hud.open == "cargo": main.hud.close_screen()
 	if id != 0 and main.mod.objects.all.has(id):
 		if int(me.traits["boat"][1]) == 0: _steer(me, main.mod.objects.all[id], minf(dt, 0.05))
-	elif swims(me):
-		me.wind = maxf(0.0, me.wind - dt * (5.0 if me.running else 13.0 if me.moving else 17.0))      # walk() gives breath back; this is more
+	elif swimming:
+		var cost := 11.0 if me.running else 5.1 if me.moving else 2.2
+		if diving: cost += 6.7
+		me.wind = maxf(0.0, me.wind - dt * cost)
+		if me.wind <= 0.0: me.winded = true
 		var drift: Vector2 = main.island.current(me.position) * dt if main.island is World3 else Vector2.ZERO
-		if water(me.position + drift): me.position += drift
+		# Tuck under the surface to duck the strongest part of the current.
+		if diving: drift *= 0.26
+		if water(me.position + drift) and main.passable(me, me.position + drift): me.position += drift
 		me.goal = me.position
 		if me.wind <= 0.0:
 			tired -= dt
@@ -114,8 +139,7 @@ func _steer(me: Actor, b: Dictionary, dt: float) -> void:
 	var k: Dictionary = KIND[b.kind]
 	var way := Vector2.ZERO
 	if not me.dead and not main.hud.typing():
-		way = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-		way += Vector2(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)), float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
+		way = main.move_axis()
 	if want != Vector2.ZERO: way = want
 	row(me, b, way, k, dt)
 var want := Vector2.ZERO        # for tests: where to steer
@@ -125,7 +149,7 @@ func row(me: Actor, b: Dictionary, way: Vector2, k: Dictionary, dt: float) -> vo
 	if way.length() > 0.1:
 		helm = rotate_toward(helm, way.angle(), k.turn * dt)
 		var ahead := Vector2.from_angle(helm)
-		fast = k.speed * (1.0 + 0.45 * (1.0 if Input.is_physical_key_pressed(KEY_SHIFT) and k.sail == 0.0 and not me.winded else 0.0))
+		fast = k.speed * (1.0 + 0.45 * (1.0 if main.down(KEY_SHIFT) and k.sail == 0.0 and not me.winded else 0.0))
 		if k.sail > 0.0: fast += k.sail * pull(ahead, main.mod.sky.wind)
 		if fast > k.speed * 1.2 and k.sail == 0.0: me.wind = maxf(0.0, me.wind - 14.0 * dt)
 		fast *= 1.0 - 0.35 * clampf(load_of(b) / k.hold, 0.0, 1.0)
@@ -272,14 +296,39 @@ func died(a: Actor) -> void:
 	if a.kind != "player": return
 	leave(a)
 	a.traits.erase("drag")
+	a.traits.erase("swim")
+	a.traits.erase("dive")
+	under.erase(a.id)
+
+## Touching down takes two seconds. One find per patch per day, shared by all divers.
+func host_step(dt: float) -> void:
+	for a: Actor in main.players():
+		var swim := swims(a)
+		if swim: a.traits.swim = true
+		else:
+			a.traits.erase("swim")
+			a.traits.erase("dive")
+			under.erase(a.id)
+		if not under.has(a.id): continue
+		var before: float = under[a.id]
+		under[a.id] = before + dt
+		a.traits.dive = clampf(snappedf(under[a.id] / 1.2, 0.1), 0.1, 1.0)
+		if before < 2.0 and under[a.id] >= 2.0:
+			var patch := Vector2i((a.position / 105.0).floor())
+			var day: float = main.days + main.clock
+			if searched.get(patch, 0.0) > day: continue
+			searched[patch] = day + 1.0
+			var find := "clay" if main.island.ground(a.position) == Island.POND else "shell" if hash(patch) % 2 == 0 else "seaweed"
+			main.gained(a, find)
+			main.tell_stats(a)
+			main.mod.sound.everywhere("splash", a.position, 0.78, 0.52)
 
 func host_tick() -> void:
+	for patch: Vector2i in searched.keys():
+		if searched[patch] <= main.days + main.clock: searched.erase(patch)
 	for a: Actor in main.players():
 		if a.traits.has("boat") and not main.mod.objects.all.has(aboard(a)): a.traits.erase("boat")
 		if a.traits.has("drag") and not main.mod.objects.all.has(a.traits["drag"]): a.traits.erase("drag")
-		if swims(a) != a.traits.has("swim"):
-			if swims(a): a.traits["swim"] = true
-			else: a.traits.erase("swim")
 		if swims(a) and main.mod.sky.temperature(a.position) < 7.0: main.harm(a, 0.8, false, {"kind": "cold"})
 	if main.mod.sky.storm > 0.7:      # an empty boat is not safe from a storm, but it only drifts
 		for k: String in KIND:
@@ -296,6 +345,13 @@ func made(a: Actor, what: String) -> void:
 
 func asked(a: Actor, what: String, data: Variant) -> bool:
 	match what:
+		"boats_dive":
+			if data is bool and data and swims(a) and main.mod.medical.awake(a):
+				under[a.id] = 0.0
+				a.traits.dive = 0.1
+			else:
+				under.erase(a.id)
+				a.traits.erase("dive")
 		"make":
 			if data is String and KIND.has(data): count[a.id] = a.bag.get(data, 0)
 			return false
@@ -328,6 +384,9 @@ func told(what: String, d: Variant) -> bool:
 	return true
 
 func save_player(a: Actor) -> Variant: return a.traits.get("boat")
+func save_world() -> Variant: return searched.duplicate()
+func load_world(d: Variant) -> void:
+	if d is Dictionary: searched = d.duplicate()
 func load_player(a: Actor, d: Variant) -> void:
 	if d is Array and not crew(d[0]).has(d[1]): a.traits["boat"] = d
 

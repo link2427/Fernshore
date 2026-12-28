@@ -2,7 +2,7 @@ extends Node2D
 ## Runs a game. One player hosts: their computer decides everything except where the friend walks.
 ## Messages: a player asks the host with ask(), the host answers with tell() or tell_all().
 
-const VERSION := "0.6"
+const VERSION := "0.7"
 const DAY := 900.0             # seconds in a full day and night
 const WALK := Actor.WALK
 const RUN := Actor.RUN
@@ -44,6 +44,11 @@ var send_wait := 0.0
 var sent := 0
 var stat_wait := 0.0
 var use_wait := 0.0
+var engaged := false
+var repeat_target := {}
+var bindings := preload("res://scripts/wild/bindings.gd").new()
+var wild: Node3D
+var dressing: SubViewport
 var hint := ""
 var mod: Dictionary = {}       # every module by name: main.mod.sky, main.mod.medical ... see modules.gd
 var heard_traits := {}         # friend: the last word about each actor, which can come before the actor itself
@@ -68,6 +73,8 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.main = self
 	add_child(hud)
+	add_child(bindings)
+	bindings.setup(self)
 	multiplayer.peer_disconnected.connect(_peer_left)
 	multiplayer.connected_to_server.connect(func() -> void: ask("hello", [my_name, VERSION]))
 	multiplayer.connection_failed.connect(func() -> void: stop("Could not reach that address. Is your friend hosting?"))
@@ -208,10 +215,24 @@ func begin() -> void:
 	camera.make_current()
 	camera.reset_smoothing()
 	for m: Module in mod.values(): m.begin()
+	if DisplayServer.get_name() != "headless":
+		wild = load("res://scripts/wild/scene.gd").new()
+		add_child(wild)
+		wild.setup(self)
 	hud.show_game()
 
 func stop(why := "") -> void:
 	save()
+	engaged = false
+	repeat_target.clear()
+	bindings.close()
+	if wild:
+		wild.retire()
+		wild.queue_free()
+		wild = null
+	if dressing:
+		dressing.queue_free()
+		dressing = null
 	for m: Module in mod.values(): m.clear()
 	told_traits.clear()
 	heard_traits.clear()
@@ -307,7 +328,10 @@ func snapshot(time: float, day: int, list: Array, herd := PackedInt32Array(), wh
 		var id: int = e[0]
 		seen[id] = true
 		var a: Actor = actors.get(id)
-		if a == null: a = add_player(id, e[8]) if e[1] == "player" else add_actor(id, e[1], e[2])
+		if a == null:
+			a = add_player(id, e[8]) if e[1] == "player" else add_actor(id, e[1], e[2])
+			# Reliable appearance updates can arrive before the first position.
+			if heard_traits.has(id): a.traits = heard_traits[id]
 		if not a.local:
 			a.goal = e[2]
 			a.aim = e[3]
@@ -347,11 +371,14 @@ func _asked(from: int, what: String, data: Variant) -> void:
 		if m.asked(a, what, data): return
 	if not can_act(a): return
 	match what:
-		"use": _use(a)
+		"use": _use(a, data)
 		"hit": if data is Vector2: _hit(a, data)
 		"make": if data is String and Items.RECIPES.has(data): _make(a, data)
 		"eat": if data is String and Items.FOOD.has(data): _eat(a, data)
-		"hold": if data is String and (data == "" or Items.TOOLS.has(data) and a.bag.get(data, 0) > 0): a.hold = data
+		"hold":
+			if data is String and (data == "" or Items.TOOLS.has(data) and a.bag.get(data, 0) > 0):
+				a.hold = data
+				mod.hands.check(a)
 
 func _welcome(id: int, who: String, version: String) -> void:
 	if actors.has(id): return
@@ -387,7 +414,7 @@ func _welcome(id: int, who: String, version: String) -> void:
 ## Something the host says has happened.
 func _told(what: String, data: Variant) -> void:
 	if what == "welcome": data = bytes_to_var(data.decompress_dynamic(1 << 27, FileAccess.COMPRESSION_GZIP))
-	elif not playing: return
+	elif not playing and what != "bye": return
 	for m: Module in mod.values():
 		if m.told(what, data): return
 	match what:
@@ -407,6 +434,7 @@ func _told(what: String, data: Variant) -> void:
 			begin()
 		"bye": stop(data)
 		"note": hud.note(data)
+		"impact_from": hud.game.struck(data)
 		"left": _set_left(data[0], data[1])
 		"fire": _set_fire(data[0], data[1], data[2])
 		"stats":
@@ -418,7 +446,8 @@ func _told(what: String, data: Variant) -> void:
 		"swing": if actors.has(data): actors[data].swing = 1.0
 		"hurt":
 			if actors.has(data[0]): actors[data[0]].flash = 1.0
-			hud.pop(data[1], str(data[2]), Color(1.0, 0.45, 0.35))
+			var detail: String = " · " + data[6] if data.size() > 6 and data[6] != "" else ""
+			hud.pop(data[1], str(data[2]) + detail, Color(1.0, 0.45, 0.35))
 		"put":
 			if me:
 				me.position = data
@@ -495,6 +524,7 @@ func in_reach(a: Actor) -> Dictionary:
 	return best
 
 func _usual_reach(a: Actor) -> Dictionary:
+	if a.traits.get("storey", 0) != 0: return {}
 	var best := {}
 	var near := 58.0
 	for b: Actor in actors.values():
@@ -506,8 +536,8 @@ func _usual_reach(a: Actor) -> Dictionary:
 	for f: int in fires:
 		var d: float = fires[f].position.distance_to(a.position)
 		if d >= near: continue
-		if fires[f].fuel > 0.0 and a.bag.get("raw_meat", 0) > 0: best = {"do": "cook", "id": f, "say": "Cook meat"}
-		elif fires[f].fuel < Items.FIRE_MAX - 30.0 and (a.bag.get("stick", 0) > 0 or a.bag.get("wood", 0) > 0): best = {"do": "fuel", "id": f, "say": "Add wood to the fire"}
+		if fires[f].fuel > 0.0 and a.bag.get("raw_meat", 0) > 0: best = {"do": "cook", "id": f, "say": "Cook meat  ·  %s Fire" % bindings.label(KEY_U)}
+		elif fires[f].fuel < Items.FIRE_MAX - 30.0 and mod.food.fuel_for(a) != "": best = {"do": "fuel", "id": f, "say": "Add wood to the fire  ·  %s Fire" % bindings.label(KEY_U)}
 		else: continue
 		near = d
 		best.near = d
@@ -531,10 +561,11 @@ func gained(a: Actor, item: String, n := 1) -> void:
 	give(a, item, n)
 	tell(a.id, "note", "+%d %s" % [n, Items.NAMES[item]])
 
-func _use(a: Actor) -> void:
+func _use(a: Actor, expected: Variant = null) -> void:
 	if a.busy > 0.0: return
 	var r := in_reach(a)
 	if r.is_empty(): return
+	if expected != null and expected != [r.do, r.get("id")]: return
 	a.busy = USE_WAIT - 0.08
 	for m: Module in mod.values():
 		if m.use(a, r):
@@ -552,7 +583,7 @@ func _use(a: Actor) -> void:
 			give(a, "raw_meat", -1)
 			gained(a, "cooked_meat")
 		"fuel":
-			var what := "wood" if a.bag.get("wood", 0) > 0 else "stick"
+			var what: String = mod.food.fuel_for(a)
 			give(a, what, -1)
 			var f: Thing = fires[r.id]
 			tell_all("fire", [r.id, f.position, minf(Items.FIRE_MAX, f.fuel + Items.FUEL[what])])
@@ -567,25 +598,7 @@ func _use(a: Actor) -> void:
 	tell_stats(a)
 
 func _hit(a: Actor, aim: Vector2) -> void:
-	if a.busy > 0.0 or not aim.is_finite(): return
-	a.busy = 0.5
-	a.body.effort(1.0)
-	tell_all("swing", a.id)
-	var tool: Array = Items.TOOLS[a.hold]
-	var best: Actor = null
-	var near: float = tool[1]
-	for b: Actor in actors.values():
-		if b.kind == "player" or b.dead: continue
-		var d := (b.position - a.position).limit_length(maxf(1.0, b.position.distance_to(a.position) - animals.wide(b) * 0.8))      # up to its side, not its middle
-		if d.length() < near and (d.length() < 24.0 or absf(aim.angle_to(d)) < 1.1):
-			near = d.length()
-			best = b
-	if best: animals.hurt(best, tool[0] * strength(a), a, {"aim": a.position + aim.limit_length(tool[1] + 20.0) - best.position})
-	else:
-		for o: Dictionary in mod.objects.near(a.position, tool[1]):
-			if Objects.KINDS.get(o.kind, {}).has("hurt") and absf(aim.angle_to(o.pos - a.position)) < 1.1:
-				Objects.KINDS[o.kind].hurt.call(o, tool[0] * strength(a), a)
-				break
+	mod.hunt.strike(a, aim)
 
 func _make(a: Actor, what: String) -> void:
 	if not Items.can_make(what, a.bag): return
@@ -627,7 +640,11 @@ func harm(a: Actor, n: float, show := true, how := {}) -> void:
 	for m: Module in mod.values(): n = m.hurt_player(a, n, how)
 	if n <= 0.0: return
 	a.hp = maxf(0.0, a.hp - n)
-	if show: tell_all("hurt", [a.id, a.position, roundi(n)])
+	if how.get("by") is Actor: tell(a.id, "impact_from", how.by.position)
+	if show:
+		var cue: String = {"bite":"bite", "claw":"cut", "charge":"club_hit", "tail":"club_hit", "stomp":"club_hit"}.get(how.get("kind", ""), "")
+		var direction: Vector2 = how.by.position.direction_to(a.position) if how.get("by") is Actor else Vector2.ZERO
+		tell_all("hurt", [a.id, a.position, roundi(n), cue, direction])
 	if a.hp > 0.0: return
 	a.dead = true
 	a.moving = false
@@ -672,7 +689,7 @@ func dark() -> float:
 	return smoothstep(0.02, -0.30, -cos(clock * TAU))      # 0 by day, 1 at night
 
 func _process(dt: float) -> void:
-	if not playing: return
+	if not playing or paused(): return
 	clock += dt / DAY
 	if clock >= 1.0:
 		clock -= 1.0
@@ -730,7 +747,7 @@ func _host_step(dt: float) -> void:
 		_send_traits()
 		for t: int in island.changed.keys():
 			var e: Array = island.changed[t]
-			if e[0] > 0 or mod.nature.tends(t): continue
+			if e[0] > 0 or mod.nature.tends(t) or mod.nature.covered(island.things.get(t, {})): continue
 			e[1] -= 0.5
 			if e[1] <= 0.0: tell_all("left", [t, Items.THINGS[e[2]].left])
 		for f: int in fires.keys():
@@ -749,22 +766,70 @@ func _host_step(dt: float) -> void:
 		save()
 		island.forget(players().map(func(a: Actor) -> Vector2: return a.position))
 
+func paused() -> bool:
+	return hosting and hud.pause.visible and multiplayer.get_peers().is_empty()
+
+func screen_point(p: Vector2, up := 0.0) -> Vector2:
+	if wild and wild.visible: return wild.project(p, up)
+	return get_canvas_transform() * (p - Vector2(0.0, up * Art.M * 0.64))
+
+func pointer(height := 0.0) -> Vector2:
+	if wild and wild.visible: return wild.pick(get_viewport().get_mouse_position(), height)
+	return get_global_mouse_position()
+
+func portrait() -> Texture2D:
+	if not me or DisplayServer.get_name() == "headless": return null
+	if not dressing:
+		dressing = load("res://scripts/wild/portrait.gd").new()
+		add_child(dressing)
+		dressing.setup(self)
+	return dressing.get_texture()
+
+func down(code: Key) -> bool:
+	return not hud.typing() and Input.is_physical_key_pressed(bindings.physical(code))
+
+func move_axis() -> Vector2:
+	if hud.typing(): return Vector2.ZERO
+	var stick := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	var keys := Vector2(float(down(KEY_D)) - float(down(KEY_A)), float(down(KEY_S)) - float(down(KEY_W)))
+	return (stick + keys).limit_length(1.0)
+
+func _start_use() -> void:
+	if engaged or me.dead: return
+	engaged = true
+	var r := in_reach(me)
+	repeat_target = {}
+	if r.is_empty(): return
+	var repeat: bool = r.do in ["gather", "meat", "coop_help"]
+	if r.do == "object":
+		var o: Dictionary = mod.objects.all.get(r.id, {})
+		repeat = not o.is_empty() and o.data.get("done", true) == false
+	if repeat: repeat_target = r
+	use_wait = USE_WAIT
+	ask("use", [r.do, r.get("id")])
+
 func _my_step(dt: float) -> void:
-	var way := Vector2.ZERO
 	use_wait -= dt
-	if not me.dead and not hud.typing():
-		way = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-		way += Vector2(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)), float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
-		if Input.is_physical_key_pressed(KEY_E) and use_wait <= 0.0:
+	if me.dead or not down(KEY_E):
+		engaged = false
+		repeat_target.clear()
+	elif not engaged: _start_use()
+	elif use_wait <= 0 and not repeat_target.is_empty():
+		var now := in_reach(me)
+		if now.get("do") == repeat_target.do and now.get("id") == repeat_target.id and (now.do != "object" or not mod.objects.all.get(now.id, {}).get("data", {}).get("done", true)):
+			ask("use", [now.do, now.id])
 			use_wait = USE_WAIT
-			ask("use")
-	if not can_move(me): way = Vector2.ZERO
-	walk(way, Input.is_physical_key_pressed(KEY_SHIFT), dt)
-	see_through(dt)
+		else: repeat_target.clear()
+	var way := move_axis() if not me.dead and can_move(me) else Vector2.ZERO
+	walk(way, down(KEY_SHIFT), dt)
+	if not wild or not wild.visible: see_through(dt)
+
 	if zooming:
 		camera.zoom = camera.zoom.lerp(Vector2(zoom, zoom), 1.0 - exp(-9.0 * dt))
 		zooming = absf(camera.zoom.x - zoom) > 0.002
-	camera.position = camera.position.lerp(me.position + Vector2(0, -20), 1.0 - exp(-9.0 * dt))
+	var center := me.position + Vector2(0, -20)
+	if wild and wild.visible: center = me.position + me.speed.limit_length(125) * 0.105
+	camera.position = center if center.distance_squared_to(camera.position) > 400.0 * 400.0 else camera.position.lerp(center, 1.0 - exp(-10.0 * dt))
 	var r := {} if me.dead else in_reach(me)
 	hint = r.get("say", "")
 	hud.target = r
@@ -785,39 +850,11 @@ func see_through(dt: float) -> void:
 			faded.erase(id)
 
 func walk(way: Vector2, run: bool, dt: float) -> void:
-	me.moving = way.length() > 0.1 and not me.dead
-	me.running = me.moving and run and not me.winded and me.body.water > 5.0
-	var most := most_breath(me)
-	me.wind = clampf(me.wind + (-7.0 if me.running else 7.0 if me.moving else 14.0) * dt, 0.0, most)
-	if me.wind <= 0.0: me.winded = true      # out of breath: walk until some is back
-	elif me.wind > most * 0.25: me.winded = false
-	if not me.moving and me.speed.length() < 1.0:
-		me.speed = Vector2.ZERO
-		return
-	var speed := (RUN if me.running else WALK) * me.body.speed()
-	if island.ground(me.position) in [Island.SHALLOW, Island.RIVER]: speed *= 0.6
-	for m: Module in mod.values(): speed *= m.speed(me)
-	if speed <= 0.0:      # sitting: something else moves them
-		me.moving = false
-		me.speed = Vector2.ZERO
-		return
-	dt = minf(dt, 0.05)
-	var from := me.position
-	var want := way.limit_length(1.0) * speed if me.moving else Vector2.ZERO
-	me.position = island.slide(me.position, me.push(want, Actor.GRIP, dt) * dt, 9.0, func(p: Vector2) -> bool: return passable(me, p))
-	for o: Dictionary in mod.objects.near(me.position, 90.0):
-		var gap: float = mod.objects.solid(o)
-		var away: Vector2 = me.position - o.pos
-		if gap <= 0.0 or away.length() >= gap + 9.0: continue
-		var out: Vector2 = o.pos + (away.normalized() if away.length() > 0.01 else Vector2.RIGHT) * (gap + 9.0)
-		if passable(me, out): me.position = out
-	me.goal = me.position
-	if me.position.distance_to(from) < me.speed.length() * dt * 0.5: me.speed = (me.position - from) / maxf(dt, 0.001)      # against a wall
-	me.face(way)
+	mod.hands.walk(way, run, dt)
 
 func swing_at(aim: Vector2) -> void:
 	me.face(aim)
-	if mod.hunt.swing(): ask("hit", aim)
+	mod.hunt.attack(aim)
 
 func zoom_by(k: float) -> void:
 	zoom = clampf(zoom * k, ZOOMS[0], ZOOMS[1])
@@ -836,20 +873,31 @@ func hold(what: String) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if not playing: return
 	if e is InputEventMouseButton:
+		if hud.typing(): return
+		var aim := pointer(0.55) - me.position
 		for m: Module in mod.values():
-			if m.mouse(e, get_global_mouse_position() - me.position): return
-	if e is InputEventKey and e.pressed and not e.echo:
-		if hud.press(e.physical_keycode): return
-		for m: Module in mod.values():
-			if m.press(e.physical_keycode): return
-	if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: zoom_by(1.12 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.12)
-	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-		if not me.dead: swing_at(get_global_mouse_position() - me.position)
+			if m.mouse(e, aim): return
+		if not e.pressed: return
+		match e.button_index:
+			MOUSE_BUTTON_WHEEL_UP: zoom_by(1.12)
+			MOUSE_BUTTON_WHEEL_DOWN: zoom_by(1.0 / 1.12)
+			MOUSE_BUTTON_LEFT: if not me.dead: swing_at(aim)
 	elif e is InputEventKey and e.pressed and not e.echo:
-		match e.physical_keycode:
+		var code := bindings.action(e.physical_keycode if e.physical_keycode else e.keycode)
+		if hud.editing() and code != KEY_ESCAPE: return
+		if hud.press(code): return
+		if code == KEY_ESCAPE and hud.pause.visible:
+			hud.toggle_pause()
+			return
+		if hud.editing(): return
+		if hud.open != "" and not (hud.open in ["bag", "craft"] and (code == KEY_Q or code >= KEY_1 and code <= KEY_9)): return
+		for m: Module in mod.values():
+			if m.press(code): return
+		match code:
+			KEY_E: _start_use()
 			KEY_SPACE: if not me.dead: swing_at(me.ahead() * 30.0)
 			KEY_Q: next_tool()
 			KEY_EQUAL, KEY_KP_ADD: zoom_by(1.2)
 			KEY_MINUS, KEY_KP_SUBTRACT: zoom_by(1.0 / 1.2)
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9: hud.quick(e.physical_keycode - KEY_1)
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9: hud.quick(code - KEY_1)
 			KEY_ESCAPE: hud.toggle_pause()

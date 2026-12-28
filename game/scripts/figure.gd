@@ -112,12 +112,15 @@ func wear(place: String, name: String, tint := Color.WHITE) -> void:
 	if name == "":
 		if on.has(place): for i in 2: on[place][i].visible = false
 		return
+	if name.begins_with("held_") and not meshes.has(name):
+		meshes[name] = preload("res://scripts/hands_gear.gd").new().make(name.trim_prefix("held_"))
+		meshes[name + "_simple"] = meshes[name]
 	if not on.has(place):
 		var p := ShaderMaterial.new()
 		p.shader = paint.shader
 		p.set_shader_parameter("mode", 2)
 		var d := dark
-		if place == "held":
+		if name.begins_with("held_"):
 			d = ShaderMaterial.new()
 			d.shader = dark.shader
 			for m: ShaderMaterial in [p, d]: m.set_shader_parameter("bones", still)
@@ -147,7 +150,18 @@ func pose(p: Dictionary, heading: float, lean: float, fall: float) -> void:
 	var m := Pose.moves(rest(kind), Pose.bones(kind, p))
 	paint.set_shader_parameter("bones", m)
 	dark.set_shader_parameter("bones", m)
-	for k: String in on: if k != "held" and on[k][0].visible: on[k][2].set_shader_parameter("bones", m)
+	for k: String in on:
+		if not on[k][0].visible: continue
+		if k.begins_with("mark_"):
+			var part := k.trim_prefix("mark_")
+			var grip := Transform3D(Basis(p.head as Quaternion), p.j[2])
+			if Actor.LEFT_FROM.has(part):
+				var end: int = Actor.LEFT_FROM[part][1]
+				var axis: Vector3 = (p.j[end - 1] - p.j[end]).normalized()
+				grip = Transform3D(Basis(Quaternion(Vector3.UP, axis)), p.j[end - 1].lerp(p.j[end], 0.48))
+			elif part != "head": grip = Transform3D(Basis(p.chest as Quaternion), p.j[0].lerp(p.j[1], 0.95 if part == "chest" else 0.36))
+			for i in 2: on[k][i].transform = grip
+		elif k not in ["held", "left", "parcel", "upper", "lower", "arrow"]: on[k][2].set_shader_parameter("bones", m)
 	var turn := Basis(Vector3.UP, PI / 2.0 - heading)
 	var roll := Basis(Vector3.BACK, 1.45 * fall + lean)
 	var down: Array = ROLL[kind] if ROLL.has(kind) else Gait.side(kind)
@@ -155,10 +169,28 @@ func pose(p: Dictionary, heading: float, lean: float, fall: float) -> void:
 	at = Transform3D(turn * roll, turn * (Vector3(0, down[1] * fall, 0) + roll * Vector3(0, -mid, 0) + Vector3(0, mid * (1.0 - fall), 0)))
 	turn3.transform = at
 	aside.transform = at.translated(Vector3(cell * (1.0 - SHIFT), 0, 0))
-	if shows("held"):
-		var d: Vector3 = p.tool
-		var grip := Transform3D(_grip(d) * _grip(Vector3.UP).inverse(), p.j[6])
-		for i in 2: on.held[i].transform = grip
+	for slot: String in ["held", "left", "parcel"]:
+		if not shows(slot): continue
+		var side := 4 if (slot == "left") != bool(p.get("mirror", false)) else 6
+		var d: Vector3 = p.get("off_tool", Vector3.UP) if slot == "left" else p.tool
+		var grip := Transform3D(Basis(Quaternion(Vector3.UP, d.normalized())), p.j[side])
+		if slot == "parcel":
+			grip = Transform3D(Basis.IDENTITY, (p.j[4] + p.j[6]) * 0.5)
+		elif slot == "left" and p.get("shield", false):
+			grip.basis = Basis(Vector3.UP, (1.0 if side == 6 else -1.0) * (0.08 if p.get("guard", false) else 0.84))
+		for i in 2: on[slot][i].transform = grip
+		if slot != "held" or not shows("upper") or not p.has("limb"): continue
+		var rest_nock := grip * Vector3(0, 0.0, -0.21)
+		var nock := rest_nock.lerp(p.j[10 - side], smoothstep(0.0, 0.22, p.draw))
+		for k: String in ["upper", "lower"]:
+			var tip := grip * Vector3(0, p.limb if k == "upper" else -p.limb, -0.21)
+			var segment := tip - nock
+			var string := Basis(Quaternion(Vector3.UP, segment.normalized())).scaled_local(Vector3(1, segment.length(), 1))
+			for i in 2: on[k][i].transform = Transform3D(string, nock)
+		if shows("arrow"):
+			var across := grip * Vector3(-0.031 if side == 6 else 0.031, 0.043, 0)
+			var shaft := Basis(Quaternion(Vector3.UP, nock.direction_to(across)))
+			for i in 2: on.arrow[i].transform = Transform3D(shaft, nock)
 
 static func _grip(d: Vector3) -> Basis:
 	var side := d.cross(Vector3(0.31, 0.2, 0.93)).normalized()

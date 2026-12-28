@@ -106,7 +106,7 @@ func water(p: Vector2) -> float:
 	if flood <= 0.0 or not below(p): return 0.0
 	return maxf(0.0, (flood * 1.1 - cave().lowness(p)) * 2.6)
 
-func lit(a: Actor) -> bool: return a.hold == "torch" and not a.dead and not a.traits.has("unlit")
+func lit(a: Actor) -> bool: return (a.hold == "torch" or a.traits.get("offhand") == "torch") and not a.dead and not a.traits.has("unlit")
 
 func speed(a: Actor) -> float:
 	var w := water(a.position)
@@ -125,7 +125,7 @@ var nearest := {}
 # ------------------------------------------------------------ going in, out, up and down
 func reach(a: Actor) -> Dictionary:
 	if cave() == null: return {}
-	if a.hold == "torch" and a.traits.has("unlit") and air(a.position) > 0.5 and _flame_for(a) != "": return {"do": "relight", "say": "Light torch", "near": 5.0}
+	if (a.hold == "torch" or a.traits.get("offhand") == "torch") and a.traits.has("unlit") and air(a.position) > 0.5 and _flame_for(a) != "": return {"do": "relight", "say": "Light torch", "near": 5.0}
 	for e: Dictionary in cave().ends_near(a.position, 66.0):
 		var need := needs_rope(e.way)
 		var say: String = {"mouth": ["Enter cave", "Leave cave"], "slope": ["Go down", "Go up"], "shaft": ["Climb down", "Climb up"], "gate": ["Climb down", "Climb up"]}[e.way.sort][0 if e.down else 1]
@@ -136,6 +136,7 @@ func reach(a: Actor) -> Dictionary:
 func needs_rope(w: Dictionary) -> bool: return w.sort in ["shaft", "gate"] and not roped.has(w.id)
 
 func _flame_for(a: Actor) -> String:
+	if not main.mod.objects.near(a.position, 90.0, "planted_torch").is_empty(): return "torch"
 	for f: Thing in main.fires.values(): if f.fuel > 0.0 and f.position.distance_to(a.position) < 90.0: return "fire"
 	for b: Actor in main.players(): if b != a and lit(b) and b.position.distance_to(a.position) < 80.0: return "friend"
 	return "ember" if a.bag.get("ember", 0) > 0 else ""
@@ -278,6 +279,7 @@ func _end(e: Dictionary) -> Node2D:
 		var post := picture("cave_post")
 		post.position = Vector2(46, 14) if e.down else Vector2(26, 10)
 		n.add_child(post)
+	n.set_meta("opening", e)
 	return n
 
 ## Fungus and crystals shine by themselves, torches throw shadows, and glowcaps in a bag give a little light
@@ -370,7 +372,9 @@ func _below(a: Actor) -> void:
 			a.traits["unlit"] = true
 			main.tell(a.id, "note", "The flame dies")
 		elif _spend(a, "torch", TORCH):
-			a.hold = "" if a.bag.get("torch", 0) <= 0 else "torch"
+			if a.bag.get("torch", 0) <= 0:
+				if a.hold == "torch": a.hold = ""
+				if a.traits.get("offhand") == "torch": a.traits.erase("offhand")
 			main.tell(a.id, "note", "Torch burnt out")
 	if a.bag.get("ember", 0) > 0: _spend(a, "ember", EMBER)
 	if a.bag.get("glowcap", 0) > 0: _spend(a, "glowcap", 90.0)      # they wilt

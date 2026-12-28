@@ -4,7 +4,7 @@ class_name Atlas extends Module
 const CELL := 320.0            # what one has seen is remembered in squares of this size
 const SIGHT := Vector2(620, 400)
 const TILE := 64
-const ZOOMS := [30.0, 90.0, 300.0]      # units for each point of the map
+const ZOOMS := [3.0, 9.0, 30.0, 90.0, 300.0]      # units for each point of the map
 const SIGNS := ["Camp", "Danger", "Food", "Water", "Cave", "Tracks"]
 const MOST_MARKS := 60
 
@@ -12,6 +12,15 @@ var known := {}                # host: actor id -> {"seen": {place: true}, "mark
 var mine := {"seen": {}, "marks": []}
 var before := {}               # host: how many maps somebody had when they began to make one
 var last := Vector2i.MAX
+var focused := Vector2.INF
+var route_name := ""
+var map_origin := Vector2.INF
+var following := ""
+var places: VBoxContainer
+var copy: VBoxContainer
+var chart: BarkMap
+var mark_box: LineEdit
+var index_key := 0
 
 func _ready() -> void:
 	Items.add("bark_map", "Bark map", {"weight": 0.2})
@@ -19,7 +28,7 @@ func _ready() -> void:
 	Items.recipe("bark_map", {"wood": 1, "stick": 1, "fibre": 2}, {"group": "Tools"})
 
 func begin() -> void:
-	main.hud.add_screen("map", {"title": "Map", "key": KEY_M, "build": _build, "refresh": _refresh})
+	main.hud.add_screen("map", {"title": "Bark map", "key": KEY_M, "build": _build, "refresh": _refresh})
 	if main.hosting: mine = of(main.me)
 
 func clear() -> void:
@@ -27,6 +36,10 @@ func clear() -> void:
 	before.clear()
 	mine = {"seen": {}, "marks": []}
 	last = Vector2i.MAX
+	focused = Vector2.INF
+	map_origin = Vector2.INF
+	route_name = ""
+	following = ""
 
 func has_map(a: Actor) -> bool: return a.bag.get("bark_map", 0) > 0
 func of(a: Actor) -> Dictionary: return known.get_or_add(a.id, {"seen": {}, "marks": []})
@@ -66,18 +79,25 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 			if d is String and d == "bark_map": before[a.id] = a.bag.get("bark_map", 0)
 			return false
 		"map_mark":
-			if not d is Array or d.size() != 2 or not d[0] is Vector2 or not d[1] is int or not d[0].is_finite(): return true
+			if not d is Array or d.size() not in [2, 3] or not d[0] is Vector2 or not d[1] is int or not d[0].is_finite(): return true
+			if d[0].abs().x >= 199000.0 or d[0].abs().y >= 199000.0 or (d.size() == 3 and not d[2] is String): return true
 			var marks: Array = of(a).marks
 			if d[1] >= 0 and d[1] < SIGNS.size():
-				if marks.size() < MOST_MARKS: marks.append([d[0], d[1]])
+				if marks.size() >= MOST_MARKS:
+					main.tell(a.id, "note", "Erase a mark to make space")
+					return true
+				var label: String = d[2].strip_edges().replace("\n", " ").replace("\r", " ").left(26) if d.size() == 3 else ""
+				marks.append([d[0], d[1]] if label.is_empty() else [d[0], d[1], label])
 			else:
 				for m: Array in marks.duplicate(): if m[0].distance_to(d[0]) < 1.0: marks.erase(m)
 			if a != main.me: main.tell(a.id, "map_marks", marks)
 		"map_copy":
 			var to: Actor = main.actors.get(d) if d is int else null
-			if to == null or to.kind != "player" or not has_map(a) or to.position.distance_to(a.position) > 160.0: return true
+			if to == null or to == a or to.kind != "player" or not has_map(a) or to.position.distance_to(a.position) > 160.0: return true
 			if not has_map(to):
-				if a.bag["bark_map"] < 2: return true
+				if a.bag["bark_map"] < 2:
+					main.tell(a.id, "note", "Craft a spare bark map first")
+					return true
 				main.give(a, "bark_map", -1)
 				main.gained(to, "bark_map")
 				main.tell_stats(a)
@@ -85,7 +105,7 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 			var from := of(a)
 			var into := of(to)
 			into.seen.merge(from.seen)
-			for m: Array in from.marks: if m not in into.marks and into.marks.size() < MOST_MARKS: into.marks.append(m)
+			for m: Array in from.marks: if m not in into.marks and into.marks.size() < MOST_MARKS: into.marks.append(m.duplicate())
 			if to != main.me: main.tell(to.id, "map_know", pack(into))
 			main.tell(to.id, "note", "Map from " + a.title)
 			main.tell(a.id, "note", "Map copied")
@@ -126,21 +146,85 @@ func world_for(a: Actor) -> Variant: return pack(of(a))
 func world_got(d: Variant) -> void: mine = unpack(d)
 
 # ------------------------------------------------------------ the screen
+func show_place(at: Vector2, title: String, species := "") -> void:
+	following = species
+	map_origin = at
+	focused = at
+	route_name = title
+	if main.hud.open != "map": main.hud.toggle_screen("map")
+	else:
+		chart.center_on(at)
+		chart.renew()
+
 func _build() -> Control:
-	if not has_map(main.me): return UI.text("No map", "body", UI.QUIET)
-	var v := BarkMap.new()
-	v.atlas = self
-	v.main = main
-	v.custom_minimum_size = Vector2(780, 460)
-	return UI.column([v, UI.row([UI.choice(SIGNS, 0, func(i: int) -> void: v.sign = i), UI.row([])])])
+	if not has_map(main.me):
+		var prompt := UI.prose("Craft a bark map with 1 wood, 1 stick and 2 fibre.\n\nYour route is already recorded. When you have a map, open it to name places and copy your discoveries for nearby companions.\n\n%s   Craft       %s   Field journal" % [main.hud.key_name(KEY_C), main.hud.key_name(KEY_J)], UI.INK, 400)
+		return prompt
+	chart = BarkMap.new()
+	chart.atlas = self
+	chart.main = main
+	chart.custom_minimum_size = Vector2(568, 435)
+	chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mark_box = UI.entry("", "Name this place")
+	mark_box.max_length = 26
+	mark_box.text_submitted.connect(func(_t: String) -> void: mark_box.release_focus())
+	var mark_sign := UI.choice(SIGNS, 0, func(i: int) -> void: chart.sign = i)
+	mark_sign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var here := UI.button("Here", func() -> void:
+		if main.me.position.x >= 199000:
+			main.hud.note("Mark the surface from above ground")
+			return
+		chart.place(main.me.position))
+	var centre := UI.button("Centre", func() -> void: chart.center_on(main.me.position if main.me.position.x < 199000 else main.island.start), "quiet")
+	centre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var zoom := UI.row([UI.icon_button("minus", func() -> void: chart.zoom_by(1, chart.size * 0.5), "Zoom out"),
+		centre, UI.icon_button("plus", func() -> void: chart.zoom_by(-1, chart.size * 0.5), "Zoom in")])
+	copy = UI.column([])
+	places = UI.column([], 4)
+	index_key = -1
+	var rail := UI.column([
+		UI.button("Field journal", func() -> void: main.hud.toggle_screen("journal"), "quiet", "journal"),
+		zoom, UI.line(), UI.section("New mark", UI.column([mark_box, UI.row([mark_sign, here])])),
+		UI.prose("Click to mark. Drag to pan. Right click a mark to erase it.", UI.QUIET, 190),
+		UI.line(), places, copy])
+	var side := UI.scroll(rail, 435)
+	side.custom_minimum_size.x = 245.0
+	return UI.row([chart, side], 14)
 
 func _refresh(c: Control) -> void:
 	if not c is BoxContainer: return
-	c.get_child(0).renew()
+	chart.renew()
 	var friends: Array = main.players().filter(func(a: Actor) -> bool: return a != main.me and a.position.distance_to(main.me.position) < 160.0)
-	var to: Node = c.get_child(1).get_child(1)
-	var names := ",".join(friends.map(func(a: Actor) -> String: return a.title))
-	if to.get_meta("names", "") == names: return
-	to.set_meta("names", names)
-	for n in to.get_children(): n.queue_free()
-	for a: Actor in friends: to.add_child(UI.button("Copy for " + a.title, func() -> void: main.ask("map_copy", a.id)))
+	var key := hash([friends.map(func(a: Actor) -> Array: return [a.id, a.title]), mine.marks, mine.seen.size(), focused])
+	if key == index_key: return
+	index_key = key
+	for box: Control in [places, copy]:
+		for n in box.get_children():
+			box.remove_child(n)
+			n.queue_free()
+	if not friends.is_empty(): copy.add_child(UI.text("SHARE KNOWLEDGE", "tiny", UI.FIRE))
+	for a: Actor in friends:
+		var b := UI.button("Copy for " + a.title, func() -> void: main.ask("map_copy", a.id))
+		b.clip_text = true
+		copy.add_child(b)
+	if focused.is_finite():
+		places.add_child(UI.button("Clear route", func() -> void:
+			focused = Vector2.INF
+			following = ""
+			_refresh(c), "quiet"))
+	places.add_child(UI.text("PLACES    ·    %d / %d" % [mine.marks.size(), MOST_MARKS], "tiny", UI.FIRE))
+	for m: Array in mine.marks:
+		var title: String = m[2] if m.size() == 3 else SIGNS[m[1]]
+		_place_row(m[0], title)
+	if main.island is World3:
+		for m: Dictionary in main.island.marks:
+			if seen(m.pos): _place_row(m.pos, m.name)
+	if places.get_child_count() == 1: places.add_child(UI.prose("Mark a place to follow its bearing.", UI.QUIET, 190))
+
+func _place_row(at: Vector2, title: String) -> void:
+	var b := UI.button(title, show_place.bind(at, title), "main" if focused == at else "quiet", "pin")
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.clip_text = true
+	b.tooltip_text = "%s   ·   %d m" % [title, roundi(main.me.position.distance_to(at) / Art.M)]
+	places.add_child(b)

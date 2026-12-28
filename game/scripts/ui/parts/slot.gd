@@ -5,6 +5,7 @@ var item := ""
 var n := 0
 var wear := -1.0               # 0 broken, 1 new, -1 nothing to show
 var key_name := ""
+var facts := {}                # actual material, condition and weight of this particular tool
 var tip_more := []             # more lines for the tooltip: [[sign, words], ...]
 var drag := Callable()         # func() -> Variant: what is being dragged, null for nothing
 var may_drop := Callable()     # func(data) -> bool
@@ -20,6 +21,7 @@ func _init(what := "", many := 1, act := Callable(), chosen := false) -> void:
 	put(what, many, chosen)
 
 func put(what: String, many := 1, chosen := false, worn := -1.0) -> void:
+	if item != what: facts = {}
 	item = what
 	n = many
 	wear = worn
@@ -43,9 +45,12 @@ func _draw() -> void:
 	if wear >= 0.0 and item != "":
 		draw_rect(Rect2(6, s.y - 7, s.x - 12, 3), Color(0, 0, 0, 0.6))
 		draw_rect(Rect2(6, s.y - 7, (s.x - 12) * clampf(wear, 0.0, 1.0), 3), UI.GOOD if wear > 0.5 else UI.WARN if wear > 0.2 else UI.BAD)
-	if key_name != "": draw_string(f, Vector2(5, 13), key_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(UI.QUIET, 0.9 if item != "" else 0.45))
+	if key_name != "":
+		var key := key_name.left(4)
+		draw_string_outline(f, Vector2(5, 14), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, UILook.GLASS)
+		draw_string(f, Vector2(5, 14), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(UI.INK, 1.0 if item != "" else 0.65))
 
-func _make_custom_tooltip(_t: String) -> Object: return UI.item_tip(item, tip_more) if item != "" else null
+func _make_custom_tooltip(_t: String) -> Object: return UI.item_tip(item, tip_more, facts) if item != "" else null
 
 func _gui_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_RIGHT and other.is_valid():

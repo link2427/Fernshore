@@ -23,12 +23,14 @@ var knows := {}                # player -> prints they have
 func _ready() -> void:
 	ground.z_index = -7
 	ground.draw.connect(_draw_prints)
+	add_child(ground)
 
 func begin() -> void:
-	if ground.get_parent() == null: main.add_child(ground)
+	if ground.get_parent() != main: ground.reparent(main, false)
 
 func clear() -> void:
 	all.clear()
+	ground.queue_redraw()
 	cells.clear()
 	last.clear()
 	knows.clear()
@@ -198,21 +200,22 @@ func _draw_prints() -> void:
 		var t: Array = all[id]
 		var fade := clampf(1.0 - (t0 - t[3]) / LAST, 0.0, 1.0)
 		if fade <= 0.0: continue
+		var point: Vector2 = main.get_canvas_transform().affine_inverse() * main.screen_point(t[1])
 		var c := Color(0.10, 0.075, 0.05, strong * fade)
 		if t[8] == follow and follow != 0: c = Color(0.85, 0.62, 0.22, 0.75 * fade)
 		if t[6] > 0:
-			for i in t[6] * 2: ground.draw_circle(t[1] + Vector2.from_angle(id * 1.7 + i * 2.3) * (3.0 + i * 2.6), 1.6 + (id + i) % 3 * 0.8, Color(0.34, 0.03, 0.025, 0.75 * fade))
+			for i in t[6] * 2: ground.draw_circle(point + Vector2.from_angle(id * 1.7 + i * 2.3) * (3.0 + i * 2.6), 1.6 + (id + i) % 3 * 0.8, Color(0.34, 0.03, 0.025, 0.75 * fade))
 		if t[0] == "": continue
 		var s: Dictionary = Species.ALL[t[0]]
 		var size: float = clampf(s.wide * 0.22, 1.8, 11.0) * t[7]
 		var way := Vector2.from_angle(t[2])
 		var out: Vector2 = way.orthogonal() * s.wide * 0.42 * t[7] * (1.0 if t[9] == 1 else -1.0)
-		var p: Vector2 = t[1] + out
+		var p: Vector2 = point + out
 		match s.print:
 			"pad":
 				ground.draw_circle(p, size, c)
 				for k in 3: ground.draw_circle(p + way.rotated((k - 1) * 0.6) * size * 1.35, size * 0.32, c)
-				ground.draw_circle(t[1] - out - way * s.wide * 0.9, size * 0.9, c)
+				ground.draw_circle(point - out - way * s.wide * 0.9, size * 0.9, c)
 			"hand":
 				ground.draw_circle(p, size * 0.6, c)
 				for k in 4: ground.draw_line(p, p + way.rotated((k - 1.5) * 0.42) * size * 2.3, c, maxf(1.0, size * 0.3))

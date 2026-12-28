@@ -74,13 +74,37 @@ static func pick(need: Dictionary, bag: Dictionary, choice := {}) -> Dictionary:
 		if left.get(k, 0) < need[k]: return {"": k}
 		left[k] -= need[k]
 		used[k] = k
+	# Reserve chosen pieces before auto-filling other slots. A saved design must
+	# never spend a different material if the chosen one has run out.
+	var open := []
 	for k: String in need:
 		if not k.begins_with("#"): continue
-		var can: Array = with_tag(k.substr(1)).filter(func(i: String) -> bool: return left.get(i, 0) >= need[k])
-		if can.is_empty(): return {"": k}
-		used[k] = choice[k] if choice.get(k) is String and choice[k] in can else can[0]
-		left[used[k]] -= need[k]
+		if not choice.has(k):
+			open.append(k)
+			continue
+		var item: Variant = choice[k]
+		if not item is String or not has_tag(item, k.substr(1)): return {"": k}
+		if left.get(item, 0) < need[k]: return {"": item}
+		used[k] = item
+		left[item] -= need[k]
+	var missing := _fit(open, 0, need, left, used)
+	if missing != "": return {"": missing}
 	return used
+
+# Bone can be a blade or a shaft, fibre can be woven or used as a tie.
+# Try the next acceptable material when one of those choices blocks a later part.
+static func _fit(open: Array, index: int, need: Dictionary, left: Dictionary, used: Dictionary) -> String:
+	if index == open.size(): return ""
+	var k: String = open[index]
+	var missing := k
+	for item: String in with_tag(k.substr(1)):
+		if left.get(item, 0) < need[k]: continue
+		used[k] = item
+		left[item] -= need[k]
+		missing = _fit(open, index + 1, need, left, used)
+		if missing == "": return ""
+		left[item] += need[k]
+	return missing
 
 static func can_make(what: String, bag: Dictionary) -> bool:
 	if one_only(what) and bag.get(what, 0) > 0: return false

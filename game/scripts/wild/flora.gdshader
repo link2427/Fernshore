@@ -1,0 +1,142 @@
+shader_type spatial;
+render_mode world_vertex_coords, cull_disabled, diffuse_burley, specular_schlick_ggx;
+
+// Colours are hand-graded, alpha identifies the surface in the baked meshes.
+// INSTANCE_CUSTOM packs a per-plant tint and the climate at the root.
+uniform sampler2D noise_tex : repeat_enable, filter_linear;
+uniform sampler2D history : repeat_disable, filter_linear;
+uniform sampler2D cover : repeat_disable, filter_linear, hint_default_black;
+uniform vec2 corner;
+uniform vec2 wind;
+uniform vec4 weather; // season cold, rain, fresh snow or ash, ash
+uniform vec2 season; // spring and autumn
+uniform float elapsed;
+uniform vec3 eye;
+uniform int count;
+uniform vec4 walkers[6]; // head/torso centre, reveal radius
+uniform vec4 impact; // last harvested root (xz), time and strength
+varying vec3 place;
+varying vec3 local;
+varying float exposure;
+varying float cold;
+varying float ash;
+varying float reveal;
+varying vec3 tone;
+
+void vertex() {
+	vec3 root = MODEL_MATRIX[3].xyz;
+	local = VERTEX - root;
+	float h = max(0.0, local.y);
+	float mode = COLOR.a;
+	bool grass = mode > 0.55 && mode < 0.8;
+	bool leaf = mode > 0.24 && mode < 0.8;
+	bool wood = mode < 0.06;
+	float soft = grass ? min(1.0, h * 2.6) : min(1.0, h);
+	vec2 uv = (root.xz - corner) * (26.0 / 800.0);
+	vec2 memory = textureLod(history, uv, 0.0).rg;
+	vec2 shade = textureLod(cover, uv, 0.0).rg;
+	ash = memory.g;
+	float stamp = grass ? smoothstep(0.1, 0.64, max(memory.r, memory.g)) * 0.89 : 0.0;
+
+	// A long gust travels through the canopy. Impulses use the height above
+	// each root so trunks stay planted and leaves flutter independently.
+	if (leaf || wood || (mode > 0.85 && mode < 0.95)) {
+		float phase = dot(root.xz, vec2(0.92, 0.48));
+		float strength = length(wind);
+		float crest = sin(dot(root.xz, wind) * 0.78 - elapsed * 2.03);
+		float sway = 0.54 + crest * 0.42 + sin(elapsed * 3.3 + phase) * 0.25;
+		float flex = grass ? soft * 0.19 : min(0.47, h * 0.052);
+		VERTEX.xz += wind * flex * sway;
+		if (leaf) {
+			float tremble = sin(elapsed * 6.4 + dot(VERTEX, vec3(3.7, 4.1, 2.5)));
+			VERTEX.xz += (wind + vec2(0.21, 0.08)) * tremble * 0.042 * soft;
+			VERTEX.y += tremble * (0.006 + strength * 0.019) * soft;
+		}
+		if (grass) {
+			for (int i = 0; i < count; i++) {
+				vec2 away = VERTEX.xz - walkers[i].xz;
+				float d = dot(away, away);
+				float pressure = 1.0 - smoothstep(0.02, 0.62, d);
+				stamp = max(stamp, pressure * 0.84);
+				VERTEX.xz += away * pressure * soft * 0.86;
+			}
+			VERTEX.y -= h * stamp;
+		}
+	}
+	float age = elapsed - impact.z;
+	if (age >= 0.0 && age < 0.58 && distance(root.xz, impact.xy) < 0.12) {
+		float swing = sin(age * 32.0) * exp(-age * 7.2) * impact.w;
+		VERTEX.xz += vec2(1.0, 0.4) * swing * min(1.0, h);
+	}
+	if (INSTANCE_CUSTOM.a >= 0.5 && shade.g > 0.05) {
+		VERTEX.y = mix(VERTEX.y, root.y - 0.08, smoothstep(0.1, 0.96, shade.g));
+	}
+	place = VERTEX;
+	exposure = NORMAL.y;
+	reveal = 0.0;
+	if (h > 0.48) {
+		for (int i = 0; i < count; i++) {
+			vec3 delta = place - walkers[i].xyz;
+			float forward = dot(delta, eye);
+			vec3 across = delta - eye * forward;
+			float reach = walkers[i].w;
+			float edge = 1.0 - smoothstep(0.65 * reach, reach * 1.62, length(across));
+			reveal = max(reveal, edge * smoothstep(0.19, 0.84, forward));
+		}
+	}
+	cold = fract(INSTANCE_CUSTOM.a * 2.0) * 2.0 - 1.0 + weather.x;
+	vec3 tint = INSTANCE_CUSTOM.rgb * 2.0;
+	float age_colour = mode > 0.37 && mode < 0.51 ? 1.0 : grass ? 0.5 : 0.06;
+	vec3 col = COLOR.rgb * tint;
+	if (grass) col *= 0.57 + 0.16 * shade.r;
+	else if (leaf) col *= vec3(0.63, 0.69, 0.79);
+	else if (mode < 0.2) col *= 0.83;
+	// Keep ripe fruit and flowers legible from the highest camera setting.
+	if (mode > 0.7 && mode < 0.8) col *= 1.31;
+	if (leaf && mode < 0.68) {
+		col = mix(col, vec3(dot(col, vec3(0.34, 0.53, 0.13))), 0.14);
+		col *= mix(vec3(1.0), vec3(1.02, 1.04, 0.98), season.x);
+		float variant = fract(root.x * 0.513 + root.z * 0.318);
+		vec3 autumn = mix(vec3(1.64, 0.78, 0.32), vec3(1.72, 1.29, 0.34), variant);
+		col = mix(col, autumn * dot(col, vec3(0.36, 0.55, 0.09)), season.y * age_colour);
+	}
+	tone = col;
+}
+
+void fragment() {
+	// Ordered coverage leaves the depth buffer intact. A small halo follows the
+	// projected actor, keeping the rest of the canopy and its silhouette.
+	if (reveal > 0.01) {
+		float grain = fract(52.982 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711, 0.005837))));
+		if (grain < reveal * 0.99) discard;
+	}
+	float mode = COLOR.a;
+	bool bark = mode < 0.06;
+	bool rock = mode > 0.08 && mode < 0.2;
+	bool wax = mode > 0.85;
+	// Blades are two-sided. Keep their bent, upward-biased normals even on
+	// the back of each fold so both sides transmit the light of the sky.
+	if (mode > 0.23 && mode < 0.8 && !FRONT_FACING) NORMAL = -NORMAL;
+	vec2 uv = bark ? vec2(place.x * 0.9 + place.z * 0.68, place.y * 0.16) : place.xz + place.y * vec2(0.6, 0.25);
+	float grain = texture(noise_tex, uv * (bark ? 0.58 : 0.26)).r - 0.5;
+	float fine = texture(noise_tex, uv * 1.23).r - 0.5;
+	float mottling = (grain * 0.62 + fine * 0.4);
+	vec3 c = tone;
+	if (rock || bark) {
+		float flecks = smoothstep(0.14, 0.34, mottling + exposure * 0.11 - abs(cold) * 0.5);
+		c = mix(c, c * vec3(0.86, 1.15, 0.71), flecks * (rock ? 0.83 : 0.54));
+		c *= 1.0 + mottling * 0.49;
+	} else {
+		c *= 1.0 + mottling * 0.18;
+	}
+	c *= mix(0.70, 1.0, smoothstep(-0.02, 0.39, local.y));
+	if (!rock && !wax) c = mix(c, c * vec3(0.21, 0.16, 0.19), smoothstep(0.13, 0.84, ash));
+	float snow = max(smoothstep(0.26, 0.47, cold + grain * 0.07), weather.z);
+	snow *= smoothstep(0.26, 0.84, exposure + grain * 0.27);
+	vec3 frost = weather.w > 0.05 ? vec3(0.32, 0.29, 0.29) : vec3(0.87, 0.93, 0.99);
+	c = mix(c * (1.0 - weather.y * 0.105), frost * (1.0 + 0.09 * mottling), snow);
+	ALBEDO = c;
+	if (mode > 0.95) EMISSION = c * (0.69 + 0.08 * sin(elapsed * 1.83 + place.x));
+	ROUGHNESS = (wax ? 0.39 : bark || rock ? 0.88 : 0.78) - weather.y * 0.24;
+	SPECULAR = wax ? 0.46 : 0.21;
+}

@@ -75,6 +75,8 @@ func _finish(c: Vector2i) -> void:
 		p.z_index = -9
 		n.add_child(p)
 		return
+	n.set_meta("facts", r.facts)
+	n.set_meta("kinds", r.kinds)
 	var facts := ImageTexture.create_from_image(r.facts)
 	var set_up := {"facts": facts, "kinds": ImageTexture.create_from_image(r.kinds), "glow": ImageTexture.create_from_image(r.glow), "deep": 1.0 if r.deep else 0.0, "flood": flood,
 		"noise": load("res://art/noise.png")}

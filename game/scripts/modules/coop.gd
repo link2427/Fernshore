@@ -37,6 +37,20 @@ func clear() -> void:
 # ------------------------------------------------------------ for the other modules
 func is_down(a: Actor) -> bool: return a.traits.has("down")
 
+func save_player(a: Actor) -> Variant:
+	if not downed.has(a.id): return null
+	return [downed[a.id], helped.get(a.id, 0.0)]
+
+func load_player(a: Actor, d: Variant) -> void:
+	if not (d is Array and d.size() == 2): return
+	downed[a.id] = clampf(d[0], 0.0, DOWN)
+	helped[a.id] = clampf(d[1], 0.0, 1.0)
+	_signal_help(a)
+
+func _signal_help(a: Actor) -> void:
+	a.traits.down = clampf(ceili(downed[a.id]) / DOWN, 1.0 / DOWN, 1.0)
+	a.traits.rescue = snappedf(helped.get(a.id, 0.0), 0.01)
+
 ## Somebody awake close by, who looks out while this one sleeps
 func watcher(a: Actor) -> Actor:
 	for b: Actor in main.players():
@@ -65,23 +79,29 @@ func hurt_player(a: Actor, n: float, how: Dictionary) -> float:
 	helped[a.id] = 0.0
 	a.hp = 1.0
 	a.moving = false
+	a.running = false
 	let_go(a)
-	a.traits.down = 1.0
+	_signal_help(a)
 	main.mod.medical.wake(a)
 	main.tell_all("hurt", [a.id, a.position, roundi(n)])
 	main.tell_all("note", a.title + " is down")
 	return 0.0
 
 func up(a: Actor, health := 20.0) -> void:
+	let_go(a)
 	downed.erase(a.id)
 	helped.erase(a.id)
 	a.traits.erase("down")
+	a.traits.erase("rescue")
 	a.hp = maxf(a.hp, health)
 	var p: Dictionary = main.mod.medical.of(a)
 	p.blood = maxf(p.blood, 55.0)
-	p.core = maxf(p.core, 34.5)
+	p.core = clampf(p.core, 34.5, 39.5)
 	p.faint = 0.0
+	p.adapt.aftercare = 60.0
 	for w: Dictionary in p.wounds: w.bleed *= 0.25
+	main.mod.medical._seen(a, p)
+	main.tell(a.id, "note", "Back on your feet. Rest to recover your strength.")
 	main.tell_stats(a)
 
 func died(a: Actor) -> void:
@@ -89,6 +109,7 @@ func died(a: Actor) -> void:
 	downed.erase(a.id)
 	helped.erase(a.id)
 	a.traits.erase("down")
+	a.traits.erase("rescue")
 	let_go(a)
 
 # ------------------------------------------------------------ E and X
@@ -102,7 +123,9 @@ func reach(a: Actor) -> Dictionary:
 		var say := "Revive" if b.traits.has("down") else "Wake up" if b.traits.has("faint") or b.traits.has("sleep") else ""
 		if say == "": continue
 		near = d
-		best = {"do": "coop_help", "id": b.id, "say": "%s %s" % [say, b.title], "near": minf(d, 5.0)}      # before anything lying around
+		var prompt := "%s %s" % [say, b.title]
+		if b.traits.has("down"): prompt += "  %d%%   ·   %d s" % [roundi(100.0 * b.traits.get("rescue", 0.0)), roundi(DOWN * b.traits.down)]
+		best = {"do": "coop_help", "id": b.id, "say": prompt, "near": minf(d, 5.0)}
 	return best
 
 func use(a: Actor, r: Dictionary) -> bool:
@@ -116,6 +139,7 @@ func use(a: Actor, r: Dictionary) -> bool:
 		if helped[b.id] >= 1.0:
 			up(b)
 			main.mod.craft.learn(a, "healing", 3.0)
+		else: _signal_help(b)
 	else:
 		var p: Dictionary = main.mod.medical.of(b)
 		p.faint = maxf(0.0, p.faint - 5.0)
@@ -124,13 +148,13 @@ func use(a: Actor, r: Dictionary) -> bool:
 
 func press(code: Key) -> bool:
 	if code != KEY_X or main.me.dead: return false
-	main.ask("coop_x")
+	main.ask("coop_x", main.down(KEY_SHIFT))
 	return true
 
 func asked(a: Actor, what: String, d: Variant) -> bool:
 	if not what.begins_with("coop_"): return false
 	match what:
-		"coop_x": if main.mod.medical.awake(a): _x(a)
+		"coop_x": if main.mod.medical.awake(a): _x(a, d is bool and d)
 		"coop_look":
 			var b := _friend(a, d)
 			if b: main.tell(a.id, "coop_seen", {"id": b.id, "hp": b.hp, "body": main.mod.medical.of(b)})
@@ -149,12 +173,15 @@ func _friend(a: Actor, id: Variant) -> Actor:
 	var b: Actor = main.actors.get(id) if id is int else null
 	return b if b and b != a and b.kind == "player" and b.position.distance_to(a.position) < NEAR + 20.0 else null
 
-func _x(a: Actor) -> void:
+func _x(a: Actor, inspect_only := false) -> void:
 	if a.traits.has("carrying") or a.traits.has("hauling"):
 		let_go(a)
 		return
 	var mates: Array = main.players().filter(func(b: Actor) -> bool: return b != a and not b.dead and b.position.distance_to(a.position) < NEAR)
 	mates.sort_custom(func(m: Actor, n: Actor) -> bool: return m.position.distance_squared_to(a.position) < n.position.distance_squared_to(a.position))
+	if inspect_only or a.traits.has("carry"):
+		if not mates.is_empty(): main.tell(a.id, "coop_open", mates[0].id)
+		return
 	for b: Actor in mates:
 		if (b.traits.has("down") or b.traits.has("faint")) and not b.traits.has("carried"):
 			Medical.show(a, "carrying", b.id)
@@ -225,16 +252,22 @@ func host_step(dt: float) -> void:
 		var a: Actor = main.actors.get(id)
 		if a == null:
 			downed.erase(id)
+			helped.erase(id)
 			continue
-		downed[id] -= dt
+		# A carrier buys time to reach cover, but cannot stop the clock.
+		downed[id] -= dt * (0.6 if a.traits.has("carried") else 1.0)
 		a.hp = maxf(1.0, minf(a.hp, 5.0))
-		a.traits.down = snappedf(clampf(downed[id] / DOWN, 0.05, 1.0), 0.05)
+		_signal_help(a)
 		if downed[id] <= 0.0: main.harm(a, 999.0, false, {"kind": "too late"})
 	for a: Actor in main.players():
 		if a.traits.has("carrying"):
 			var b: Actor = main.actors.get(a.traits.carrying)
 			if b == null or b.dead or main.mod.medical.awake(b) or not main.mod.medical.awake(a): let_go(a)
-			else: b.goal = a.goal + Vector2(0, 1)
+			else:
+				b.goal = a.goal + Vector2(0, 1)
+				b.position = a.position + Vector2(0, 1)
+				b.moving = false
+				b.running = false
 		elif a.traits.has("carried") and not main.actors.has(a.traits.carried): a.traits.erase("carried")
 		if a.traits.has("hauling"):
 			var o: Dictionary = main.mod.objects.all.get(a.traits.hauling, {})

@@ -154,7 +154,7 @@ func slide(from: Vector2, step: Vector2, radius := 9.0, may := Callable()) -> Ve
 	for id in near(to, 40.0):
 		var t: Dictionary = things[id]
 		var solid: float = t.get("solid", Items.THINGS[t.kind].get("solid", 0.0))      # how wide it blocks the way
-		if solid == 0.0: continue
+		if solid == 0.0 or t.left <= 0: continue
 		var away: Vector2 = to - t.pos
 		var gap := solid + radius
 		if away.length() < gap:

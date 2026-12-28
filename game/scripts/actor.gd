@@ -31,8 +31,9 @@ const LOOK := {
 const TILT := 0.87
 const LEFT_FROM := {"left_arm": [3, 4], "right_arm": [5, 6], "left_leg": [7, 8], "right_leg": [9, 10]}
 static var stand_ins := {      # what a tool looks like in the hand when it has no picture of its own; the first word found in its name or tags wins
+	"shield": "shield", "basket": "basket", "sickle": "sickle", "saw": "saw", "sling": "sling", "bola": "bola", "blowgun": "blowgun", "atlatl": "atlatl",
 	"spear": "spear", "lance": "spear", "harpoon": "spear", "arrow": "spear", "torch": "torch", "lantern": "torch", "lamp": "torch", "pickaxe": "pick", "pick": "pick", "axe": "axe", "hatchet": "axe",
-	"knife": "knife", "dagger": "knife", "scraper": "knife", "sickle": "knife", "machete": "knife", "blade": "knife", "bow": "bow", "club": "club", "mace": "club", "hammer": "hammer", "mallet": "hammer", "maul": "hammer",
+	"knife": "knife", "dagger": "knife", "scraper": "knife", "machete": "knife", "blade": "knife", "bow": "bow", "club": "club", "mace": "club", "hammer": "hammer", "mallet": "hammer", "maul": "hammer",
 	"shovel": "shovel", "spade": "shovel", "digging": "shovel", "hoe": "hoe", "rod": "rod", "fishing": "rod", "pole": "rod", "staff": "spear", "crutch": "rod", "pot": "pot", "bucket": "pot", "waterskin": "pot", "bowl": "pot",
 }
 static var MATERIAL := {       # colours of what things are made of, by a word in their name
@@ -95,6 +96,10 @@ var doing_all := 1.0
 var pace := 0.0                # units a second, smoothed
 var since := 0.0
 var hurt_at := -99.0
+var gait_way := Vector2.DOWN    # local travel vector, relative to where the torso aims
+var rises := Vector2.ZERO
+var incline := 0.0
+var draw_strength := 0.0
 
 var art := Sprite2D.new()
 var held := Sprite2D.new()
@@ -146,6 +151,7 @@ func push(want: Vector2, grip: float, dt: float) -> Vector2:
 	return speed
 
 func build() -> String:
+	if traits.get("body_look", {}).get("hollow", 0.0) > 0.74: return "person_lean"
 	if body.fat > 17.0: return "person_heavy"
 	if body.muscle > 34.0: return "person_strong"
 	return "person_lean" if body.muscle < 23.5 else "person_fit"
@@ -170,6 +176,14 @@ func paces() -> Vector2:
 
 func _process(dt: float) -> void:
 	if not local: _follow(dt)
+	var pause: float = get_meta("impact_pause", 0.0)
+	if pause > 0.0:
+		set_meta("impact_pause", maxf(0.0, pause - dt))
+		dt = maxf(0.0, dt - pause)
+		if dt <= 0.0:
+			was = position
+			if figure: look.set_shader_parameter("flash", flash)
+			return
 	var step := position - was if was != Vector2.INF else Vector2.ZERO
 	var gone := step.length()
 	was = position
@@ -181,7 +195,9 @@ func _process(dt: float) -> void:
 	var usual := paces()
 	go = move_toward(go, smoothstep(0.0, usual.x * 0.42, pace), dt * 6.0)
 	run = move_toward(run, smoothstep(lerpf(usual.x, usual.y, 0.22), lerpf(usual.x, usual.y, 0.70), pace), dt * 4.0)
-	swing = maxf(0.0, swing - dt * 2.6)
+	swing = maxf(0.0, swing - dt / maxf(0.08, get_meta("swing_duration", 1.0 / 2.6)))
+	if swing <= 0.0 and has_meta("swing_style"):
+		for k: String in ["swing_style", "swing_duration", "swing_aim"]: remove_meta(k)
 	if flash >= 1.0:
 		hurt_at = since
 		if person() and doing == "": play("stagger", 0.28)
@@ -191,13 +207,17 @@ func _process(dt: float) -> void:
 	if person(): pose = _pose()
 	else: _animal(dt)
 	if not dead:      # turning starts and ends gently
-		var quick: float = 9.0 if person() else clampf(6.5 / sqrt(Species.of(kind).mass * 0.5), 1.8, 7.0)
-		spin = lerpf(spin, clampf(angle_difference(view, aim) * 6.0, -quick, quick), 1.0 - exp(-24.0 * dt))
+		var striking := person() and (swing > 0.0 or traits.has("drawing") or traits.has("brace"))
+		var quick: float = (24.0 if striking else 12.0 if local else 8.5) if person() else clampf(6.5 / sqrt(Species.of(kind).mass * 0.5), 1.8, 7.0)
+		spin = lerpf(spin, clampf(angle_difference(view, aim) * (19.0 if striking else 10.0 if person() else 6.0), -quick, quick), 1.0 - exp(-32.0 * dt))
 		view = wrapf(view + spin * dt, -PI, PI)
 	# the ground is seen at a slant, so a step up or down the screen looks shorter than one sideways
-	var slant := sin(Figure.ELEV)
+	var slant := 1.0 if spatial() else sin(Figure.ELEV)
 	var way := Vector2.from_angle(view)
 	heading = atan2(way.y / slant, way.x)
+	if traits.has("carried") and main:
+		var bearer: Actor = main.actors.get(traits.carried)
+		if bearer: heading = bearer.heading + PI * 0.5
 	var long: Array = STRIDE.get(kind, [])
 	var unit := 1.0
 	if long.is_empty():
@@ -205,7 +225,10 @@ func _process(dt: float) -> void:
 		unit = PICTURE[kind][0] / Gait.SIZE[kind][0]
 	var stride: float = STEP_OF[pose] if person() and STEP_OF.has(pose) else lerpf(long[0], long[1], run) * maxf(go, 0.4)
 	walk = fposmod(walk + gone / Art.M / (stride * unit * Vector2(way.x, way.y * slant).length() * scale.x), 1.0)
-	if person(): _person(dt)
+	if person():
+		var relative := step.normalized().rotated(PI * 0.5 - heading) if gone > 0.01 else Vector2.DOWN
+		gait_way = gait_way.lerp(relative, 1.0 - exp(-18.0 * dt))
+		_person(dt)
 	if in_view(): _show(dt)
 	elif figure:
 		unseen += dt
@@ -213,9 +236,13 @@ func _process(dt: float) -> void:
 	over.queue_redraw()
 
 func in_view() -> bool:
+	if spatial(): return main.wild.in_view(self)
 	if not is_visible_in_tree(): return false
 	var wide: float = PICTURE[kind][0] * Art.M * 0.6 + 60.0
 	return get_viewport_rect().grow(wide * get_viewport().get_canvas_transform().get_scale().x).has_point(get_global_transform_with_canvas().origin)
+
+func spatial() -> bool:
+	return main != null and "wild" in main and main.wild != null and main.wild.visible
 
 ## Glides from one reported place to the next at an even speed
 func _follow(dt: float) -> void:
@@ -236,6 +263,8 @@ func _animal(dt: float) -> void:
 	air = move_toward(air, 1.0 if get_meta("alt", 0.0) > 8.0 else 0.0, dt * 2.2)
 
 func _person(dt: float) -> void:
+	var steady := (traits.has("drawing") or traits.has("aim")) and held_kind() == "bow"
+	draw_strength = move_toward(draw_strength, 1.0 if steady else 0.0, dt / ((0.76 if hold == "bow" else 0.52) if steady else 0.065))
 	var sort := "free" if pose in FREE else pose
 	if sort != last_pose:
 		before = shown
@@ -245,21 +274,48 @@ func _person(dt: float) -> void:
 	var p: Dictionary
 	var f: Array = POSES[pose]
 	match pose:
-		"stand", "breathe", "walk", "run", "hit": p = Pose.full(Pose.person(walk, go, run, (1.0 - swing) * Pose.SWING if swing > 0.0 else 0.0, since))
+		"stand", "breathe", "walk", "run", "hit": p = Pose.full(Pose.person(walk, go, run, (1.0 - swing) * Pose.SWING if swing > 0.0 else 0.0, since, get_meta("swing_style", "")))
 		"stagger", "eat": p = Pose.framed(f[0], 2, 0.5 - 0.5 * cos(since * (9.0 if pose == "eat" else 14.0)), false)
 		"dodge": p = Pose.framed(f[0], 2, clampf((1.0 - doing_for / doing_all) * 2.5, 0.0, 1.0) if doing != "" else 0.5 - 0.5 * cos(since * 9.0), false)
-		"swim": p = Pose.framed(f[0], 4, since * (4.0 if moving else 1.8))
+		"swim": p = Pose.framed(f[0], 4, since * (5.0 if running else 3.6 if moving else 1.8))
 		"sneak", "crawl", "haul", "climb": p = Pose.framed(f[0], 4, walk * 4.0)
 		_:
 			p = Pose.framed(f[0], 1, 0.0)
 			if not dead:      # nobody is ever quite still
 				var air_in := Vector3(0, sin(since * 1.7) * 0.006, 0)
 				for i in [1, 2, 3, 5]: p.j[i] += air_in
+	_footing(p, dt)
+	Pose.stance(p, self, gait_way, incline)
+	if traits.has("ride") and not dead: Pose.saddle(p, since, go)
+	elif traits.has("carried"):
+		for i in 11: p.j[i].x += 0.32
+	elif pose in FREE or pose in ["haul", "carry", "sneak", "crouch"]: Pose.plant(p, rises)
 	var limp := much("limp")
 	if limp > 0.0 and go > 0.0 and sort == "free":
 		var beat := maxf(0.0, sin(walk * TAU)) * limp * go
 		for i in 7: p.j[i] += Vector3(0.05 * beat, -0.055 * beat, 0)
 	shown = Pose.between(before, p, smoothstep(0.0, 1.0, mixed)) if mixed < 1.0 else p
+	shown.mirror = traits.get("body_look", {}).get("left", false)
+	shown.shield = traits.get("offhand") == "shield"
+	shown.guard = traits.has("brace") or get_meta("swing_style", "") == "bash"
+	shown.off_tool = Vector3(0.14 if shown.mirror else -0.14, 1.0, 0.05).normalized() if traits.get("offhand") == "torch" else Vector3.UP
+	if held_kind() == "bow":
+		shown.limb = 0.91 if hold == "longbow" else 0.67
+		shown.draw = draw_strength
+		shown.arrow = steady and swing <= 0.0
+
+func _footing(p: Dictionary, dt: float) -> void:
+	var goal_rise := Vector2.ZERO
+	var grade := 0.0
+	if spatial() and main.wild.terrain and traits.get("storey", 0) == 0 and not (traits.has("boat") or traits.has("swim")) and position.x < 199000.0:
+		var floor_y: float = main.wild.terrain.y_at(position)
+		for i in 2:
+			var foot: Vector3 = p.j[8 + i * 2]
+			var spot := position + Vector2(foot.x, foot.z).rotated(heading - PI * 0.5) * Art.M
+			goal_rise[i] = clampf(main.wild.terrain.y_at(spot) - floor_y, -0.21, 0.24)
+		grade = clampf((main.wild.terrain.y_at(position + ahead() * 13.0) - floor_y) * 2.0, -0.42, 0.57)
+	incline = lerpf(incline, grade, 1.0 - exp(-11.0 * dt))
+	rises = rises.lerp(goal_rise, 1.0 - exp(-26.0 * dt))
 
 func _show(dt: float) -> void:
 	unseen = 0.0
@@ -268,8 +324,9 @@ func _show(dt: float) -> void:
 		add_child(figure)
 		figure.setup(kind, look, art, shadow)
 		layers.clear()
-	var across := get_global_transform_with_canvas().get_scale().x * get_viewport().get_screen_transform().get_scale().x
-	figure.resolution(across)
+	if not spatial():
+		var across := get_global_transform_with_canvas().get_scale().x * get_viewport().get_screen_transform().get_scale().x
+		figure.resolution(across)
 	look.set_shader_parameter("flash", flash)
 	figure.soft.set_shader_parameter("dark", 0.62 * (1.0 - 0.75 * Thing.night))
 	if person():
@@ -294,6 +351,7 @@ func _hide() -> void:
 
 func _pose() -> String:
 	if dead: return "dead"
+	if traits.has("carried"): return "sleep"
 	if much("sleep") > 0.0: return "sleep"
 	if much("faint") > 0.5: return "faint"
 	if much("down") > 0.0: return "crawl" if moving else "faint"
@@ -303,10 +361,11 @@ func _pose() -> String:
 	if much("climb") > 0.0: return "climb"
 	var bow := held_kind() == "bow"
 	if swing > 0.0: return "draw" if bow else "hit"
-	if much("aim") > 0.0: return "draw" if bow else "aim"
+	if much("aim") > 0.0 or traits.has("drawing"): return "draw" if bow else "aim"
+	if traits.has("boat"): return "sit"
+	if much("carry") > 0.0: return "haul" if moving else "carry"
 	if much("crawl") > 0.0: return "crawl"
 	if much("crouch") > 0.0: return "sneak" if moving else "crouch"
-	if much("carry") > 0.0: return "haul" if moving else "carry"
 	if moving: return "run" if running and local or not local and run > 0.5 else "walk"
 	if much("sit") > 0.0: return "sit"
 	return "breathe" if sin(since * 2.1) > 0.0 else "stand"
@@ -382,9 +441,11 @@ func _dress() -> void:
 	var shape := build()
 	figure.skin(shape)
 	var l := looks()
+	var status: Dictionary = traits.get("body_look", {})
 	var cloth: Color = LOOK.cloth[posmod(int(l.cloth), 8)] if l.has("cloth") else coat
 	var tone: Color = LOOK.tone[posmod(int(l.get("tone", 0)), 6)]
 	var skin: Color = LOOK.skin[posmod(int(l.get("skin", 0)), 6)]
+	skin *= Color.WHITE.lerp(Color(0.80, 0.72, 0.62), clampf(status.get("tan", 0.0), 0.0, 1.0))
 	var legs := Vector4.ZERO
 	var leather := Color.WHITE
 	var on := {}
@@ -403,9 +464,12 @@ func _dress() -> void:
 				"hat", "pack": on[g[0]] = [g[1], c]
 	if much("sleep") > 0.0: on.erase("pack")
 	var style: String = LOOK.hair[posmod(int(l.get("hair", 0)), 6)]
-	var grown: int = traits.get("beard", 0)
+	var growth: int = status.get("hair", 0)
+	if growth > 1 and style == "": style = "hair_curls"
+	if growth >= 3 and style in ["hair_tail", "hair_curls"]: style = "hair_long"
+	var grown: int = status.get("beard", traits.get("beard", 0))
 	if style != "" and (not on.has("hat") or on.hat[0] in ["hat_band", "hat_straw"]): on.hair = [style, tone]
-	if l.get("beard", false) and grown > 1: on.beard = ["beard_long" if grown > 3 else "beard_short", tone]
+	if l.get("beard", false) and grown > 1: on.beard = ["beard_long" if grown > 2 else "beard_short", tone]
 	for k: String in ["coat", "armour", "pack", "beard", "hair", "hat"]:
 		if on.has(k):
 			figure.wear(k, on[k][0], on[k][1])
@@ -420,16 +484,56 @@ func _dress() -> void:
 	paint.set_shader_parameter("legs", legs)
 	paint.set_shader_parameter("no_hair", on.has("hair") or on.has("hat") and on.hat[0] != "hat_band")
 	paint.set_shader_parameter("no_pelt", on.has("coat") or on.has("armour"))
-	for k: String in ["wet", "mud", "burnt", "pale", "cold"]: paint.set_shader_parameter(k, much(k))
-	for k: String in figure.on: for t: String in ["wet", "mud"]: figure.on[k][2].set_shader_parameter(t, much(t))
+	var dirt := maxf(much("mud"), maxf(status.get("mud", 0.0), status.get("grime", 0.0) * 0.68))
+	for k: String in ["wet", "mud", "burnt", "pale", "cold"]: paint.set_shader_parameter(k, dirt if k == "mud" else much(k))
+	for k: String in figure.on: for t: String in ["wet", "mud"]: figure.on[k][2].set_shader_parameter(t, dirt if t == "mud" else much(t))
 	shadow.visible = pose != "swim"
 	_take_in_hand()
+	if spatial(): _injuries(status)
+
+func _injuries(status: Dictionary) -> void:
+	var wounds := parts_of(traits.get("wounds"))
+	var scars := parts_of(status.get("scars", traits.get("scars")))
+	var ties := parts_of(traits.get("bandage"))
+	var splints := parts_of(traits.get("splint"))
+	for part: String in ["head", "chest", "belly", "left_arm", "right_arm", "left_leg", "right_leg"]:
+		var cover := "splint" if splints.has(part) else "bandage" if ties.has(part) else "wound" if wounds.has(part) else "scar" if scars.has(part) else ""
+		var shape := "arm" if part.ends_with("arm") else "leg" if part.ends_with("leg") else part
+		figure.wear("mark_" + part, "held_" + cover + "_" + shape if cover != "" else "")
+
+func _hands_free() -> bool:
+	return not dead and not pose in ["sleep", "carry", "haul", "climb", "swim", "eat", "crawl", "faint"] and not (traits.has("grip") or traits.has("drag") or traits.has("pull") or doing == "vault")
+
+func torch_tip() -> Vector3:
+	if not person() or not _hands_free() or traits.has("unlit") or shown.is_empty(): return Vector3.INF
+	var off: bool = traits.get("offhand", "") == "torch"
+	if not off and held_kind() != "torch": return Vector3.INF
+	var joint := 4 if off != bool(shown.get("mirror", false)) else 6
+	var d: Vector3 = shown.get("off_tool", Vector3.UP) if off else shown.tool
+	var tip: Vector3 = shown.j[joint] + d * 0.45
+	return Basis(Vector3.UP, PI / 2.0 - heading) * tip
 
 func _take_in_hand() -> void:
-	var there := hold != "" and not dead and not pose in ["sleep", "carry", "haul", "climb", "swim", "eat"]
+	var there := hold != "" and _hands_free()
 	held.visible = there
-	figure.wear("held", "held_" + held_kind() if there else "", material(hold, Color(0.62, 0.62, 0.62)) if there else Color.WHITE)
-	var lit := there and held_kind() == "torch" and not traits.has("unlit")
+	var model := "longbow" if hold == "longbow" else held_kind()
+	figure.wear("held", "held_" + model if there else "", material(traits.get("edge", hold), Color(0.62, 0.62, 0.62)) if there else Color.WHITE)
+	var bow := there and held_kind() == "bow" and shown.has("limb")
+	for k: String in ["upper", "lower"]: figure.wear(k, "held_bowline" if bow else "")
+	figure.wear("arrow", "held_arrow" if bow and shown.get("arrow", false) else "")
+	var left: String = traits.get("offhand", "")
+	figure.wear("left", "held_" + left if _hands_free() and left != "" else "")
+	var cargo: Variant = traits.get("carry")
+	var parcel := ""
+	if pose in ["carry", "haul"] and cargo is String and cargo != "":
+		if cargo in ["stick", "wood", "hardwood", "driftwood", "bamboo"]: parcel = "wood"
+		elif cargo in ["stone", "flint", "iron_ore", "copper_ore", "coal", "clay"]: parcel = "stone"
+		elif cargo in ["shield", "basket", "torch", "axe", "spear", "bow", "club", "hammer", "knife", "saw"]: parcel = cargo
+		else: parcel = "bundle"
+	figure.wear("parcel", "held_" + parcel if parcel != "" else "", material(str(cargo), Color(0.64, 0.57, 0.42)))
+	if spatial(): return
+	var tip := torch_tip()
+	var lit := tip != Vector3.INF
 	if lit and light == null:
 		light = Art.glow(self, 1.9, Color(1.0, 0.66, 0.34), Vector2.ZERO)
 		flame = Art.flame(self, 13.0, 22.0)
@@ -437,8 +541,7 @@ func _take_in_hand() -> void:
 	light.enabled = lit
 	flame.visible = lit
 	if not lit: return
-	var j := joints()
-	flame.position = seen(j[0][6] + j[1] * 0.42) + Vector2(0, 2)
+	flame.position = seen(tip) + Vector2(0, 2)
 	light.position = flame.position * Vector2(1, 0.4)
 	var t := since * 1.0
 	light.energy = lerpf(0.06, 1.0, Thing.night) * (1.0 + 0.05 * sin(t * 17.0) + 0.04 * sin(t * 29.0 + 1.0))

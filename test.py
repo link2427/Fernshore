@@ -23,7 +23,8 @@ def run(job):
         for p, out in ps:
             try: p.wait(LIMIT)
             except subprocess.TimeoutExpired: p.kill(); p.wait(); text += "FAIL took too long\n"
-            out.seek(0); text += out.read()
+            out.seek(0); text += out.read(); out.close()
+            if p.returncode: text += f"\nFAIL Godot exited with code {p.returncode}\n"
     lines = [l for l in text.splitlines() if "BUG: Unreferenced" not in l and "string_name.cpp" not in l]
     wrong = [i for i, l in enumerate(lines) if "FAIL" in l or "SCRIPT ERROR" in l or l.startswith("ERROR")]
     show = sorted({j for i in wrong[:12] for j in range(i, min(i + 3, len(lines)))})

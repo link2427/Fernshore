@@ -99,6 +99,18 @@ func tends(id: int) -> bool:
 	var t: Dictionary = main.island.things.get(id, {})
 	return not t.is_empty() and is_plant(t.kind) and active.has(main.island.cell_of(t.pos))
 
+## Cleared stumps and exhausted deposits stay down as long as a building
+## occupies that ground. Their existing growth clocks resume after removal.
+func covered(t: Dictionary) -> bool:
+	if t.is_empty() or t.left > 0: return false
+	var build: Build = main.mod.build
+	var cell := build.square(t.pos)
+	if build.frame.surfaces.has(cell) or build.frame.covers[0].has(cell): return true
+	if t.get("solid", Items.THINGS[t.kind].get("solid",0.0)) <= 0: return false
+	for o: Dictionary in main.mod.objects.near(t.pos, 34):
+		if o.data.get("level",0) == 0 and Buildings.KINDS.has(o.kind): return true
+	return false
+
 func _sky(p: Vector2) -> Array:
 	var c: Vector2i = main.island.chunk_of(p)
 	if not skies.has(c):
@@ -171,7 +183,7 @@ func _each(kind: String) -> float: return Items.THINGS[kind].back / Items.THINGS
 
 func _plant(id: int, s: Array, sun: float, low: float, dt: float, hardy := 1.0) -> void:
 	var t: Dictionary = main.island.things[id]
-	if not is_plant(t.kind): return
+	if not is_plant(t.kind) or covered(t): return
 	var most: int = Items.THINGS[t.kind].left
 	var e: Array = main.island.changed.get(id, [])
 	var well: float = (sun if t.kind in ["tree", "coconut"] else maxf(low, 0.35 * sun) if t.kind == "mushroom" else low) * enough(s[0], WET * hardy) * enough(s[1], RICH)
@@ -350,7 +362,7 @@ func creature(p: Vector2) -> Actor:
 func _show_card(dt: float) -> void:
 	card.hide()
 	if main.me == null or main.me.dead or main.hud.open != "" or main.hud.typing() or not main.hud.game.visible: return
-	var p: Vector2 = main.get_global_mouse_position()
+	var p: Vector2 = main.pointer()
 	var a := creature(p)
 	if a:
 		asked_at -= dt

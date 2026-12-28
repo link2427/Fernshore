@@ -1,18 +1,19 @@
 class_name Sound extends Module
-## All sound. Everything is made in code; there are no sound files. The recipes are in synth.gd and are worked out on another processor core.
+## Combat loads short, edited WAVs before play. Background sounds and music
+## are prepared separately on a worker thread.
 
-const RATE := Synth.RATE
+const Foley := preload("res://scripts/foley.gd")
 const HEAR := 1500.0
+const CLOSE := 220.0
 const VOICES := 22
 const BUSES := {"Sound": 0.5, "Music": 0.25, "Ambience": 0.35}
-const ALSO := {"step": "step_grass", "roar": "roar_beast", "call": "call_beast", "growl": "growl_beast", "tree": "fall", "metal": "hammer", "clang": "hammer", "pick": "stone", "build": "hammer", "water": "splash", "swim": "splash",
+const ALSO := {"step": "step_grass", "swing": "swish", "chop": "wood_hit", "stone": "stone_hit", "tree": "fall", "metal": "hammer", "clang": "hammer", "pick": "stone_hit", "build": "hammer", "water": "splash", "swim": "splash",
 	"shoot": "bow", "arrow": "bow", "break": "crack", "chew": "eat", "open": "open", "close": "click", "pain": "hurt", "cough": "hurt", "shovel": "dig", "till": "dig", "sew": "leaves", "cloth": "leaves"}
 
 var ready_made := {}           # name -> [AudioStreamWAV, ...]
-var asked_for := {}            # voices being made
+var foley := Foley.new()
 var lock := Mutex.new()
 var task := -1
-var tasks := []
 var players: Array[AudioStreamPlayer2D] = []
 var flat: Array[AudioStreamPlayer] = []
 var loops := {}                # name -> AudioStreamPlayer
@@ -57,6 +58,12 @@ func _ready() -> void:
 	on = DisplayServer.get_name() != "headless" and AudioServer.get_driver_name() != "Dummy"
 	if not on: return
 	(func() -> void: for b: String in BUSES: set_volume(b, Prefs.get_it(b), false)).call_deferred()
+	_setup_players()
+	UI.heard = func(n: String) -> void: play(n, Vector2.INF, 1.0, 0.5)
+	task = WorkerThreadPool.add_task(_make_all, false, "sounds")
+
+func _setup_players() -> void:
+	foley.load_all()
 	for i in VOICES:
 		var p := AudioStreamPlayer2D.new()
 		p.max_distance = HEAR
@@ -67,16 +74,14 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		flat.append(p)
-	UI.heard = func(n: String) -> void: play(n, Vector2.INF, 1.0, 0.5)
-	task = WorkerThreadPool.add_task(_make_all, false, "sounds")
 
 func _exit_tree() -> void:
 	if task >= 0: WorkerThreadPool.wait_for_task_completion(task)
-	for t: int in tasks: WorkerThreadPool.wait_for_task_completion(t)
 	if on: UI.heard = Callable()
 
 func _make_all() -> void:
 	for n: String in Synth.ONCE:
+		if Foley.BANKS.has(ALSO.get(n, n)): continue
 		var list := []
 		for i in Synth.VARIANTS.get(n, 1): list.append(Synth.wav(Synth.once(n, i)))
 		_store(n, list)
@@ -103,19 +108,39 @@ func set_volume(bus: String, part: float, keep := true) -> void:
 func volume(bus: String) -> float: return Prefs.get_it(bus)
 
 ## name: "step", "chop", "stone", "hit", "roar", "call", "bite", "splash", "fire", "eat", "drink", "door", "bow", "thunder", "hammer", "click", "craft", "hurt", "growl"... An unknown name is silent, not an error.
-## "call_", "roar_", "growl_", "hurt_" or "die_" and any species gives that species' own voice
+## "call_", "roar_", "growl_", "charge_", "hurt_" or "die_" and any species gives that species' own voice.
 func play(name: String, at := Vector2.INF, pitch := 1.0, loud := 1.0) -> void:
-	if not on or loud <= 0.02: return
+	if not on or loud <= 0.02 or pitch <= 0.0: return
 	name = ALSO.get(name, name)
-	var made := _get_made(name)
-	if made.is_empty():
-		_voice(name)
-		return
-	if time - last.get(name, -1.0) < 0.035: return
-	last[name] = time
-	var s: AudioStream = made[rng.randi() % made.size()]
-	pitch = clampf(pitch * rng.randf_range(0.94, 1.06), 0.2, 4.0)
-	var db: float = linear_to_db(clampf(loud, 0.02, 1.3)) + Synth.LEVEL.get(name.get_slice("_", 0), 0.0)
+	var event := name.get_slice("_", 0)
+	var far := HEAR * (2.4 if event in ["roar", "call", "thunder", "fall"] else 0.8)
+	var d := 0.0
+	if at != Vector2.INF:
+		if main.me == null: return
+		d = at.distance_to(main.me.position)
+		if d > far: return
+	if event in ["roar", "call", "growl", "charge", "die"] or name.begins_with("hurt_"):
+		var voice := Foley.voice(event, name.trim_prefix(event + "_"), pitch)
+		name = voice[0]
+		pitch = voice[1]
+	# A distant fight must never silence the player's own contact or warning.
+	var key_name := name + ("_far" if d > CLOSE else "")
+	if time - last.get(key_name, -1.0) < 0.035: return
+	var s: AudioStream
+	var db := linear_to_db(clampf(loud, 0.02, 1.3))
+	if Foley.BANKS.has(name):
+		s = foley.pick(name, rng)
+		if s == null: return
+		db += Foley.BANKS[name][1]
+		pitch *= rng.randf_range(0.965, 1.035)
+	else:
+		var made := _get_made(name)
+		if made.is_empty(): return
+		s = made[rng.randi() % made.size()]
+		db += Synth.LEVEL.get(event, 0.0)
+		pitch *= rng.randf_range(0.94, 1.06)
+	last[key_name] = time
+	pitch = clampf(pitch, 0.2, 4.0)
 	if at == Vector2.INF:
 		for p in flat:
 			if p.playing: continue
@@ -126,17 +151,21 @@ func play(name: String, at := Vector2.INF, pitch := 1.0, loud := 1.0) -> void:
 			p.play()
 			return
 		return
-	if main.me == null: return
-	var d := at.distance_to(main.me.position)
-	var big := name.begins_with("roar") or name.begins_with("call") or name in ["thunder", "fall"]
-	var far := HEAR * (2.4 if big else 0.8)
-	if d > far: return
-	var best := players[0]
+	# Prefer a free player. In a crowded fight, drop a distant voice first,
+	# and never cut a close cue short to start a distant one.
+	var best: AudioStreamPlayer2D
+	var furthest := -1.0
 	for p in players:
 		if not p.playing:
 			best = p
 			break
-		if p.get_playback_position() > best.get_playback_position(): best = p
+		var distance := p.position.distance_to(main.me.position)
+		if d > CLOSE and distance <= CLOSE: continue
+		var score := distance + minf(1.0, p.get_playback_position()) * 80.0
+		if score > furthest:
+			furthest = score
+			best = p
+	if best == null: return
 	best.stream = s
 	best.position = at
 	best.max_distance = far
@@ -145,15 +174,6 @@ func play(name: String, at := Vector2.INF, pitch := 1.0, loud := 1.0) -> void:
 	best.volume_db = db
 	best.play()
 
-## A creature is heard for the first time: its voice is made aside, and used from the next call on
-func _voice(name: String) -> void:
-	var part := name.get_slice("_", 0)
-	if asked_for.has(name) or not part in ["call", "roar", "growl", "hurt", "die"] or not "_" in name: return
-	asked_for[name] = true
-	var who := name.trim_prefix(part + "_")
-	var big: float = Actor.PICTURE[who][0] if Actor.PICTURE.has(who) else 0.0
-	tasks.append(WorkerThreadPool.add_task(func() -> void: _store(name, [Synth.wav(Synth.creature(who, part, big, 0)), Synth.wav(Synth.creature(who, part, big, 1))])))
-
 func everywhere(name: String, at: Vector2, pitch := 1.0, loud := 1.0) -> void: main.tell_all("sound", [name, at, pitch, loud])
 
 func told(what: String, d: Variant) -> bool:
@@ -161,12 +181,16 @@ func told(what: String, d: Variant) -> bool:
 		"sound":
 			play(d[0], d[1], d[2], d[3])
 			return true
-		"swing": if main.actors.has(d): play("swing", main.actors[d].position, 1.0, 0.5)
+		"swing": if main.actors.has(d) and main.actors[d].person(): play("swing", main.actors[d].position, 1.0, 0.5)
 		"hurt":
-			play("hit", d[1], 1.0, clampf(float(d[2]) / 14.0, 0.4, 1.3))
-			if main.actors.has(d[0]):
-				var a: Actor = main.actors[d[0]]
-				play("hurt" if a.person() else "hurt_" + a.kind, d[1], 1.0, 0.8)
+			var a: Actor = main.actors.get(d[0])
+			var cue: String = d[3] if d.size() > 3 else ""
+			var weight := clampf(float(d[2]) / 30.0, 0.0, 1.0)
+			if cue.is_empty(): cue = "hurt" if a and a.person() else "hit"
+			play(cue, d[1], lerpf(1.07, 0.89, weight), lerpf(0.58, 1.16, weight))
+			if a and not a.person():
+				var death: bool = d.size() > 5 and d[5]
+				play(("die_" if death else "hurt_") + a.kind, d[1], 1.0, 1.0 if death else 0.76)
 		"left":
 			var t: Dictionary = main.island.things.get(d[0], {})
 			if not t.is_empty() and d[1] < t.left: play({"tree": "chop" if d[1] > 0 else "fall", "rock": "stone"}.get(t.kind, "leaves"), t.pos)
@@ -183,6 +207,9 @@ func begin() -> void:
 
 func clear() -> void:
 	for l: AudioStreamPlayer in loops.values(): l.stop()
+	for p in players: p.stop()
+	for p in flat: p.stop()
+	last.clear()
 	if fire: fire.stop()
 	tune.clear()
 

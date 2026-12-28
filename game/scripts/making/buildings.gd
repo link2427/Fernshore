@@ -1,13 +1,15 @@
 class_name Buildings extends RefCounted
 ## Everything that can be built, as one table, and how its pictures are put on the ground.
 
+const STYLES := ["Golden oak", "Whitewash", "Pine green", "Red cedar", "Tarred oak"]
 const CELL := Vector2(52, 40)      # one square of the building grid: two metres by two, seen at an angle
 const LINE := 6                    # how much a workplace can have waiting
 
 # snap: "edge" on the side of a square, "cell" in a square, "roof" over one, "free" anywhere. room: how much space it needs around it
 # block: a wall for people and animals. at: which workplaces it is. wide: how many things are worked on at once. burn: seconds of fuel it holds
 # cover: shelter for whoever is within "size" of it. holds: litres. hp: how much it takes to break it. flame: [x, y, wide, high]
-static var KINDS := {
+const Catalog := preload("res://scripts/making/settle_catalog.gd")
+static var KINDS := Catalog.join({
 	"leanto": {"name": "Lean-to", "group": "Shelter", "need": {"#shaft": 6, "#cover": 6, "#binding": 2}, "turns": 2, "room": 34.0, "hp": 60.0, "cover": {"size": Vector2(34, 26), "roof": 0.8, "walls": 0.45, "warm": 2.0}},
 	"floor": {"name": "Floor", "group": "Shelter", "need": {"wood": 2}, "snap": "cell", "flat": true, "hp": 120.0},
 	"wall": {"name": "Log wall", "group": "Shelter", "need": {"wood": 4, "#binding": 1}, "snap": "edge", "turns": 2, "block": true, "hp": 160.0},
@@ -55,38 +57,77 @@ static var KINDS := {
 	"pit_trap": {"name": "Pit trap", "group": "Traps and hauling", "need": {"stick": 8, "#cover": 4}, "room": 26.0, "hp": 200.0, "tool": "dig", "trap": {"dmg": 34.0, "hold": 25.0}, "flat": true},
 	"deadfall": {"name": "Deadfall", "group": "Traps and hauling", "need": {"stone": 6, "stick": 3}, "room": 18.0, "hp": 200.0, "trap": {"dmg": 62.0, "small": true}},
 	"sledge": {"name": "Sledge", "group": "Traps and hauling", "need": {"wood": 5, "rope": 1}, "room": 18.0, "holds": 220.0, "hp": 90.0},
-}
-const GROUPS := ["Shelter", "Fire and food", "Work", "Defence", "Traps and hauling"]
+})
+const GROUPS := Catalog.GROUPS
 const DIGGERS := ["digging_stick", "spade"]
 
 static func name_of(kind: String) -> String: return "Fire" if kind == "campfire" else KINDS.get(kind, {}).get("name", kind.capitalize())
 
-## The pieces of a whole house, `wide` by `deep` squares, with a door in front: [kind, turn, where from the middle of the front]
+## Plan-local cell coordinates. Edges lie on the north or west side of each
+## cell. Generate in construction order so a crew can raise the frame first.
 static func pieces(kind: String) -> Array:
 	var size: Array = KINDS[kind].parts
 	var w: int = size[0]
 	var d: int = size[1]
 	var list := []
+	if kind == "terrace":
+		for y in range(d - 1, -1, -1):
+			for x in w:
+				var piece := "dock" if y else "jetty" if x else "boardwalk"
+				list.append([piece, 0, Vector2i(x, y), 0])
+		return list
+	if kind == "yard":
+		_enclose(list, w, d, "fence", "wicket", 0)
+		list.append(["hayrack", 0, Vector2i(0, 0), 0])
+		list.append(["water_trough", 0, Vector2i(w - 1, 0), 0])
+		return list
+	var loft := int(kind == "lodge")
+	var masonry := kind == "granary"
 	for x in w:
-		for y in d:
-			list.append(["floor", 0, Vector2i(x, y)])
-			list.append(["roof", 0, Vector2i(x, y)])
-		list.append(["door" if x == w / 2 else "wall", 0, Vector2i(x, d)])
-		list.append(["window" if x == w / 2 and w > 2 else "wall", 0, Vector2i(x, 0)])
-	for y in d:
-		list.append(["wall", 1, Vector2i(0, y)])
-		list.append(["window" if y == d / 2 else "wall", 1, Vector2i(w, y)])
+		for y in d: list.append(["foundation" if masonry else "floor", 0, Vector2i(x, y), 0])
+	_enclose(list, w, d, "stone_wall" if masonry else "wall", "door", 0)
+	if loft:
+		for x in w:
+			for y in d: list.append(["stairs" if x == 0 and y == 1 else "loft", 0, Vector2i(x, y), 0])
+		_enclose(list, w, d, "wall", "window", 1)
+		list.append(["chair", 1, Vector2i(2, 0), 1])
+		list.append(["table", 0, Vector2i(1, 0), 1])
+		list.append(["chest", 1, Vector2i(2, 2), 1])
+	if masonry:
+		list.append(["shelf", 0, Vector2i(0, 0), 0])
+		list.append(["shelf", 0, Vector2i(2, 0), 0])
+		list.append(["grain_mill", 0, Vector2i(1, 0), 0])
+	for x in w:
+		for y in d: list.append(["tile_roof" if masonry else "roof", 0, Vector2i(x, y), loft])
 	return list
+
+static func _enclose(list: Array, w: int, d: int, wall: String, door: String, level: int) -> void:
+	for x in w:
+		list.append([door if x == w / 2 else wall, 0, Vector2i(x, d), level])
+		list.append(["window" if wall != "fence" and x == w / 2 and w > 2 else wall, 0, Vector2i(x, 0), level])
+	for y in d:
+		list.append([wall, 1, Vector2i(0, y), level])
+		list.append(["window" if wall != "fence" and y == d / 2 else wall, 1, Vector2i(w, y), level])
+
+static func cost(kind: String) -> Dictionary:
+	if not KINDS[kind].has("parts"): return KINDS[kind].need
+	var total := {}
+	for p: Array in pieces(kind):
+		var need: Dictionary = KINDS[p[0]].need
+		for k: String in need: total[k] = total.get(k, 0) + need[k]
+	return total
 
 # ---- pictures
 static var sizes := {}
 static func dress(n: Node2D, name: String) -> Sprite2D:
 	if sizes.is_empty(): sizes = JSON.parse_string(FileAccess.get_file_as_string("res://art/build_sizes.json"))
-	var m: Array = sizes.get(name, [1, 1, 0.5, 0.5, 1, 1, 0.5, 0.5])
+	# Isles with 2D views use the model preview for pieces without sprite art.
+	var preview := not sizes.has(name)
+	var m: Array = sizes.get(name, [1.7, 1.7, 0.5, 0.7, 1.5, 0.4, 0.5, 0.4])
 	var art: Sprite2D
 	for dark: bool in [true, false]:
 		var s := Sprite2D.new()
-		s.texture = Art.picture("build_" + name + ("_shadow" if dark else ""))
+		s.texture = UI.icon(name) if preview else Art.picture("build_" + name + ("_shadow" if dark else ""))
 		var k := 4 if dark else 0
 		var px := s.texture.get_size()
 		s.scale = Vector2(m[k], m[k + 1]) * Art.M / px

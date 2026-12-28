@@ -95,7 +95,9 @@ static func tabs(list: Array) -> TabContainer:
 	for k: Array in list:
 		k[1].name = k[0]
 		t.add_child(k[1])
-	t.tab_changed.connect(func(_n: int) -> void: sound("click"))
+	t.tab_changed.connect(func(n: int) -> void:
+		sound("click")
+		if n >= 0 and t.is_inside_tree(): appear(t.get_child(n), 0.995))
 	return t
 
 ## A window: title, optional sign, a cross to close it, and what is inside
@@ -161,6 +163,7 @@ static func picture(name: String, size := 20.0, color := Color.WHITE) -> Texture
 static func button(words: String, act: Callable, style := "normal", icon_of := "") -> Button:
 	var b := Button.new()
 	b.text = words
+	if style == "primary": style = "main"
 	if icon_of != "": b.icon = icon(icon_of)
 	if style != "normal": b.theme_type_variation = "Button" + style.capitalize()
 	return _pressed(b, act)
@@ -291,16 +294,23 @@ static func items(list: Variant, act := Callable(), columns := 0) -> UIItemGrid:
 static func item_name(item: String) -> String: return Items.NAMES.get(item, item.replace("_", " ").capitalize())
 
 ## What a tooltip shows about an item
-static func item_tip(item: String, more := []) -> Control:
+static func item_tip(item: String, more := [], facts := {}) -> Control:
 	var rows := []
 	if Items.FOOD.has(item):
 		var f: Array = Items.FOOD[item]
 		for r: Array in [["energy", f[0], "%d kcal"], ["protein", f[1], "%d g protein"], ["water", f[2], "%d%% water"]]:
 			if r[1] > 0.0: rows.append([r[0], r[2] % roundi(r[1])])
-	if Items.TOOLS.has(item): rows.append_array([["pain", "%d damage" % Items.TOOLS[item][0]], ["arrow", "%.1f m reach" % (Items.TOOLS[item][1] / Art.M)]])
+	if Items.TOOLS.has(item):
+		var hit: float = preload("res://scripts/making/workshop.gd").damage(item, facts)
+		rows.append_array([["pain", "%d base damage" % roundi(hit)], ["arrow", "%.1f m reach" % (Items.TOOLS[item][1] / Art.M)]])
+	if facts.has("wear"):
+		var part := clampf(1.0 - facts.wear, 0.0, 1.0)
+		rows.append(["craft", "%d%% condition" % roundi(part * 100.0), GOOD if part >= 0.50 else WARN if part >= 0.2 else BAD])
+	if not facts.get("of", []).is_empty():
+		rows.append(["leaf", " · ".join(facts.of.map(func(i: String) -> String: return item_name(i)))])
 	if Items.FUEL.has(item): rows.append(["fire", "%d s of fire" % Items.FUEL[item]])
 	var d: Dictionary = Items.DATA.get(item, {})
-	if d.has("weight"): rows.append(["load", "%.1f kg" % d.weight])
+	if d.has("weight") or facts.has("kg"): rows.append(["load", "%.2f kg" % facts.get("kg", d.get("weight", 0.0))])
 	if d.has("warmth"): rows.append(["warmth", "%+d°" % roundi(d.warmth)])
 	return tip(item_name(item), rows + more, d.get("about", ""))
 
@@ -317,7 +327,7 @@ static func tip(title: String, rows := [], about := "") -> Control:
 static func icon(name: String) -> Texture2D:
 	if not _icons.has(name):
 		var t: Texture2D
-		for p: String in ["res://art/icons/%s.png", "res://art/signs/%s.png"]:
+		for p: String in ["res://art/icons/preview_%s.png", "res://art/icons/%s.png", "res://art/signs/%s.png"]:
 			if ResourceLoader.exists(p % name):
 				t = load(p % name)
 				break

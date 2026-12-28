@@ -180,14 +180,18 @@ func _air(p: Vector2, wet: float) -> float:
 
 ## Air temperature in degrees Celsius
 func temperature(p: Vector2) -> float:
-	var t := _air(p, here.get("rain", 0.0) + here.get("snow", 0.0))
+	return temperature_in(p, here if p.distance_squared_to(looked) < 160.0 * 160.0 else weather_at(p))
+
+## Use the same front for air, precipitation and wind on a remote survivor.
+func temperature_in(p: Vector2, conditions: Dictionary) -> float:
+	var t := _air(p, conditions.get("rain", 0.0) + conditions.get("snow", 0.0))
 	match main.island.biome(p):
 		"volcano": t += 12.0
 		"lava": t += 40.0
 		"hot_springs": t += 9.0
 	for c: Vector2i in burning:
 		if ((Vector2(c) + Vector2(0.5, 0.5)) * CELL).distance_squared_to(p) < 40000.0: return t + 25.0
-	return t + here.get("heat", 0.0) * 4.0 - _power("eclipse") * 6.0
+	return t + conditions.get("heat", 0.0) * 4.0 - _power("eclipse") * 6.0
 
 func _look_around(dt: float) -> void:
 	here = weather_at(main.me.position)
@@ -528,13 +532,14 @@ func told(what: String, d: Variant) -> bool:
 
 func _draw_over() -> void:
 	for b: Array in bolts:
+		var strike: Vector2 = main.get_canvas_transform().affine_inverse() * main.screen_point(b[0])
 		if b[2] == null:
 			var t: float = b[1] / 1.3
-			var at: Vector2 = b[0] + Vector2(420, -760) * t
+			var at: Vector2 = strike + Vector2(420, -760) * t
 			for i in 10: over.draw_circle(at + Vector2(9, -16) * i * 1.6, 7.0 - i * 0.6, Color(1.0, 0.75 - i * 0.05, 0.35, 0.9 - i * 0.085))
 			continue
 		var pts := PackedVector2Array()
-		for p: Vector2 in b[2]: pts.append(b[0] + p)
+		for p: Vector2 in b[2]: pts.append(strike + p)
 		over.draw_polyline(pts, Color(0.6, 0.75, 1.0, 0.45 * b[1] / 0.28), 11.0)
 		over.draw_polyline(pts, Color(1, 1, 1, b[1] / 0.28), 3.0)
 

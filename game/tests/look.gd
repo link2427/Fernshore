@@ -334,27 +334,40 @@ func voices() -> void:
 func dress1() -> void:
 	main.host_game("Hosty", 31)
 	calm()
-	check("friend came", await until(func() -> bool: return main.players().size() == 2, 25.0))
+	var joined := await until(func() -> bool: return main.players().size() == 2, 25.0)
+	check("friend came", joined)
+	if not joined:
+		get_tree().quit(1)
+		return
 	main.ask("fx_look", {"skin": 4, "hair": 2, "tone": 1, "cloth": 5, "beard": false})
-	main.me.traits.clothes = {"body": "fur_coat"}
-	var f: Actor = main.players()[1]
-	check("I see the friend's choice", await until(func() -> bool: return f.traits.get("look", {}).get("skin", -1) == 1), f.traits)
-	await wait(2.5)
+	main.give(main.me, "fur_coat")
+	main.ask("craft_wear", "fur_coat")
+	# The client changes appearance only after seeing the coat. Wait for
+	# its reply before closing this island, even during a slow first load.
+	var id: int = main.players()[1].id
+	check("I see the friend's choice", await until(func() -> bool:
+		var f: Actor = main.actors.get(id)
+		return f != null and f.traits.get("look", {}).get("skin", -1) == 1 and f.traits.look.get("tone") == 3, 24.0))
 	main.stop()
 	get_tree().quit()
 
 func dress2() -> void:
 	await wait(3.0)
 	main.join_game("Buddy", "127.0.0.1")
-	check("in the world", await until(func() -> bool: return main.playing, 15.0))
-	main.ask("fx_look", {"skin": 1, "hair": 1, "tone": 3, "beard": true})
-	var h: Actor = main.actors.get(1)
+	var joined := await until(func() -> bool: return main.playing, 15.0)
+	check("in the world", joined)
+	if not joined:
+		get_tree().quit(1)
+		return
 	check("the host's look arrives", await until(func() -> bool:
-		h = main.actors.get(1)
-		return h != null and h.traits.get("look", {}).get("skin", -1) == 4), h.traits if h else "")
-	h = main.actors.get(1)      # what the test above found does not come out of it
-	check("and the coat", await until(func() -> bool: return h.layers.has("coat") and h.layers.coat.visible, 4.0))
-	await wait(2.0)      # so that the host gets to look too
+		var h: Actor = main.actors.get(1)
+		return h != null and h.traits.get("look", {}).get("skin", -1) == 4))
+	check("and the coat", await until(func() -> bool:
+		var h: Actor = main.actors.get(1)
+		return h != null and h.layers.has("coat") and h.layers.coat.visible, 4.0))
+	if main.playing:
+		main.ask("fx_look", {"skin": 1, "hair": 1, "tone": 3, "beard": true})
+		await until(func() -> bool: return not main.playing, 8.0)
 	get_tree().quit()
 
 ## Tracks behind those who walk, the menus, and how long a frame takes

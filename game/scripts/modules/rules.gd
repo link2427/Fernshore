@@ -13,7 +13,6 @@ const BEASTS := ["bite", "claw", "charge", "kick", "tail", "gore"]
 
 var mode := "standard"         # one of MODES; hardcore: death is for good
 var set_to: Dictionary = MODES.standard.duplicate()
-var had := {}                  # what every body held a moment ago
 
 ## Host, before the island is made. mine: the sliders of "custom"
 func choose(what: String, mine := {}) -> void:
@@ -25,21 +24,16 @@ func choose(what: String, mine := {}) -> void:
 
 func clear() -> void:
 	choose("standard")
-	had.clear()
+
+static func attack(how: Dictionary) -> bool:
+	return how.get("kind", "") in BEASTS or how.get("by") != null
 
 func hurt_player(_a: Actor, n: float, how: Dictionary) -> float:
 	var kind: String = how.get("kind", "")
-	if kind in BEASTS or how.get("by") != null: return n * set_to.danger
-	return n * (set_to.hunger if kind in ["hunger", "thirst", ""] else set_to.injury)
-
-func host_step(_dt: float) -> void:
-	for a: Actor in main.players():      # hunger and thirst: gives back, or takes, part of what was just used up
-		var now := [a.body.energy, a.body.water, a.body.protein]
-		var was: Array = had.get(a.id, now)
-		for i in 3:
-			var used: float = was[i] - now[i]
-			if used > 0.0 and used < 1.0: a.body.set(["energy", "water", "protein"][i], maxf(0.0, now[i] + used * (1.0 - set_to.hunger)))
-		had[a.id] = [a.body.energy, a.body.water, a.body.protein]
+	# The down timer has already accounted for the initial damage.
+	if kind == "too late": return n
+	if attack(how): return n * set_to.danger
+	return n * (set_to.hunger if kind in ["hunger", "thirst"] else set_to.injury)
 
 func host_tick() -> void:
 	for t: int in main.island.changed: if main.island.changed[t][0] <= 0 and not main.mod.nature.tends(t): main.island.changed[t][1] -= 0.5 * (set_to.growth - 1.0)

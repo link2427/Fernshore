@@ -1,0 +1,171 @@
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+
+#include "wild_land_height.gdshaderinc"
+
+uniform sampler2D grass : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D litter : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D sand : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D rock : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D history : repeat_disable, filter_linear;
+uniform sampler2D cover : repeat_disable, filter_linear, hint_default_white;
+uniform vec4 seasons; // spring, summer, autumn and lava rise
+
+void vertex() {
+	vec2 y = profile(UV);
+	VERTEX.y = y.x;
+	place = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	slope = gradient(UV, false);
+	NORMAL = slope;
+	inland = y.y + waterline.y - waterline.x;
+	depth = max(waterline.x, y.y + waterline.y) - y.x;
+}
+
+// Each material has two projections. The larger patches turn through 37 degrees
+// to break up repeating stones, fallen leaves and footprints.
+vec3 soil(sampler2D tex, vec2 p, float patches) {
+	vec2 turned = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
+	return mix(texture(tex, p / 5.8).rgb, texture(tex, turned / 8.3 + 0.27).rgb, patches);
+}
+
+void fragment() {
+	vec2 m = place.xz;
+	vec4 data = texture(fields, facts_uv(UV));
+	vec4 hill = texture(heights, relief_uv(UV));
+	vec3 up = normalize(slope);
+	float broad = noise_at(m * 0.013);
+	float patch = noise_at(m * 0.069);
+	float grit = noise_at(m * 0.29);
+	float grain = noise_at(m * 1.44);
+	float moss = patch + grit * 0.45 + grain * 0.18;
+	float blend = smoothstep(-0.11, 0.11, broad + patch * 0.26);
+	float h = data.r - waterline.x / 5.4 + patch * 0.017 + grit * 0.008;
+	float bank = data.b + waterline.y / 1.15 + patch * 0.12 + grit * 0.06;
+	vec2 coords = UV * 25.0 + 5.0 + vec2(patch, noise_at(m * 0.062 + 0.39)) * 1.25 + vec2(grit, grain) * 0.4;
+	vec4 ids = kinds(coords);
+	vec4 w = shares(coords);
+	float conifer = biome(ids, w, 3.0);
+	float glacier = biome(ids, w, 6.0);
+	float bog = biome(ids, w, 7.0);
+	float mangrove = biome(ids, w, 8.0);
+	float badlands = biome(ids, w, 9.0);
+	float salt = biome(ids, w, 10.0);
+	float tar = biome(ids, w, 11.0);
+	float hot = biome(ids, w, 13.0) + biome(ids, w, 17.0);
+	float springs = biome(ids, w, 14.0);
+	float heat = hill.a + seasons.a + patch * 0.25 + grit * 0.12;
+	float cold = data.a + climate.x + patch * 0.16 + grit * 0.06 + biome(ids, w, 4.0) * 0.09;
+	vec3 cracks = texture(cells, m / 12.0 + vec2(patch, grit) * 0.032).rgb;
+	float seam = 1.0 - smoothstep(0.005, 0.084, cracks.r);
+	vec3 s = soil(sand, m, blend);
+	vec3 g = soil(grass, m, blend);
+	vec3 l = soil(litter, m, blend);
+	vec3 r = soil(rock, m, blend);
+	float sand_wave = sin(m.y * 10.0 + m.x * 2.8 + patch * 13.0 + grit * 2.0);
+	s *= 1.0 + patch * 0.15 + grain * 0.065 + sand_wave * 0.025;
+	s *= mix(vec3(1.0, 1.015, 1.04), vec3(1.04, 1.02, 0.95), blend);
+	g *= (1.02 + broad * 0.52 + patch * 0.24) * mix(vec3(1.0), vec3(0.93, 1.13, 0.88), seasons.x);
+	float dryness = smoothstep(-0.06, 0.32, broad + moss * 0.58 + seasons.y * 0.14 - seasons.x * 0.11);
+	g *= mix(vec3(1.0), vec3(1.17, 1.045, 0.92), dryness);
+	g = mix(g, vec3(1.32, 1.02, 0.62) * dot(g, vec3(0.42, 0.48, 0.1)), seasons.z * 0.62);
+	g = mix(g, g * vec3(1.49, 1.13, 0.91), 1.0 - smoothstep(-0.48, -0.13, data.a + moss * 0.18));
+	l *= (1.15 + patch * 0.5) * mix(vec3(1.0), vec3(1.55, 1.04, 0.72), seasons.z);
+
+	// Forest floor, openings, cold high meadows and river banks.
+	float wooded = smoothstep(0.01, 0.18, data.g + moss * 0.21);
+	float glade = smoothstep(-0.16, 0.27, moss + broad * 0.2 - seasons.z * 0.12);
+	vec3 c = mix(g, mix(l, g * vec3(0.76, 0.74, 1.04), glade), wooded);
+	c = mix(c, mix(l * vec3(1.01, 0.91, 0.83), g * vec3(0.68, 0.72, 0.75), glade), conifer);
+	c = mix(c, mix(l * vec3(1.57, 1.52, 1.12), g * vec3(0.65, 0.98, 0.57), glade), biome(ids, w, 12.0));
+	c = mix(c, mix(g * vec3(0.98, 1.14, 0.94), r, smoothstep(0.14, 0.28, grit + patch * 0.67)), biome(ids, w, 5.0));
+	c = mix(s, c, smoothstep(0.062, 0.109, h + moss * 0.037));
+	vec3 mud = mix(l * 0.86, s * vec3(0.32, 0.33, 0.29), blend);
+	c = mix(c, mud, smoothstep(-0.49, -0.03, bank) * smoothstep(0.01, 0.09, h) * 0.9);
+	c = mix(c, mix(mud * 0.78, g * vec3(0.59, 0.78, 0.51), glade), bog);
+	c = mix(c, mix(s * vec3(0.61, 0.6, 0.52), l, glade), mangrove);
+	// Washed stone and gravel are visible through the shallow margins of streams.
+	vec3 shingle = texture(cells, m / 1.69 + vec2(grit, grain) * 0.048).rgb;
+	float pebble = smoothstep(0.06, 0.22, shingle.r) * smoothstep(0.24, 0.73, shingle.g + patch);
+	vec3 stones = mix(r * vec3(0.76, 0.81, 0.82), s * 0.67, pebble);
+	float margin = smoothstep(-0.69, -0.03, bank + moss * 0.52) * smoothstep(0.02, 0.092, h);
+	c = mix(c, stones, margin * (0.27 + 0.69 * pebble) * (1.0 - bog * 0.8));
+
+	// Stone, mineral and volcanic regions carry through the ledges.
+	float strata = sin(place.y * 14.0 + broad * 9.0 + patch * 2.0 + grit * 0.76);
+	vec3 clay = mix(vec3(0.59, 0.29, 0.18), vec3(0.83, 0.56, 0.35), 0.51 + strata * 0.36);
+	c = mix(c, clay * (0.42 + s.r * 0.42 + r.g * 0.44 + moss * 0.27 - 0.21 * seam), badlands);
+	vec3 pan = mix(vec3(0.64, 0.56, 0.47), vec3(0.69, 0.67, 0.62), smoothstep(-0.19, 0.16, broad + moss * 0.42));
+	pan *= 0.9 + cracks.g * 0.14 + moss * 0.15 + seam * 0.19;
+	pan *= 1.0 - 0.23 * (1.0 - smoothstep(0.0, 0.039, abs(cracks.r - 0.084)));
+	c = mix(c, pan, salt);
+	c = mix(c, mix(s * vec3(0.57, 0.46, 0.33), vec3(0.063, 0.053, 0.053), smoothstep(-0.76, -0.09, bank)), tar);
+	c = mix(c, r * vec3(0.55, 0.5, 0.51) * (0.92 + patch * 0.57 - seam * 0.26), hot);
+	vec3 mineral = mix(s * vec3(1.05, 1.15, 1.25), vec3(0.85, 0.52, 0.19), smoothstep(-0.69, -0.34, bank));
+	mineral = mix(mineral, vec3(0.53, 0.22, 0.09), smoothstep(-0.29, -0.11, bank));
+	c = mix(c, mineral * (0.96 + grit * 0.27), springs * smoothstep(-1.0, -0.6, bank));
+	vec3 shelf = texture(cells, m.yx / 35.0 + vec2(grit, patch) * 0.05).rgb;
+	float fissure = 1.0 - smoothstep(0.008, 0.068, shelf.r);
+	vec3 ice = mix(vec3(0.41, 0.55, 0.63), vec3(0.63, 0.68, 0.72), glade);
+	ice = mix(ice, vec3(0.17, 0.46, 0.63), clamp(fissure * 0.72 + seam * 0.21, 0.0, 1.0));
+	c = mix(c, ice, glacier);
+
+	// The cliff's two vertical projections follow its orientation.
+	float face = 1.0 - smoothstep(0.48, 0.88, up.y + moss * 0.12);
+	vec3 wall = mix(texture(rock, place.xy / 4.2).rgb, texture(rock, place.zy / 4.2).rgb, smoothstep(0.21, 0.79, abs(up.x)));
+	wall *= (0.99 + 0.105 * strata + 0.44 * patch) * vec3(1.03, 1.02, 0.96);
+	wall = mix(wall, clay * (0.75 + wall.r * 0.57), badlands);
+	wall = mix(wall, ice * (0.64 + wall.r * 0.84), glacier);
+	wall *= 1.0 - hot * 0.52 + salt * 0.46;
+	wall = mix(wall, g * vec3(0.67, 0.85, 0.55), (conifer + bog + wooded * 0.43) * glade * 0.48);
+	c = mix(c, wall, face);
+
+	// Existing saves remember worn tracks and burns. Snow sticks less readily
+	// to packed earth and slides away from the steepest slopes.
+	vec2 memory = texture(history, UV + vec2(grit, grain) * 0.012).rg;
+	float tread = smoothstep(0.10, 0.59, memory.x + (grit + grain * 0.33) * 0.29);
+	c = mix(c, mix(mud, s * 0.6, 0.6), tread * 0.9 * smoothstep(0.04, 0.1, h));
+	c = mix(c, r * vec3(0.212, 0.191, 0.18), smoothstep(0.13, 0.49, memory.y + moss * 0.23));
+	float lie = smoothstep(0.42, 0.86, up.y + grit * 0.2) * (1.0 - hot - springs) * (1.0 - tread * 0.78);
+	float snow = smoothstep(0.33, 0.44, cold) * lie * (1.0 - glacier * 0.75) * smoothstep(0.005, 0.069, h);
+	float drift = noise_at(m * vec2(0.028, 0.34) + vec2(patch, broad) * 0.077);
+	vec3 powder = vec3(0.60, 0.64, 0.68) * (1.0 + patch * 0.21 + drift * 0.16 + grit * 0.12 + grain * 0.068);
+	c = mix(c, powder, snow);
+	vec3 fresh = climate.w > 0.05 ? vec3(0.31, 0.29, 0.29) : powder;
+	c = mix(c, fresh, smoothstep(0.19, 1.0, climate.z + moss * 0.48) * lie * (0.81 - glacier * 0.53));
+	float damp = smoothstep(-0.19, -0.015, depth + moss * 0.11) * (1.0 - snow);
+	float puddle = climate.y * smoothstep(0.13, 0.21, moss + climate.y * 0.08) * lie * (1.0 - snow);
+	c *= 1.0 - 0.16 * climate.y * (1.0 - snow) - damp * 0.22;
+	c = mix(c, mix(c * 0.75, vec3(0.37, 0.5, 0.56), 0.34), puddle);
+
+	// Sun patterns move over the bed itself, under a separate sheet of water.
+	if (depth > 0.0) {
+		float t = elapsed * 0.04;
+		vec2 drift = vec2(noise_at(m * 0.095 + t), noise_at(m * 0.14 - t));
+		float ca = texture(cells, m / 7.8 + drift * 0.085 + t * 0.31).r;
+		float cb = texture(cells, m.yx / 9.1 - drift * 0.11 - t * 0.23).b;
+		float rays = exp(-min(ca * 19.0, cb * 25.0)) * exp(-depth * 0.98);
+		float reef = biome(ids, w, 15.0) * smoothstep(-0.03, 0.11, moss) * smoothstep(0.036, 0.29, depth);
+		vec3 coral = mix(vec3(0.77, 0.36, 0.28), vec3(0.30, 0.56, 0.48), smoothstep(0.24, 0.68, cracks.g));
+		c = mix(c, coral * (0.65 + cracks.r * 1.3), reef * 0.83);
+		c *= mix(vec3(1.0), vec3(0.64, 0.96, 0.88), smoothstep(0.0, 0.42, depth));
+		c *= 1.0 + rays * 0.47 * smoothstep(0.0, 0.14, depth) * (1.0 - climate.y * 0.8);
+	}
+
+	// Advect broken crust over emissive lava.
+	if (hill.a > -0.95 && heat > -0.48) {
+		vec2 flow = m + vec2(0.06, -0.18) * elapsed;
+		float crust = texture(cells, flow / 10.0 + vec2(grit, patch) * 0.063).r;
+		float open = smoothstep(-0.05, 0.045, heat);
+		float lava = (1.0 - smoothstep(0.025, 0.16 + open * 0.1, crust)) * smoothstep(-0.42, 0.0, heat);
+		c = mix(c, vec3(0.12, 0.07, 0.057), open * 0.82);
+		EMISSION = mix(vec3(1.0, 0.13, 0.021), vec3(1.0, 0.75, 0.13), lava * open) * (lava * 1.3 + open * 0.37);
+	}
+
+	float relief = (dot(c, vec3(0.3, 0.59, 0.11)) + grain * 0.19 + grit * 0.16) * (0.014 + face * 0.032);
+	NORMAL = bump(VERTEX, NORMAL, relief * (1.0 - puddle * 0.74));
+	// Leave headroom for the warm midday key light, especially on dry sand.
+	c = mix(vec3(dot(c, vec3(0.37, 0.51, 0.12))), c, 0.77);
+	ALBEDO = c * vec3(0.77, 0.79, 0.80) * texture(cover, UV).r;
+	ROUGHNESS = clamp(0.91 - damp * 0.36 - glacier * 0.38 - puddle * 0.71 - climate.y * 0.09, 0.14, 0.96);
+	SPECULAR = 0.23 + damp * 0.15 + puddle * 0.22;
+}
