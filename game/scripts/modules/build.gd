@@ -490,7 +490,13 @@ func pick(kind: String, like := {}) -> void:
 	main.hud.close_screen()
 	_new_ghost()
 
+func _redden(which: int) -> void:      # what would be taken down
+	for id: int in main.mod.objects.nodes:
+		var n: Node2D = main.mod.objects.nodes[id]
+		n.modulate = Color(Color(1.5, 0.5, 0.4) if id == which else Color.WHITE, n.modulate.a)
+
 func stop_placing() -> void:
+	if placing == "down": _redden(0)
 	placing = ""
 	if ghost: ghost.queue_free()
 	ghost = null
@@ -619,11 +625,13 @@ func mouse(e: InputEventMouseButton, aim: Vector2) -> bool:
 		if not o.is_empty(): main.ask("build_down", o.id)
 		return true
 	var t: int = turn % Buildings.KINDS[placing].get("turns", 1)
-	var at := snap(placing, p, t)
+	var at := snap(placing, _in_arm(p), t)
 	if not fits(main.me, placing, at, t): return true
 	main.ask("build_put", [placing, at, t, choice])
 	if not Buildings.KINDS[placing].has("snap"): stop_placing()
 	return true
+
+func _in_arm(p: Vector2) -> Vector2: return main.me.position + (p - main.me.position).limit_length(ARM - 34.0)
 
 func _under(p: Vector2) -> Dictionary:
 	for o: Dictionary in main.mod.objects.near(p + Vector2(0, 8), 34.0):
@@ -705,10 +713,10 @@ func _ghost_step() -> void:
 		return
 	var p: Vector2 = main.get_global_mouse_position()
 	if placing == "down":
-		for id: int in main.mod.objects.nodes: main.mod.objects.nodes[id].self_modulate = Color.WHITE
+		_redden(_under(p).get("id", 0))
 		return
 	var t: int = turn % Buildings.KINDS[placing].get("turns", 1)
-	ghost.position = snap(placing, p, t)
+	ghost.position = snap(placing, _in_arm(p), t)
 	ghost.modulate = Color(0.75, 1.1, 0.75, 0.75) if fits(main.me, placing, ghost.position, t) else Color(1.3, 0.45, 0.40, 0.65)
 
 ## The roof over your head goes away, and so does a wall you stand behind

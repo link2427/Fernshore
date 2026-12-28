@@ -171,6 +171,12 @@ func bag() -> void:
 	check("not from afar", o.data.bag.berries == 8)
 	await done("bag")
 
+func _button() -> InputEventMouseButton:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = true
+	return e
+
 func build() -> void:
 	await start()
 	var b: Build = main.mod.build
@@ -213,6 +219,22 @@ func build() -> void:
 	check("taken down, some comes back", main.mod.objects.of("wall").is_empty() and main.mod.objects.of("pile").size() == 1)
 	for bad: Variant in [null, 3, ["wall"], ["x", m, 0, {}], ["wall", Vector2(NAN, 0), 0, {}], ["wall", m, "a", {}], ["wall", m + Vector2(4000, 0), 0, {}]]: await ask("build_put", bad)
 	check("bad requests do nothing", main.mod.objects.of("wall").is_empty())
+	await stand(m)
+	b.pick("chest")
+	b.mouse(_button(), Vector2(0, -70))
+	await wait(0.2)
+	check("placed with a click", main.mod.objects.of("chest").size() == 1 and b.placing == "" and b.ghost == null)
+	b.pick("palisade")
+	b.press(KEY_R)
+	b.mouse(_button(), Vector2(900, 0))
+	await wait(0.2)
+	check("turned, within reach, and there is more", main.mod.objects.of("palisade").size() == 1 and main.mod.objects.of("palisade")[0].data.t == 1 and b.placing == "palisade")
+	b.press(KEY_ESCAPE)
+	b.pick("down")
+	b.mouse(_button(), main.mod.objects.of("palisade")[0].pos - main.me.position)
+	await wait(0.2)
+	check("taken down with a click", main.mod.objects.of("palisade").is_empty())
+	b.stop_placing()
 	var br := put("bridge", m)
 	b._index(true)
 	check("a bridge carries", b.passable(main.me, br.pos) == 1)
@@ -477,19 +499,23 @@ func look() -> void:
 	for k: String in Catalogue.SKILLS: main.mod.craft.of(main.me).skills[k] = 0.4
 	var m := meadow()
 	await stand(m)
+	await wait(1.5)
+	for t: Node2D in main.spots.values():
+		if t.position.distance_to(m) < 330.0: t.hide()
 	main.me.bag = {}
 	give({"digging_stick": 1})
+	wise()
 	main.clock = 0.4
-	var row := [["hut", Vector2(-150, -40)], ["firepit", Vector2(0, -90)], ["hearth", Vector2(60, -90)], ["oven", Vector2(120, -90)], ["kiln", Vector2(0, 70)], ["forge", Vector2(70, 70)], ["anvil", Vector2(125, 70)], ["drying_rack", Vector2(-60, 90)], ["chest", Vector2(-140, 60)], ["well", Vector2(165, -40)], ["workbench", Vector2(165, 20)], ["bed", Vector2(-160, 100)], ["jars", Vector2(-110, 30)], ["torch_stand", Vector2(30, -40)], ["beehive", Vector2(-40, -110)], ["leanto", Vector2(60, 125)], ["plot", Vector2(-26, 20)], ["plot", Vector2(26, 20)]]
+	var row := [["hut", Vector2(-150, -40)], ["firepit", Vector2(0, -90)], ["hearth", Vector2(60, -90)], ["oven", Vector2(120, -90)], ["kiln", Vector2(0, 95)], ["forge", Vector2(70, 70)], ["anvil", Vector2(125, 70)], ["drying_rack", Vector2(-60, 90)], ["chest", Vector2(-140, 60)], ["well", Vector2(165, -40)], ["workbench", Vector2(165, 20)], ["bed", Vector2(-120, 105)], ["jars", Vector2(-110, 30)], ["torch_stand", Vector2(30, -40)], ["beehive", Vector2(-40, -110)], ["leanto", Vector2(60, 125)], ["plot", Vector2(-26, 20)], ["plot", Vector2(26, 20)], ["plot", Vector2(-78, 20)]]
 	for r: Array in row: main.ask("build_put", [r[0], b.snap(r[0], m + r[1], 0), 0, {}])
 	for o: Dictionary in main.mod.objects.all.values():
 		if o.kind == "torch_stand": continue
 		o.data.left = {}
 		b._finish(o)
 		if Buildings.KINDS[o.kind].has("burn"): o.data.burn = b.now() + 400.0
-		if o.kind == "plot": o.data.merge({"crop": "grain" if o.pos.x < m.x else "squash", "grow": 1.0, "wet": true, "water": 1.0})
+		if o.kind == "plot": o.data.merge({"crop": "grain" if o.pos.x < m.x - 30.0 else "beans" if o.pos.x < m.x else "squash", "grow": 1.0, "wet": true, "water": 1.0})
 		main.mod.objects.changed(o.id)
-	print("placed ", main.mod.objects.all.size())
+	print("not placed: ", row.map(func(r: Array) -> String: return r[0]).filter(func(k: String) -> bool: return k != "hut" and main.mod.objects.of(k).is_empty()))
 	main.me.bag = {}
 	give({"stick": 12, "wood": 20, "stone": 9, "flint": 3, "obsidian": 1, "fibre": 22, "leather": 4, "hide": 2, "sinew": 5, "raw_meat": 3, "tuber": 4, "greens": 3, "berries": 9, "mushroom": 2, "clay_pot": 1, "axe": 1, "spear": 1, "knife": 1, "fur_coat": 1, "leather_boots": 1, "back_basket": 1, "waterskin_clean": 1, "herb": 4, "clay": 12, "bone": 3, "feather": 6, "copper_ore": 2, "charcoal": 3, "honey": 1, "bandage": 2, "bow": 1, "arrow": 12, "hammer": 1})
 	main._make(main.me, "campfire")
@@ -505,8 +531,10 @@ func look() -> void:
 	await shot("inside")
 	main.me.position = m + Vector2(20, -60)
 	main.clock = 0.97
+	main.hud.hide()
 	await wait(1.0)
 	await shot("camp_night")
+	main.hud.show()
 	main.clock = 0.4
 	main.mod.craft.of(main.me).book = {"meat_stew": ["pot", {"raw_meat": 1, "tuber": 1}], "cooked_meat": ["fire", {"raw_meat": 1}], "berry_jam": ["pot", {"berries": 3}]}
 	for s: String in ["bag", "craft", "build", "cook"]:
@@ -523,6 +551,27 @@ func look() -> void:
 	await wait(0.6)
 	await shot("screen_skills")
 	main.hud.close_screen()
+	for id: int in main.mod.objects.all.keys(): main.mod.objects.remove(id)
+	var c := Buildings.CELL
+	row = [["longhouse", Vector2(-60, -60)], ["watchtower", Vector2(150, -20)], ["cellar", Vector2(150, 90)], ["smokehouse", Vector2(-170, 60)], ["tanning_rack", Vector2(-110, 90)], ["loom", Vector2(-50, 80)], ["pit_trap", Vector2(20, 90)], ["snare", Vector2(70, 100)], ["deadfall", Vector2(90, 50)], ["spikes", Vector2(30, 50)], ["sledge", Vector2(-40, 130)], ["nest_box", Vector2(-160, 130)], ["knapping_stone", Vector2(-90, 40)], ["herb_table", Vector2(-10, 40)]]
+	for k in 7: row.append(["gate" if k == 3 else "palisade", Vector2((k - 3) * c.x, 160)])
+	for r: Array in row:
+		main.me.position = m + r[1] * 0.5
+		main.ask("build_put", [r[0], b.snap(r[0], m + r[1], 0), 0, {}])
+	var missing := row.map(func(r: Array) -> String: return r[0]).filter(func(k: String) -> bool: return not Buildings.KINDS.has(k) or not Buildings.KINDS[k].has("parts") and main.mod.objects.of(k).is_empty())
+	print("not placed: ", missing)
+	for o: Dictionary in main.mod.objects.all.values():
+		o.data.left = {}
+		b._finish(o)
+		main.mod.objects.changed(o.id)
+	main.me.position = m + Vector2(60, 20)
+	await wait(1.0)
+	main.hud.hide()
+	await shot("camp_two")
+	main.hud.show()
+	b.pick("wall")
+	await wait(0.3)
+	await shot("ghost")
 	main.stop()
 	Saves.erase(main.number)
 	get_tree().quit()

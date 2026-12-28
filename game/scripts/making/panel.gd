@@ -51,6 +51,7 @@ static func needs(a: Actor, need: Dictionary, choice: Dictionary, again: Callabl
 			rows.append(_need(k, have, need[k], [slot(k, 1)]))
 			continue
 		var can: Array = Items.with_tag(k.substr(1)).filter(func(i: String) -> bool: return a.bag.get(i, 0) > 0)
+		can = can.filter(func(i: String) -> bool: return a.bag[i] >= need[k]) + can.filter(func(i: String) -> bool: return a.bag[i] < need[k])
 		var picked: String = used.get(k, choice.get(k, can[0] if not can.is_empty() else Items.with_tag(k.substr(1))[0]))
 		var slots := []
 		for i: String in can.slice(0, 6):

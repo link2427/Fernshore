@@ -31,7 +31,7 @@ func of(a: Actor) -> Dictionary:
 
 func begin() -> void:
 	main.hud.add_screen("bag", {"title": "Bag", "key": KEY_I, "build": bag_screen.build, "refresh": bag_screen.refresh})
-	main.hud.add_screen("craft", {"title": "Make", "key": KEY_C, "build": craft_screen.build, "refresh": craft_screen.refresh})
+	main.hud.add_screen("craft", {"title": "Craft", "key": KEY_C, "build": craft_screen.build, "refresh": craft_screen.refresh})
 	if main.hosting: dirty[1] = true
 
 func clear() -> void:
