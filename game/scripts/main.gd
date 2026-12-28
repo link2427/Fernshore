@@ -2,10 +2,11 @@ extends Node2D
 ## Runs a game. One player hosts: their computer decides everything except where the friend walks.
 ## Messages: a player asks the host with ask(), the host answers with tell() or tell_all().
 
-const VERSION := "0.4"
-const DAY := 480.0             # seconds in a full day and night
-const WALK := 125.0
-const RUN := 200.0
+const VERSION := "0.5"
+const DAY := Body.DAY             # seconds in a full day and night
+const WALK := 46.0             # units a second; 26 are a metre
+const RUN := 104.0
+const GRIP := 210.0            # how quickly players start, stop and change direction
 const USE_WAIT := 0.45
 const SAVE_EVERY := 60.0
 const ZOOM := 1.35
@@ -253,7 +254,7 @@ func moved(at: Vector2, turn: int, moving: bool, running: bool) -> void:
 	var a: Actor = actors.get(multiplayer.get_remote_sender_id())
 	if a == null or a.dead or not at.is_finite(): return
 	a.goal = at.limit_length(island.edge)
-	a.turn = posmod(turn, 8)
+	a.turn = posmod(turn, 16)
 	a.moving = moving
 	a.running = running and moving
 
@@ -585,7 +586,7 @@ func _host_step(dt: float) -> void:
 			e[1] -= 0.5
 			if e[1] <= 0.0: tell_all("left", [t, Items.THINGS[e[2]].left])
 		for f: int in fires.keys():
-			var left: float = fires[f].fuel - 0.5
+			var left: float = fires[f].fuel - 0.3
 			# An empty fire can be lit again for two minutes, then it is gone
 			if fires[f].fuel <= 0.0:
 				fires[f].set_meta("cold", fires[f].get_meta("cold", 0.0) + 0.5)
@@ -611,7 +612,7 @@ func _my_step(dt: float) -> void:
 			ask("use")
 	walk(way, Input.is_physical_key_pressed(KEY_SHIFT), dt)
 	see_through(dt)
-	camera.position = camera.position.lerp(me.position + Vector2(0, -20), 1.0 - exp(-9.0 * dt))
+	camera.position = camera.position.lerp(me.position + Vector2(0, -20), 1.0 - exp(-6.0 * dt))
 	var r := {} if me.dead else in_reach(me)
 	hint = "" if r.is_empty() else "E   " + r.say
 
@@ -635,12 +636,17 @@ func walk(way: Vector2, run: bool, dt: float) -> void:
 	me.wind = clampf(me.wind + (-7.0 if me.running else 7.0 if me.moving else 14.0) * dt, 0.0, most)
 	if me.wind <= 0.0: me.winded = true      # out of breath: walk until some is back
 	elif me.wind > most * 0.25: me.winded = false
-	if not me.moving: return
-	var speed := (RUN if me.running else WALK) * me.body.speed()
-	if island.ground(me.position) in [Island.SHALLOW, Island.RIVER]: speed *= 0.6
-	me.position = island.slide(me.position, way.limit_length(1.0) * speed * minf(dt, 0.05))
+	var fast := (RUN if me.running else WALK) * me.body.speed()
+	if island.ground(me.position) in [Island.SHALLOW, Island.RIVER]: fast *= 0.6
+	dt = minf(dt, 0.05)
+	var step := me.push(way.limit_length(1.0) * fast if me.moving else Vector2.ZERO, GRIP, dt) * dt
+	if me.dead: me.speed = Vector2.ZERO
+	if me.moving: me.face(way)
+	if me.speed.length() < 0.5: return
+	var before := me.position
+	me.position = island.slide(before, step)
 	me.goal = me.position
-	me.face(way)
+	if me.position.distance_to(before) < step.length() * 0.3: me.speed *= 0.5      # walked into something
 
 func swing_at(aim: Vector2) -> void:
 	me.face(aim)

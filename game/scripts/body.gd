@@ -1,10 +1,11 @@
 class_name Body extends RefCounted
 ## What food does to a player. The host works it out; it is saved with the island.
 ## Food goes to the stomach, is digested into energy and protein, and what is left over or
-## missing slowly changes the body. All rates are per second; a full day is 480 seconds.
+## missing slowly changes the body. All rates are per second; a full day is 900 seconds.
 
-const DAY := 480.0
+const DAY := 900.0
 const REST := 900.0 / DAY         # calories burned doing nothing
+const DIGEST := 0.18              # room freed in the stomach
 const FAT_CAL := 900.0            # calories in a kilo of fat (far less than in real life, so you see it change)
 const ENERGY_MAX := 1500.0
 const STORE_ABOVE := 1100.0       # more than this and the rest turns into fat
@@ -39,38 +40,38 @@ func eat(calories: float, prot: float, drink: float, size: float) -> void:
 
 ## One swing, chop or pull
 func effort(n: float) -> void:
-	energy = maxf(0.0, energy - 3.0 * n)
-	work = minf(100.0, work + 0.7 * n)
+	energy = maxf(0.0, energy - 1.6 * n)
+	work = minf(100.0, work + 0.37 * n)
 
 func step(dt: float, moving: bool, running: bool) -> void:
 	# digesting
 	if full > 0.0:
-		var part := minf(1.0, 0.33 * dt / full)
+		var part := minf(1.0, DIGEST * dt / full)
 		energy += gut_cal * part
 		protein = minf(PROTEIN_MAX, protein + gut_protein * part)
 		gut_cal -= gut_cal * part
 		gut_protein -= gut_protein * part
-		full = maxf(0.0, full - 0.33 * dt)
+		full = maxf(0.0, full - DIGEST * dt)
 	# burning: a heavier body needs more
-	var burn := REST * weight() / 71.0 + (2.4 if running else 0.7 if moving else 0.0)
+	var burn := REST * weight() / 71.0 + (1.25 if running else 0.4 if moving else 0.0)
 	if energy < HUNGRY and fat > LEAN:      # fat covers most of what is missing, not all
 		var from_fat := burn * 0.85 * dt
 		fat = maxf(LEAN, fat - from_fat / FAT_CAL)
 		energy += from_fat
 	energy = maxf(0.0, energy - burn * dt)
 	if energy > STORE_ABOVE:
-		var spare := minf(energy - STORE_ABOVE, 4.0 * dt)
+		var spare := minf(energy - STORE_ABOVE, 2.2 * dt)
 		energy -= spare
 		fat = minf(45.0, fat + spare / FAT_CAL)
 	energy = minf(energy, ENERGY_MAX)
-	water = maxf(0.0, water - dt * (0.185 + (0.16 if running else 0.0)))
+	water = maxf(0.0, water - dt * (0.10 + (0.10 if running else 0.0)))
 	# muscles
 	protein = maxf(0.0, protein - 45.0 / DAY * dt)
-	if running: work = minf(100.0, work + 0.10 * dt)
+	if running: work = minf(100.0, work + 0.055 * dt)
 	if growing():
-		work = maxf(0.0, work - 0.12 * dt)
-		protein = maxf(0.0, protein - 0.06 * dt)
-		muscle += 0.0065 * clampf((48.0 - muscle) / 20.0, 0.0, 1.0) * dt
+		work = maxf(0.0, work - 0.065 * dt)
+		protein = maxf(0.0, protein - 0.032 * dt)
+		muscle += 0.0035 * clampf((48.0 - muscle) / 20.0, 0.0, 1.0) * dt
 	elif energy <= 0.0: muscle -= (1.5 if fat > LEAN else 4.0) / DAY * dt
 	elif protein <= 0.0: muscle -= 1.5 / DAY * dt
 	elif work <= 0.0 and muscle > 25.0: muscle -= 0.4 / DAY * dt

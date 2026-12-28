@@ -102,78 +102,153 @@ vec2 person(vec3 p) {
 	return r;
 }
 
-float leg4(vec3 p, vec3 hip, vec3 knee, vec3 ft, float r) {
-	float d = smin(bone(p, hip, knee, r * 1.5, r), bone(p, knee, ft, r, r * 0.8), 0.06);
-	return smin(d, egg(p, ft + vec3(0, 0.015, 0.03), vec3(r * 1.15, 0.05, r * 1.4)), 0.03);
+// Skin made of small plates: x is the distance to the closest plate's middle, y how near the crack between two plates is
+vec2 scales(vec3 p) {
+	vec3 i = floor(p), f = fract(p); float a = 9.0, b = 9.0;
+	for (int x = -1; x < 2; x++) for (int y = -1; y < 2; y++) for (int z = -1; z < 2; z++) {
+		vec3 g = vec3(float(x), float(y), float(z)); vec3 h = i + g;
+		vec3 o = g + 0.5 + 0.38 * (vec3(hash(h), hash(h + 17.3), hash(h + 31.7)) * 2.0 - 1.0) - f;
+		float d = dot(o, o); if (d < a) { b = a; a = d; } else if (d < b) b = d;
+	}
+	return vec2(sqrt(a), sqrt(b) - sqrt(a));
 }
-// j: 0 body 1 head 2 tail tip 3..6 feet (front left, front right, back left, back right) 7 tail middle
+float dome(float z, vec3 c, vec3 r) { float k = (z - c.z) / r.z; return k * k < 1.0 ? c.y + r.y * sqrt(1.0 - k * k) : -9.0; }
+
+// Fernback, a heavy plant eater. j: 0 body 1 head 2 tail tip 3..6 feet (front left, front right, back left, back right) 7 tail middle
+float stump(vec3 p, vec3 hip, vec3 knee, vec3 ft, float r) {
+	vec3 ank = ft + vec3(0, 0.10, -0.015);
+	float d = smin(bone(p, hip, knee, r * 1.85, r * 1.36), bone(p, knee, ank, r * 1.34, r * 1.12), 0.05);
+	return smin(d, max(egg(p, ft + vec3(0, 0.02, 0.015), vec3(r * 1.08, 0.090, r * 1.20)), -p.y), 0.05);
+}
 vec2 fernback(vec3 p) {
 	vec3 b = j[0], hd = j[1];
-	float d = egg(p, b, vec3(0.36, 0.36, 0.70));
-	d = smin(d, egg(p, b + vec3(0, -0.02, -0.35), vec3(0.33, 0.34, 0.42)), 0.15);
-	d = smin(d, bone(p, b + vec3(0, 0.0, 0.5), hd + vec3(0, 0, -0.12), 0.21, 0.13), 0.14);
-	d = smin(d, egg(p, hd, vec3(0.125, 0.115, 0.2)), 0.06);
-	d = smin(d, egg(p, hd + vec3(0, -0.035, 0.17), vec3(0.085, 0.07, 0.10)), 0.05);
-	d = smin(d, bone(p, b + vec3(0, 0.0, -0.6), j[7], 0.22, 0.12), 0.14);
-	d = smin(d, bone(p, j[7], j[2], 0.12, 0.028), 0.06);
-	d = smin(d, leg4(p, b + vec3(-0.25, -0.08, 0.40), mix(b + vec3(-0.3, -0.1, 0.42), j[3], 0.5) + vec3(-0.04, 0, -0.05), j[3], 0.085), 0.08);
-	d = smin(d, leg4(p, b + vec3(0.25, -0.08, 0.40), mix(b + vec3(0.3, -0.1, 0.42), j[4], 0.5) + vec3(0.04, 0, -0.05), j[4], 0.085), 0.08);
-	d = smin(d, leg4(p, b + vec3(-0.25, -0.05, -0.42), mix(b + vec3(-0.3, -0.05, -0.42), j[5], 0.5) + vec3(-0.04, 0, 0.09), j[5], 0.10), 0.08);
-	d = smin(d, leg4(p, b + vec3(0.25, -0.05, -0.42), mix(b + vec3(0.3, -0.05, -0.42), j[6], 0.5) + vec3(0.04, 0, 0.09), j[6], 0.10), 0.08);
-	vec3 c = fract(p * 17.0) - 0.5;
-	d -= 0.010 * fbm(p * 7.0) + 0.004 * smoothstep(0.5, 0.15, length(c)) + 0.003 * noise(p * 48.0);
-	vec2 r = vec2(d, 20.0);
-	for (int i = 0; i < 9; i++) {          // two rows of leaf-like plates
-		float t = float(i) / 8.0, z = mix(0.62, -1.0, t);
-		float top = b.y + 0.33 * sqrt(max(0.05, 1.0 - z * z * 0.75)) - max(0.0, -z - 0.62) * 0.35;
-		float h = 0.10 + 0.17 * sin(3.14 * clamp(t * 0.95 + 0.07, 0.0, 1.0));
-		float sd = (i % 2 == 0) ? 1.0 : -1.0;
-		vec3 q = p - vec3(b.x + sd * 0.06, top + h * 0.55, b.z + z);
-		q.xy = rot(sd * 0.28) * q.xy; q.yz = rot(0.35) * q.yz;
-		float w = h * 0.52 * (1.0 - 0.55 * clamp(q.y / h, -0.2, 1.0));
-		float pl = egg(q, vec3(0), vec3(0.022, h, w)) - 0.006 * abs(sin(q.y * 55.0 + abs(q.z) * 60.0));
-		pl = max(pl * 0.7, length(q) - h * 1.06);
-		r = pick(r, vec2(pl, 21.0));
+	vec3 rc = b + vec3(0, 0.02, -0.04), rr = vec3(0.325, 0.345, 0.52), hc = b + vec3(0, 0.13, -0.40), hr = vec3(0.285, 0.345, 0.36), sc = b + vec3(0, -0.05, 0.36), sr = vec3(0.25, 0.27, 0.30);
+	float d = smin(egg(p, rc, rr), egg(p, hc, hr), 0.12);
+	d = smin(d, egg(p, sc, sr), 0.12);
+	vec3 nk = mix(b + vec3(0, 0.0, 0.55), hd, 0.55) + vec3(0, 0.035, 0);
+	d = smin(d, bone(p, b + vec3(0, -0.02, 0.50), nk, 0.185, 0.115), 0.12);
+	d = smin(d, bone(p, nk, hd + vec3(0, 0.01, -0.09), 0.112, 0.088), 0.06);
+	// long narrow head: cheeks, brow, beak
+	d = smin(d, egg(p, hd + vec3(0, 0.0, -0.02), vec3(0.088, 0.092, 0.135)), 0.04);
+	d = smin(d, bone(p, hd + vec3(0, 0.0, 0.05), hd + vec3(0, -0.035, 0.20), 0.066, 0.042), 0.045);
+	float ax = abs(p.x - hd.x);
+	d = smin(d, bone(vec3(ax, p.yz), vec3(0.058, hd.y + 0.062, hd.z - 0.02), vec3(0.046, hd.y + 0.050, hd.z + 0.075), 0.020, 0.014), 0.02);
+	d = -smin(-d, ball(vec3(ax, p.yz), vec3(0.092, hd.y + 0.026, hd.z + 0.032), 0.020), 0.02);
+	d = -smin(-d, ball(vec3(ax, p.yz), vec3(0.036, hd.y + 0.004, hd.z + 0.205), 0.010), 0.012);
+	// tail
+	d = smin(d, bone(p, b + vec3(0, 0.10, -0.62), j[7], 0.205, 0.105), 0.13);
+	d = smin(d, bone(p, j[7], j[2], 0.108, 0.026), 0.06);
+	// legs with real knees; the back pair is longer and stronger
+	float lg = min(stump(p, b + vec3(-0.21, -0.10, 0.40), mix(b + vec3(-0.25, -0.10, 0.40), j[3], 0.48) + vec3(-0.055, 0, -0.06), j[3], 0.076),
+		stump(p, b + vec3(0.21, -0.10, 0.40), mix(b + vec3(0.25, -0.10, 0.40), j[4], 0.48) + vec3(0.055, 0, -0.06), j[4], 0.076));
+	lg = min(lg, min(stump(p, b + vec3(-0.20, 0.04, -0.40), mix(b + vec3(-0.26, 0.0, -0.40), j[5], 0.50) + vec3(-0.02, 0, 0.10), j[5], 0.090),
+		stump(p, b + vec3(0.20, 0.04, -0.40), mix(b + vec3(0.26, 0.0, -0.40), j[6], 0.50) + vec3(0.02, 0, 0.10), j[6], 0.090)));
+	d = smin(d, lg, 0.075);
+	if (d < 0.06) {      // folds where the skin hangs, plates of hide, and larger studs along the flanks
+		float side = smoothstep(0.30, -0.10, p.y - b.y);
+		d += 0.0075 * side * (noise(vec3(p.x * 9.0, p.y * 9.0, p.z * 26.0 + 3.0 * noise(p * 5.0))) - 0.5);
+		d -= 0.010 * (fbm(p * 5.0) - 0.4);
+		vec2 v = scales(p * 34.0); d += 0.0028 * smoothstep(0.26, 0.0, v.y);
+		vec2 w = scales(p * 6.5 + 3.0); d -= 0.017 * smoothstep(0.30, 0.10, w.x) * smoothstep(-0.12, 0.10, p.y - b.y) * step(p.z, b.z + 0.45);
 	}
-	r = pick(r, vec2(min(ball(p, hd + vec3(0.105, 0.04, 0.06), 0.022), ball(p, hd + vec3(-0.105, 0.04, 0.06), 0.022)), 6.0));
+	vec2 r = vec2(d, 20.0);
+	for (int f = 3; f < 7; f++) for (int t = -1; t < 2; t++) {      // blunt nails
+		vec3 c = j[f] + vec3(float(t) * 0.050, -0.012, (f < 5 ? 0.100 : 0.116) - abs(float(t)) * 0.024);
+		r = pick(r, vec2(max(egg(p, c, vec3(0.026, 0.034, 0.030)), -p.y), 22.0));
+	}
+	for (int i = 0; i < 13; i++) {          // two staggered rows of plates, tallest over the hips
+		float t = float(i) / 12.0, z = mix(0.60, -1.22, t) + b.z;
+		float top = max(max(dome(z, rc, rr), dome(z, hc, hr)), dome(z, sc, sr));
+		vec3 tl = mix(b + vec3(0, 0.10, -0.62), j[7], clamp((b.z - 0.62 - z) / max(b.z - 0.62 - j[7].z, 0.01), 0.0, 1.0));
+		vec3 t2 = mix(j[7], j[2], clamp((j[7].z - z) / max(j[7].z - j[2].z, 0.01), 0.0, 1.0));
+		float cx = b.x;
+		if (z < b.z - 0.60) { cx = z < j[7].z ? t2.x : tl.x; top = max(top, z < j[7].z ? t2.y + 0.085 : tl.y + 0.15); }
+		if (z > b.z + 0.45) top = max(top, nk.y + 0.12);
+		float h = 0.055 + 0.135 * pow(sin(3.14 * clamp(t * 0.90 + 0.05, 0.0, 1.0)), 1.2);
+		float sd = i % 2 == 0 ? 1.0 : -1.0;
+		vec3 q = p - vec3(cx + sd * 0.055, top - 0.03, z);
+		q.xy = rot(sd * 0.24) * q.xy; q.yz = rot(0.30) * q.yz;
+		float u = clamp(q.y / (2.0 * h), 0.0, 1.0);
+		float w = h * 0.86 * pow(max(u + 0.10, 0.0), 0.35) * pow(1.0 - u, 0.72);
+		float pl = max(abs(q.z) - w, abs(q.x) - 0.021 * (1.0 - 0.75 * u) + 0.004 * smoothstep(0.35, 0.5, abs(fract(q.z * 26.0 + noise(q * 30.0) * 0.5) - 0.5)));
+		pl = max(pl, max(-q.y - 0.03, q.y - 2.0 * h));
+		r = pick(r, vec2(pl * 0.62 - 0.003, 21.0));
+	}
+	r = pick(r, vec2(ball(vec3(ax, p.yz), vec3(0.076, hd.y + 0.027, hd.z + 0.032), 0.019), 6.0));
 	return r;
 }
-// j: 0 body 1 neck 2 head 3 tail middle 4 tail tip 5,6,7 left knee, ankle, foot 8,9,10 right 11 mouth open (x)
+// Duskrunner, a lean hunter. j: 0 body 1 neck 2 head 3 tail middle 4 tail tip 5,6,7 left knee, ankle, foot 8,9,10 right 11 mouth open (x)
 vec2 duskrunner(vec3 p) {
 	vec3 b = j[0], n = j[1], hd = j[2];
-	float d = egg(p, b, vec3(0.20, 0.235, 0.46));
-	d = smin(d, egg(p, b + vec3(0, -0.03, 0.24), vec3(0.17, 0.21, 0.26)), 0.1);
-	d = smin(d, bone(p, b + vec3(0, 0.05, 0.34), n, 0.15, 0.095), 0.1);
-	d = smin(d, bone(p, n, hd + vec3(0, 0.0, -0.08), 0.095, 0.085), 0.06);
-	d = smin(d, egg(p, hd, vec3(0.088, 0.098, 0.15)), 0.05);
-	float up = egg(p, hd + vec3(0, 0.005, 0.20), vec3(0.056, 0.052, 0.18));
-	vec3 q = p - (hd + vec3(0, -0.05, 0.03)); q.yz = rot(j[11].x) * q.yz;
-	float jaw = egg(q, vec3(0, -0.012, 0.16), vec3(0.046, 0.026, 0.16));
-	d = smin(d, up, 0.045); d = smin(d, jaw, 0.016);
-	d = smin(d, bone(p, b + vec3(0, 0.03, -0.32), j[3], 0.15, 0.075), 0.1);
-	d = smin(d, bone(p, j[3], j[4], 0.075, 0.016), 0.05);
+	float d = egg(p, b + vec3(0, 0.0, 0.12), vec3(0.150, 0.205, 0.32));                       // ribs
+	d = smin(d, egg(p, b + vec3(0, 0.045, -0.13), vec3(0.120, 0.150, 0.27)), 0.10);           // narrow waist
+	d = smin(d, egg(p, b + vec3(0, 0.055, -0.22), vec3(0.128, 0.165, 0.20)), 0.08);           // hips
+	vec3 mid = mix(b + vec3(0, 0.06, 0.36), n, 0.55) + vec3(0, -0.035, 0.035);                // an S-shaped neck
+	d = smin(d, bone(p, b + vec3(0, 0.05, 0.30), mid, 0.135, 0.092), 0.10);
+	d = smin(d, bone(p, mid, n, 0.092, 0.072), 0.05);
+	d = smin(d, bone(p, n, hd + vec3(0, 0.0, -0.06), 0.072, 0.064), 0.05);
+	float ax = abs(p.x - hd.x); vec3 m = vec3(ax, p.y - hd.y, p.z - hd.z);
+	d = smin(d, egg(p, hd + vec3(0, 0.004, 0.0), vec3(0.070, 0.076, 0.115)), 0.035);          // back of the skull
+	d = smin(d, egg(vec3(m), vec3(0.036, -0.030, 0.02), vec3(0.036, 0.046, 0.075)), 0.03);    // jaw muscle
+	float up = bone(vec3(m.x * 1.12, m.y, m.z), vec3(0, 0.012, 0.07), vec3(0, -0.006, 0.315), 0.055, 0.030);
+	up = smin(up, bone(m, vec3(0, 0.040, 0.10), vec3(0, 0.020, 0.29), 0.020, 0.014), 0.03);     // ridge along the snout
+	vec3 q = p - (hd + vec3(0, -0.045, 0.02)); q.yz = rot(j[11].x) * q.yz;
+	float jaw = bone(vec3(q.x * 1.1, q.y * 1.35, q.z), vec3(0, -0.012, 0.02), vec3(0, -0.012, 0.275), 0.036, 0.021);
+	d = smin(d, up, 0.035); d = smin(d, jaw, 0.010);
+	d = smin(d, bone(m, vec3(0.050, 0.060, 0.005), vec3(0.040, 0.050, 0.115), 0.017, 0.011), 0.016);   // brow
+	d = -smin(-d, ball(m, vec3(0.076, 0.030, 0.062), 0.021), 0.016);                                     // eye socket
+	d = -smin(-d, egg(m, vec3(0.052, 0.012, 0.165), vec3(0.012, 0.018, 0.040)), 0.018);                // hollow before the eye
+	d = -smin(-d, ball(m, vec3(0.031, 0.012, 0.310), 0.008), 0.008);                                     // nostril
+	d = smin(d, bone(p, b + vec3(0, 0.06, -0.34), j[3], 0.122, 0.060), 0.09);
+	d = smin(d, bone(p, j[3], j[4], 0.060, 0.010), 0.04);
+	vec2 cl = vec2(1e3, 34.0);
 	for (int s = 0; s < 2; s++) {
 		float sg = s == 0 ? -1.0 : 1.0; int k = 5 + s * 3;
-		vec3 hip = b + vec3(sg * 0.13, -0.02, -0.12);
-		d = smin(d, bone(p, hip, j[k], 0.135, 0.07), 0.07);
-		d = smin(d, bone(p, j[k], j[k + 1], 0.066, 0.036), 0.04);
-		d = smin(d, bone(p, j[k + 1], j[k + 2], 0.034, 0.03), 0.02);
-		for (int t = -1; t < 2; t++) d = smin(d, bone(p, j[k + 2], j[k + 2] + vec3(float(t) * 0.055, -0.012, 0.14 - abs(float(t)) * 0.02), 0.026, 0.012), 0.015);
-		vec3 sh = b + vec3(sg * 0.15, -0.10, 0.36), el = sh + vec3(sg * 0.05, -0.15, -0.06);
-		d = smin(d, bone(p, sh, el, 0.045, 0.032), 0.05);
-		d = smin(d, bone(p, el, el + vec3(-sg * 0.02, -0.04, 0.17), 0.030, 0.018), 0.02);
+		vec3 hip = b + vec3(sg * 0.095, 0.02, -0.15), kn = j[k], an = j[k + 1], ft = j[k + 2];
+		float l = bone(p, hip, kn, 0.118, 0.055);                                               // thigh, with its muscle behind
+		l = smin(l, bone(p, hip + vec3(sg * 0.02, -0.02, -0.03), mix(hip, kn, 0.70) + vec3(0, -0.01, -0.035), 0.105, 0.055), 0.05);
+		l = smin(l, bone(p, kn, an, 0.050, 0.027), 0.035);
+		l = smin(l, egg(p, mix(kn, an, 0.26) + vec3(0, 0.0, -0.028), vec3(0.047, 0.078, 0.052)), 0.05);        // calf
+		l = smin(l, bone(p, an, ft, 0.029, 0.025), 0.022);
+		l = smin(l, ball(p, an, 0.034), 0.02);
+		for (int t = -1; t < 2; t++) {
+			vec3 e = ft + vec3(float(t) * 0.052, -0.010, 0.125 - abs(float(t)) * 0.025), h = mix(ft, e, 0.55) + vec3(0, 0.014, 0);
+			l = smin(l, smin(bone(p, ft, h, 0.024, 0.019), bone(p, h, e, 0.019, 0.014), 0.01), 0.014);
+			cl = pick(cl, vec2(bone(p, e, e + vec3(float(t) * 0.010, -0.010, 0.046), 0.012, 0.003), 34.0));
+		}
+		vec3 si = ft + vec3(-sg * 0.040, 0.040, 0.040);                                          // raised claw
+		l = smin(l, bone(p, ft + vec3(-sg * 0.02, 0.03, 0.0), si, 0.018, 0.014), 0.014);
+		cl = pick(cl, vec2(min(bone(p, si, si + vec3(0, 0.030, 0.036), 0.014, 0.010), bone(p, si + vec3(0, 0.030, 0.036), si + vec3(0, 0.004, 0.072), 0.010, 0.003)), 34.0));
+		d = smin(d, l, 0.055);
+		vec3 sh = b + vec3(sg * 0.118, -0.075, 0.33), el = sh + vec3(sg * 0.050, -0.135, -0.075), wr = el + vec3(-sg * 0.012, -0.015, 0.155);
+		float a = smin(bone(p, sh, el, 0.050, 0.030), bone(p, el, wr, 0.031, 0.020), 0.022);
+		for (int t = -1; t < 2; t++) {
+			vec3 e = wr + vec3(float(t) * 0.022, -0.045, 0.055);
+			a = smin(a, bone(p, wr, e, 0.014, 0.010), 0.012);
+			cl = pick(cl, vec2(bone(p, e, e + vec3(0, -0.034, 0.008), 0.009, 0.002), 34.0));
+		}
+		d = smin(d, a, 0.030);
 	}
-	d -= 0.008 * fbm(p * 9.0) + 0.0035 * noise(vec3(p.x * 70.0, p.y * 70.0, p.z * 26.0));
-	vec2 r = vec2(d, 30.0);
-	float cr = 1e3;                         // quills on neck and back
-	for (int i = 0; i < 8; i++) {
-		float t = float(i) / 7.0; vec3 c = t < 0.45 ? mix(hd + vec3(0, 0.075, -0.08), n + vec3(0, 0.09, -0.02), t / 0.45) : mix(n + vec3(0, 0.09, -0.02), b + vec3(0, 0.215, -0.05), (t - 0.45) / 0.55);
-		cr = min(cr, bone(p, c, c + vec3(0.012 * sin(float(i) * 4.0), 0.10 - 0.05 * t, -0.12), 0.016, 0.003));
+	if (d < 0.05) {
+		d += 0.0050 * smoothstep(0.20, -0.05, p.y - b.y) * (noise(vec3(p.x * 14.0, p.y * 14.0, p.z * 34.0 + 3.0 * noise(p * 7.0))) - 0.5);
+		d -= 0.0075 * (fbm(p * 8.0) - 0.4);
+		d += 0.0018 * smoothstep(0.28, 0.0, scales(p * 46.0).y);
+	}
+	vec2 r = pick(vec2(d, 30.0), cl);
+	float cr = 1e3;                         // a loose mane of thin quills
+	for (int i = 0; i < 18; i++) {
+		float t = float(i) / 17.0, sd = (float(i % 3) - 1.0);
+		vec3 c = t < 0.25 ? mix(hd + vec3(0, 0.060, -0.05), n + vec3(0, 0.062, -0.015), t / 0.25) : t < 0.6 ? mix(n + vec3(0, 0.062, -0.015), b + vec3(0, 0.180, 0.22), (t - 0.25) / 0.35) : mix(b + vec3(0, 0.180, 0.22), b + vec3(0, 0.205, -0.20), (t - 0.6) / 0.4);
+		c.x += sd * 0.022;
+		cr = min(cr, bone(p, c, c + vec3(sd * 0.030, 0.060 - 0.032 * t, -0.105 + 0.02 * t), 0.0085, 0.002));
 	}
 	r = pick(r, vec2(cr, 31.0));
-	float te = max(abs(length((p - hd - vec3(0, 0, 0.2)).xz * vec2(1.0, 0.33)) - 0.047) - 0.006, abs(p.y - hd.y + 0.050 - 0.012 * abs(sin(p.z * 85.0))) - 0.013);
-	if (p.z > hd.z + 0.08) r = pick(r, vec2(te * 0.6, 32.0));
-	r = pick(r, vec2(min(ball(p, hd + vec3(0.070, 0.040, 0.068), 0.021), ball(p, hd + vec3(-0.070, 0.040, 0.068), 0.021)), 33.0));
+	if (d < 0.06 && m.z > 0.09 && m.z < 0.32) {          // teeth along the edge of the lip
+		float w = mix(0.043, 0.024, (m.z - 0.08) / 0.24), k = abs(fract(m.z * 48.0) - 0.5);
+		float te = max(abs(ax - w) - 0.004, abs(m.y + 0.046 - 0.02 * (m.z - 0.08) - 0.006) - 0.016 * (1.0 - 1.7 * k));
+		r = pick(r, vec2(te * 0.5, 32.0));
+	}
+	r = pick(r, vec2(ball(m, vec3(0.056, 0.030, 0.062), 0.0195), 33.0));
 	return r;
 }
 vec2 rock(vec3 p) {
@@ -219,18 +294,41 @@ vec3 paint(float m, vec3 p, vec3 n, out float gloss) {
 	if (m < 11.5) { gloss = 0.5; return mix(vec3(0.16, 0.165, 0.18), vec3(0.33, 0.34, 0.36), fbm(q * 26.0)); }
 	if (m < 12.5) return vec3(0.33, 0.26, 0.15);
 	if (m < 13.5) return vec3(0.06, 0.04, 0.03);
-	if (m < 20.5) { float back = smoothstep(-0.12, 0.28, q.y - j[0].y + 0.10 * f); vec3 c = mix(vec3(0.40, 0.33, 0.20), vec3(0.17, 0.155, 0.075), back); c *= 0.72 + 0.6 * fbm(q * 13.0); c = mix(c, vec3(0.10, 0.12, 0.05), smoothstep(0.52, 0.66, fbm(q * 4.0 + 3.0)) * back); return c; }
-	if (m < 21.5) { float h = clamp((q.y - j[0].y - 0.30) * 3.0, 0.0, 1.0); return mix(vec3(0.075, 0.135, 0.035), vec3(0.24, 0.27, 0.07), h) * (0.75 + 0.5 * noise(q * vec3(30, 70, 60))); }
-	if (m < 30.5) {
-		float back = smoothstep(-0.13, 0.10, q.y - j[0].y + 0.08 * f - max(q.z - 0.4, 0.0) * 0.55);
-		vec3 c = mix(vec3(0.33, 0.25, 0.18), vec3(0.075, 0.062, 0.070), back);
-		float st = smoothstep(0.35, 0.75, sin(q.z * 21.0 + 2.2 * noise(q * 5.0)) * 0.5 + 0.5);
-		c = mix(c, vec3(0.27, 0.115, 0.045), st * back * 0.75); gloss = 0.24;
-		return c * (0.65 + 0.7 * noise(vec3(q.x * 60.0, q.y * 60.0, q.z * 20.0)));
+	if (m < 20.5) {      // hide: dark and mossy above, pale below, worn on the knees
+		float back = smoothstep(-0.20, 0.26, q.y - j[0].y + 0.16 * (f - 0.4));
+		vec3 c = mix(vec3(0.185, 0.145, 0.095), vec3(0.088, 0.080, 0.046), back);
+		float spot = fbm(q * 3.6 + 3.0);
+		c = mix(c, vec3(0.055, 0.056, 0.033), smoothstep(0.46, 0.60, spot) * back * 0.75);
+		c = mix(c, vec3(0.185, 0.160, 0.090), smoothstep(0.60, 0.72, fbm(q * 7.0 + 11.0)) * back * 0.6);
+		vec2 v = scales(q * 34.0); c *= (0.80 + 0.22 * smoothstep(0.0, 0.24, v.y)) * (0.66 + 0.68 * fbm(q * 11.0));
+		c = mix(c, vec3(0.13, 0.105, 0.08), smoothstep(0.34, 0.04, q.y) * 0.75);              // muddy feet
+		c = mix(c, vec3(0.075, 0.065, 0.055), smoothstep(0.13, 0.18, q.z - j[1].z) * step(j[1].z, q.z) * 0.85);      // horny beak
+		gloss = 0.12; return max(mix(vec3(dot(c, vec3(0.35, 0.5, 0.15))), c, 1.50), 0.0) * 1.12;
 	}
-	if (m < 31.5) return vec3(0.33, 0.12, 0.035);
-	if (m < 32.5) { gloss = 0.7; return vec3(0.62, 0.55, 0.42); }
-	if (m < 33.5) { gloss = 1.0; return vec3(0.75, 0.42, 0.03); }
+	if (m < 21.5) {      // horn plates, with growth lines and a warm edge
+		float h = clamp((q.y - j[0].y - 0.30) * 2.6, 0.0, 1.0); gloss = 0.22;
+		vec3 c = mix(vec3(0.085, 0.082, 0.048), vec3(0.215, 0.150, 0.075), h * h);
+		return c * (0.62 + 0.75 * noise(vec3(q.x * 30.0, q.y * 16.0, q.z * 70.0)));
+	}
+	if (m < 22.5) { gloss = 0.35; return vec3(0.17, 0.145, 0.11) * (0.8 + 0.4 * f); }
+	if (m < 30.5) {      // countershading, with broken dark bars on back and tail
+		float tail = smoothstep(-0.35, -0.9, q.z);
+		float back = smoothstep(-0.13, 0.13, q.y - j[0].y + 0.13 * (f - 0.4) - max(q.z - 0.4, 0.0) * 0.60 + tail * 0.05);
+		vec3 c = mix(vec3(0.245, 0.185, 0.120), vec3(0.135, 0.082, 0.044), back);
+		c = mix(c, vec3(0.066, 0.045, 0.030), smoothstep(0.10, 0.25, q.y - j[0].y + 0.08 * (f - 0.4) - max(q.z - 0.4, 0.0) * 0.60 + tail * 0.10) * 0.75);
+		float bar = noise(vec3(q.x * 2.0, q.y * 3.5, q.z * 13.0 + 1.6 * noise(q * 6.0)));
+		c = mix(c, vec3(0.040, 0.030, 0.025), smoothstep(0.56, 0.70, bar) * smoothstep(0.15, 0.8, back + tail * 0.4) * 0.85);
+		c *= 0.72 + 0.56 * fbm(q * 15.0);
+		vec2 v = scales(q * 46.0); c *= 0.80 + 0.22 * smoothstep(0.0, 0.24, v.y);
+		vec3 h = q - j[2];
+		c = mix(c, vec3(0.045, 0.034, 0.028), smoothstep(0.030, 0.0, abs(h.y - 0.025 + 0.10 * (h.z - 0.06))) * smoothstep(-0.12, 0.0, h.z) * smoothstep(0.26, 0.10, h.z) * 0.8);      // dark band through the eye
+		c = mix(c, vec3(0.10, 0.075, 0.055), smoothstep(0.30, 0.06, q.y) * 0.6);
+		gloss = 0.15; return max(mix(vec3(dot(c, vec3(0.35, 0.5, 0.15))), c, 1.45), 0.0) * 1.18;
+	}
+	if (m < 31.5) { gloss = 0.2; return mix(vec3(0.055, 0.036, 0.028), vec3(0.20, 0.075, 0.035), noise(q * 34.0)); }
+	if (m < 32.5) { gloss = 0.6; return vec3(0.50, 0.44, 0.33); }
+	if (m < 33.5) { gloss = 1.0; vec3 h = q - j[2] - vec3(0, 0.030, 0.066); return abs(h.z) < 0.0045 ? vec3(0.01) : vec3(0.55, 0.30, 0.03); }
+	if (m < 34.5) { gloss = 0.7; return vec3(0.045, 0.038, 0.034); }
 	if (m < 41.5) {
 		vec3 c = mix(vec3(0.15, 0.145, 0.135), vec3(0.36, 0.34, 0.31), fbm(q * 5.0 + seed)); c *= 0.8 + 0.4 * noise(q * 42.0);
 		c = mix(c, vec3(0.42, 0.42, 0.33), smoothstep(0.52, 0.75, fbm(q * 13.0 + 5.0)) * 0.35);          // lichen

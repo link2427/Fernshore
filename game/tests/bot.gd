@@ -77,7 +77,10 @@ func host() -> void:
 	check("friend made one too", await until(func() -> bool: return main.fires.size() == 2, 20.0), main.fires.size())
 	check("friend's axe is seen", await until(func() -> bool: return main.players()[1].hold == "axe", 20.0))
 	# hunting: a fernback right next to us
-	var a: Actor = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "fernback")[0]
+	var near_friend: Array = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "fernback" and not x.dead)
+	var buddy: Vector2 = main.players()[1].position
+	near_friend.sort_custom(func(x: Actor, y: Actor) -> bool: return x.position.distance_to(buddy) < y.position.distance_to(buddy))
+	var a: Actor = near_friend[0]
 	main.hold("spear")
 	await wait(0.6)
 	for i in 12:
@@ -229,6 +232,44 @@ func look() -> void:
 	print("[look] frames a second: normal view ", m / 2, ", whole map ", n / 2, "  errors ", fails)
 	get_tree().quit()
 
+## Both animals up close
+func beasts() -> void:
+	main.host_game("Hosty", 4242)
+	calm()
+	for a: Actor in main.actors.values(): if a != main.me: main.drop_actor(a.id)
+	var spot: Vector2 = main.me.position
+	for i in 600:
+		var p: Vector2 = main.island.land_near(main.animals.rng, main.island.start, 100.0, 2500.0)
+		if main.island.ground(p) == Island.GRASS and main.island.near(p, 90.0).is_empty(): spot = p
+	main.me.position = spot
+	main.camera.zoom = Vector2(2.6, 2.6)
+	main.scenery.fill(spot)
+	main.set_process(false)
+	main.camera.position = spot
+	for t: Thing in main.spots.values(): t.visible = t.position.distance_to(spot) > 260.0
+	var n := 0
+	for k: Array in [["fernback", -160, -70, 0, false], ["fernback", -150, 45, 6, true], ["fernback", 10, 95, 8, true], ["duskrunner", 130, -80, 8, true], ["duskrunner", 165, 20, 6, false], ["duskrunner", 25, -85, 2, true], ["duskrunner", 150, 100, 12, true]]:
+		var a: Actor = main.add_actor(-800 - n, k[0], spot + Vector2(k[1], k[2]))
+		a.turn = k[3]
+		a.moving = k[4]
+		a.facing = a.turn * TAU / 16.0
+		a.gait = 1 if a.moving else 0
+		a.pace = 20.0
+		a.walk = n * 1.7
+		a.mind = main.animals.fresh_mind(99.0)
+		n += 1
+	await wait(0.2)
+	await shot("beasts_day")
+	main._set_fire(1, spot + Vector2(40, 10), 300.0)
+	Thing.night = 1.0
+	main.tint.color = Color(0.17, 0.21, 0.36)
+	await wait(0.2)
+	await shot("beasts_night")
+	main.stop()
+	Saves.erase(main.number)
+	print("[beasts] failures: ", fails)
+	get_tree().quit()
+
 func press(key: Key, down: bool) -> void:
 	var e := InputEventKey.new()
 	e.physical_keycode = key
@@ -365,7 +406,7 @@ func save2() -> void:
 	check("friend is back", await until(func() -> bool: return main.players().size() == 2, 25.0))
 	var a: Actor = main.players()[1]
 	check("friend has their things and place", a.title == "Buddy" and a.bag == was.people.Buddy[0] and a.position.distance_to(was.people.Buddy[1]) < 60.0, a.bag)
-	check("game goes on", await until(func() -> bool: return main.me.body.water < 99.5, 5.0))
+	check("game goes on", await until(func() -> bool: return main.me.body.water < 99.5, 9.0))
 	await wait(3.0)
 	# damaged file: the spare is used
 	main.stop()
@@ -669,4 +710,119 @@ func apart2() -> void:
 	check("sees the host arrive", await until(func() -> bool: return main.actors[1].position.distance_to(main.me.position) < 200.0, 20.0))
 	print("[apart2] failures: ", fails)
 	await until(func() -> bool: return not main.playing, 10.0)
+	get_tree().quit()
+
+## Is the motion even? Measures every frame of a walk, a run, a turn and an animal, on both computers' terms
+func motion() -> void:
+	main.host_game("Hosty", 4242)
+	calm()
+	for a: Actor in main.actors.values(): if a != main.me: main.drop_actor(a.id)
+	var me: Actor = main.me
+	for i in 600:
+		var p: Vector2 = main.island.land_near(main.animals.rng, main.island.start, 100.0, 2500.0)
+		if main.island.ground(p) == Island.GRASS and main.island.near(p, 170.0).is_empty(): await stand(p)
+	main.scenery.fill(me.position)
+	main.set_process(false)
+	var dt := 1.0 / 60.0
+	var go := func(way: Vector2, run: bool, secs: float) -> Array:
+		var list := []
+		for i in int(secs / dt):
+			var p := me.position
+			main.walk(way, run, dt)
+			me._process(dt)
+			list.append([me.position.distance_to(p) / dt, me.facing, me.gait])
+		return list
+	me.set_process(false)
+	var spot := me.position
+	var w: Array = go.call(Vector2(1, 0), false, 1.5)
+	check("walking builds up", w[0][0] < 8.0 and w[5][0] < w[20][0] and absf(w[-1][0] - main.WALK * me.body.speed()) < 2.0 and w[-1][2] == 1, "%.0f  %.0f  %.0f units a second = %.1f m/s" % [w[0][0], w[5][0], w[-1][0], w[-1][0] / Art.M])
+	var u: Array = go.call(Vector2(1, 0), true, 1.0)
+	check("running builds up and looks like it", u[0][0] < u[10][0] and u[-1][2] == 2, "%.1f m/s" % (u[-1][0] / Art.M))
+	var t: Array = go.call(Vector2(-1, 0), false, 1.0)
+	var jump := 0.0
+	for i in range(1, t.size()): jump = maxf(jump, absf(angle_difference(t[i - 1][1], t[i][1])))
+	check("turns bit by bit", jump < 0.2 and absf(angle_difference(t[-1][1], PI)) < 0.1, "largest step %.2f" % jump)
+	var e: Array = go.call(Vector2.ZERO, false, 1.0)
+	check("comes to a stop", e[2][0] > 5.0 and e[-1][0] == 0.0 and e[-1][2] == 0)
+	# somebody else's screen: reports 16 times a second, and a little uneven
+	var other: Actor = main.add_player(77, "Buddy")
+	other.set_process(false)
+	other.position = spot
+	other.goal = spot
+	var seen := []
+	var clock := 0.0
+	var next := 0.0
+	for i in 240:
+		clock += dt
+		if clock >= next:
+			next += 0.06 + (0.012 if i % 3 == 0 else -0.006)
+			other.goal = spot + Vector2(main.WALK * clock, 0)
+			other.turn = 0
+		var p := other.position
+		other._process(dt)
+		if i > 60: seen.append(other.position.distance_to(p) / dt)
+	check("a friend glides evenly", seen.min() > main.WALK * 0.5 and seen.max() < main.WALK * 1.6, "%.0f to %.0f" % [seen.min(), seen.max()])
+	# a hunter chasing a walking player, and one who runs
+	me.set_process(true)
+	for run: bool in [false, true]:
+		me.position = spot
+		me.goal = spot
+		me.speed = Vector2.ZERO
+		me.wind = 100.0
+		me.winded = false
+		var d: Actor = main.add_actor(-900 - int(run), "duskrunner", spot + Vector2(-130, 0))
+		d.set_process(false)
+		d.facing = 0.0
+		d.turn = 0
+		d.mind = main.animals.fresh_mind(99.0)
+		var gap := []
+		var most := 0.0
+		for i in 60 * 5:
+			main.walk(Vector2(1, 0).rotated(sin(i * 0.01)), run, dt)
+			var f := d.facing
+			main.animals._duskrunner(d, dt)
+			d._process(dt)
+			most = maxf(most, absf(angle_difference(f, d.facing)))
+			gap.append(d.position.distance_to(me.position))
+		check("a hunter %s" % ("cannot catch a runner" if run else "catches a walker"), (gap[-1] > 90.0) if run else gap.min() < 40.0, "closest %d, at the end %d, turned %.2f at most" % [gap.min(), gap[-1], most])
+		main.drop_actor(d.id)
+	main.stop()
+	Saves.erase(main.number)
+	print("[motion] failures: ", fails)
+	get_tree().quit()
+
+## A strip of pictures of one turn while walking with a torch and running with a spear
+func film() -> void:
+	main.host_game("Hosty", 4242)
+	calm()
+	main.me.bag = {"spear": 1, "torch": 1, "axe": 1}
+	for i in 600:
+		var p: Vector2 = main.island.land_near(main.animals.rng, main.island.start, 100.0, 2500.0)
+		if main.island.ground(p) == Island.GRASS and main.island.near(p, 200.0).is_empty(): main.me.position = p
+	main.scenery.fill(main.me.position)
+	main.camera.zoom = Vector2(3, 3)
+	var out := Image.create(1440, 720, false, Image.FORMAT_RGB8)
+	for row in 3:
+		main.hold(["torch", "spear", "axe"][row])
+		var keys: Array = [KEY_D]
+		if row == 1: press(KEY_SHIFT, true)
+		if row < 2: press(keys[0], true)
+		await wait(0.9)
+		for k in 6:
+			if k == 2 and row < 2:
+				press(keys[0], false)
+				press(KEY_W, true)
+			if k == 0 and row == 2: main.swing_at(Vector2(30, 0))
+			await RenderingServer.frame_post_draw
+			var im := get_viewport().get_texture().get_image()
+			im.convert(Image.FORMAT_RGB8)
+			var at: Vector2 = get_viewport().get_screen_transform() * (main.me.get_global_transform_with_canvas().origin + Vector2(0, -40))
+			out.blit_rect(im, Rect2i(Vector2i(at) - Vector2i(120, 120), Vector2i(240, 240)), Vector2i(k, row) * 240)
+			await wait(0.07)
+		for k: Key in [KEY_D, KEY_W, KEY_A, KEY_SHIFT]: press(k, false)
+		await wait(0.6)
+	out.save_png("user://film.png")
+	main.stop()
+	Saves.erase(main.number)
+	print("[film] failures: ", fails)
 	get_tree().quit()

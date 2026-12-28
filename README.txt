@@ -1,4 +1,4 @@
-FERNSHORE  version 0.4
+FERNSHORE  version 0.5
 
 START      Double-click "Play Fernshore.bat". Nothing needs installing.
 
@@ -28,6 +28,8 @@ GOOD TO KNOW
   only grow if you eat enough protein (meat). Muscle makes you hit harder and run longer.
 - Eating more than you use makes you fat, which slows you down. Fat is also your reserve:
   it is burned when food runs out. Only berries means no protein, and you lose muscle.
+- A day lasts 15 minutes. People walk about 6 km/h and run about 14, and it takes a moment
+  to start, stop and turn, so leave early and plan your trips.
 - Running uses stamina. Duskrunners tire too, so keep going and you can get away.
 - The host's PC saves the island by itself every minute and when the host leaves or
   closes the game. Saved islands are in the start menu, the last one on top.

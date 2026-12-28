@@ -105,8 +105,8 @@ func fire_near(p: Vector2, reach: float) -> Vector2:
 func _fernback(a: Actor, dt: float) -> void:
 	var threat := closest(a, "duskrunner", 170.0)
 	if threat == null: threat = closest(a, "player", 260.0 if a.mind.panic > 0.0 else 62.0)
-	if threat: _go(a, a.position - threat.position, 150.0, dt)
-	else: _wander(a, 38.0, dt)
+	if threat: _go(a, a.position - threat.position, 78.0, dt)
+	else: _wander(a, 17.0, dt)
 
 func _duskrunner(a: Actor, dt: float) -> void:
 	a.mind.bite -= dt
@@ -115,12 +115,12 @@ func _duskrunner(a: Actor, dt: float) -> void:
 	var fire := fire_near(a.position, FIRE_FEAR)
 	if fire != Vector2.INF:
 		a.mind.prey = 0
-		_go(a, a.position - fire, 150.0, dt)
+		_go(a, a.position - fire, 80.0, dt)
 		return
 	if a.mind.panic > 0.0:
 		var by := closest(a, "player", 500.0)
 		if by:
-			_go(a, a.position - by.position, 175.0, dt)
+			_go(a, a.position - by.position, 92.0, dt)
 			return
 	var sight := lerpf(190.0, 380.0, main.dark())      # they see best in the dark
 	var prey: Actor = main.actors.get(a.mind.prey)
@@ -135,15 +135,15 @@ func _duskrunner(a: Actor, dt: float) -> void:
 	if a.mind.tired > 0.0 and prey and prey.position.distance_to(a.position) > 60.0: prey = null
 	if prey == null:
 		a.mind.prey = 0
-		_wander(a, 52.0, dt)
+		_wander(a, 27.0, dt)
 		return
 	a.mind.prey = prey.id
 	var d := prey.position - a.position
 	a.face(d)
 	if d.length() > 34.0:
-		_go(a, d, 168.0, dt)
+		_go(a, d, 88.0, dt)
 		return
-	a.moving = false
+	_rest(a, dt)
 	if a.mind.bite > 0.0: return
 	a.mind.bite = 1.4
 	main.tell_all("swing", a.id)
@@ -156,22 +156,40 @@ func _duskrunner(a: Actor, dt: float) -> void:
 func _wander(a: Actor, speed: float, dt: float) -> void:
 	a.mind["for"] -= dt
 	if a.mind["for"] <= 0.0:
-		a.mind["for"] = rng.randf_range(1.5, 5.0)
-		a.mind.way = Vector2.ZERO if rng.randf() < 0.45 else Vector2.from_angle(rng.randf() * TAU)
-	if a.mind.way == Vector2.ZERO: a.moving = false
+		a.mind["for"] = rng.randf_range(3.0, 9.0)
+		a.mind.way = Vector2.ZERO if rng.randf() < 0.45 else (a.ahead() if a.mind.way == Vector2.ZERO else a.mind.way).rotated(rng.randf_range(-1.6, 1.6))
+	if a.mind.way == Vector2.ZERO: _rest(a, dt)
 	elif not _go(a, a.mind.way, speed, dt): a.mind["for"] = 0.0
 
-## Walks towards `way`, turning aside at water. Returns false when it is stuck.
-func _go(a: Actor, way: Vector2, speed: float, dt: float) -> bool:
+const GRIP := {"fernback": 60.0, "duskrunner": 130.0}
+
+## Comes to a stop
+func _rest(a: Actor, dt: float) -> void:
+	a.moving = false
+	if a.speed.length() < 0.5: return
+	dt = minf(dt, 0.05)
+	a.position = main.island.slide(a.position, a.push(Vector2.ZERO, GRIP[a.kind] * 1.3, dt) * dt, 12.0)
+	a.goal = a.position
+
+## Heads for `way`, turning aside at water, in curves instead of corners. Returns false when it is stuck.
+func _go(a: Actor, way: Vector2, fast: float, dt: float) -> bool:
 	way = way.normalized() if way.length() > 0.01 else Vector2.RIGHT
+	dt = minf(dt, 0.05)
 	for turn: float in [0.0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2]:
 		var w := way.rotated(turn)
-		if not main.island.walkable(a.position + w * 26.0): continue
-		a.position = main.island.slide(a.position, w * speed * minf(dt, 0.05), 12.0)
+		if not main.island.walkable(a.position + w * 30.0): continue
+		# it walks where it is looking, and slows down for a sharp turn
+		var off := angle_difference(a.facing, w.angle())
+		a.face(w)
+		var heading := Vector2.from_angle(a.facing) if absf(off) > 0.25 else w
+		var before := a.position
+		var step := a.push(heading * fast * lerpf(1.0, 0.25, clampf((absf(off) - 0.4) / 1.6, 0.0, 1.0)), GRIP[a.kind], dt) * dt
+		a.position = main.island.slide(before, step, 12.0)
 		a.goal = a.position
 		a.moving = true
-		if turn == 0.0 or not a.moving: a.face(w)
-		else: a.face(a.ahead().lerp(w, 0.5))
+		# held up by a tree or a rock: go around it
+		if step.length() > 0.05 and a.position.distance_to(before) < step.length() * 0.35:
+			a.speed = way.orthogonal() * fast * 0.5 * (1.0 if a.id % 2 == 0 else -1.0)
 		return true
-	a.moving = false
+	_rest(a, dt)
 	return false
