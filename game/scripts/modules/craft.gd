@@ -119,7 +119,7 @@ func worn_by_use(a: Actor, item := "", much := 1.0) -> void:
 	main.give(a, item, -1)
 	if a.hold == item and a.bag.get(item, 0) <= 0: a.hold = ""
 	main.tell(a.id, "note", "%s broke" % Items.NAMES[item])
-	main.mod.sound.everywhere("hit", a.position, 0.7)
+	main.mod.sound.everywhere("crack", a.position)
 
 func work_out(used: Dictionary, need: Dictionary, a: Actor, what: String) -> Dictionary:
 	var f := {"of": [], "dmg": 1.0, "last": 1.0, "kg": 0.0, "wear": 0.0}
@@ -264,7 +264,6 @@ func _make(a: Actor, what: String, choice: Dictionary) -> void:
 		return
 	for k: String in used: main.give(a, used[k], -need[k])
 	learn(a, skill_for(what), 1.0 + need.size() * 0.3)
-	main.mod.sound.everywhere("craft", a.position)
 	if not place.is_empty(): main.mod.build.put_in_line(place, what, made, rule.time / (1.0 + 0.5 * skill(a, skill_for(what))), made_of)
 	else:
 		if Items.NAMES.has(what): receive(a, made, {what: [made_of]} if Items.TOOLS.has(what) else {})
@@ -397,7 +396,7 @@ func told(what: String, d: Variant) -> bool:
 			main.hud.update_screen()
 		"craft_open":      # [screen, object]
 			opened = d[1]
-			if main.hud.open != "": main.hud.close_screen()
+			main.hud.close_screen(false)
 			main.hud.toggle_screen(d[0])
 		_: return false
 	return true

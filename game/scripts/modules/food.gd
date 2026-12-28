@@ -29,7 +29,9 @@ func _ready() -> void:
 	Build.ACTS["well"] = {"say": func(a: Actor, _o: Dictionary) -> String: return "Fill waterskin" if a.bag.get("waterskin", 0) > 0 and a.body.water > 60.0 else "Drink",
 		"use": func(a: Actor, _o: Dictionary) -> void:
 			if a.bag.get("waterskin", 0) > 0 and a.body.water > 60.0: fill_skins(a, "waterskin_clean")
-			else: a.body.water = minf(100.0, a.body.water + 24.0)}
+			else:
+				a.body.water = minf(100.0, a.body.water + 24.0)
+				main.mod.sound.everywhere("drink", a.position)}
 	Build.ACTS["beehive"] = {"say": func(_a: Actor, o: Dictionary) -> String: return "Take honey" if grown(o, 0.7) > 0 else "", "use": _take_honey}
 	Build.ACTS["nest_box"] = {"say": func(_a: Actor, o: Dictionary) -> String: return "Take eggs" if grown(o, 0.45) > 0 and _tame_near(o.pos) else "",
 		"use": func(a: Actor, o: Dictionary) -> void: _collect(a, o, {"egg": grown(o, 0.45), "feather": 1}, "taming")}
@@ -115,7 +117,6 @@ func _cook(a: Actor, way: String, things: Dictionary) -> void:
 	craft.dirty[a.id] = true
 	if place.is_empty() or main.fires.values().any(func(f: Thing) -> bool: return f.fuel > 0.0 and way != "oven" and f.position.distance_to(a.position) < 90.0): craft.receive(a, good, {}, true)
 	else: main.mod.build.put_in_line(place, makes, good, 9.0)
-	main.mod.sound.everywhere("fire", a.position)
 	for m: Module in main.mod.values(): m.made(a, makes)
 
 # ------------------------------------------------------------ water
@@ -258,6 +259,7 @@ func use(a: Actor, r: Dictionary) -> bool:
 					main.mod.craft.learn(a, "fishing", 3.0)
 					main.mod.craft.worn_by_use(a)
 					main.mod.fx.everywhere("burst", "splash", a.traits.get("line", a.position))
+					main.mod.sound.everywhere("splash", a.traits.get("line", a.position), 1.1, 0.7)
 					_end_line(a)
 		_: return false
 	return true

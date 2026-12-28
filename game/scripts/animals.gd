@@ -328,9 +328,9 @@ func hurt(a: Actor, n: float, by: Actor, how := {}) -> void:
 	for k: Module in main.mod.values(): n = k.hurt_animal(a, n, by, how)
 	if n <= 0.0: return
 	a.hp -= n
-	main.tell_all("hurt", [a.id, a.position, roundi(n)])
+	# The next snapshot may arrive after this hit. A lethal blow gets only the death cry.
+	main.tell_all("hurt", [a.id, a.position, roundi(n), a.hp <= 0.0])
 	main.mod.fx.everywhere("burst", "blood", a.position, Vector2.UP, clampf(n / 30.0, 0.3, 1.5))
-	main.mod.sound.everywhere("hurt", a.position, s.voice, 1.0)
 	if kind != "poison": m.blood = minf(1.0, m.blood + n / s.hp * (0.5 if kind == "stone" else 1.1))
 	if n > s.hp * 0.08:
 		if part == "leg": m.limp = clampf(m.limp + n / s.hp * 1.8, 0.0, 0.85)
@@ -352,6 +352,7 @@ func _die(a: Actor, by: Actor) -> void:
 	a.dead = true
 	a.moving = false
 	a.back = 300.0
+	main.mod.sound.everywhere("die_" + a.kind, a.position, 1.0, 1.0, a.id)
 	var m := a.mind
 	if m.loot.is_empty() and not m.has("stripped"): m.loot = Species.of(a.kind).loot.duplicate()
 	if m.age < Species.GROWN:
@@ -774,13 +775,13 @@ func _wary(a: Actor, _t: float) -> bool:
 func _alarm(a: Actor, b: Actor) -> void:
 	var s := Species.of(a.kind)
 	if s.has("alarm"):
-		main.mod.sound.everywhere("call", a.position, s.voice, 2.0)
+		main.mod.sound.everywhere("call_" + a.kind, a.position, 1.0, 2.0, a.id)
 		noise(a.position, s.alarm, a)
 		for c in near(a.position, s.alarm):      # hunters know what it means
 			if Species.hunter(c.kind) and c.mind.get("full", 99.0) < 60.0:
 				c.mind.heard = b.position
 				c.mind.heard_for = 20.0
-	else: main.mod.sound.everywhere("call", a.position, s.voice, 0.8)
+	else: main.mod.sound.everywhere("call_" + a.kind, a.position, 1.0, 0.8, a.id)
 	var way := (a.position - b.position).normalized()
 	for c in near(a.position, 480.0):
 		if c.dead or c.kind != a.kind or c.mind.get("herd", 0) != a.mind.herd or c.mind.panic > 0.0: continue
@@ -807,7 +808,7 @@ func _stand(a: Actor, t: float) -> bool:
 	m.prey = b.id
 	if d < shy: m.mad += t * (3.0 if b.moving else 1.5)
 	if m.mad < 4.0:
-		if m.do != "threat": main.mod.sound.everywhere("growl", a.position, s.voice, 1.4)
+		if m.do != "threat": main.mod.sound.everywhere("growl_" + a.kind, a.position, 1.0, 1.4, a.id)
 		m.do = "threat"
 		pose(a, 2)
 		return true
@@ -836,7 +837,7 @@ func _charge(a: Actor, b: Actor, bluff: bool) -> void:
 	m["lead"] = 0.45      # it lowers its head first
 	m["hit"] = {}
 	pose(a, 2)
-	main.mod.sound.everywhere("growl", a.position, s.voice, 1.8)
+	main.mod.sound.everywhere("growl_" + a.kind, a.position, 1.0, 1.8, a.id)
 
 ## Finds prey, gets close, surrounds it, and lets go when the price is too high
 func _hunt(a: Actor, t: float) -> bool:
@@ -897,7 +898,7 @@ func _hunt(a: Actor, t: float) -> bool:
 		m.to = burn[0]
 		m.slot = burn[1] + 26.0
 		m.pace = s.walk * 1.3
-		if rng.randf() < t * 0.25: main.mod.sound.everywhere("growl", a.position, s.voice, 1.0)
+		if rng.randf() < t * 0.25: main.mod.sound.everywhere("growl_" + a.kind, a.position, 1.0, 1.0, a.id)
 		m.chase = 0.0
 		return true
 	if m.bite > 0.0 and gap < 70.0 and s.mass < 9.0:      # in and out
@@ -938,7 +939,7 @@ func _hunt(a: Actor, t: float) -> bool:
 		m.pace = s.walk * 1.5
 	else:
 		if m.do != "chase" and a.kind == "old_king":
-			main.mod.sound.everywhere("roar", a.position, 0.5, 2.0)
+			main.mod.sound.everywhere("call_old_king", a.position, 1.0, 2.0, a.id)
 			noise(a.position, 1500.0, a)
 		m.do = "chase"
 		m.pace = s.run
@@ -961,7 +962,7 @@ func _call_pack(a: Actor, prey: Actor) -> void:
 			b.mind.prey = prey.id
 			b.mind.peak = -4.0
 			n += 1
-	if n > 0: main.mod.sound.everywhere("call", a.position, s.voice, 1.4)
+	if n > 0: main.mod.sound.everywhere("call_" + a.kind, a.position, 1.0, 1.4, a.id)
 
 ## Wades in fresh water, taking fish and opportunistically striking near the bank.
 func _ambush(a: Actor, t: float) -> void:
@@ -1114,7 +1115,7 @@ func steal(a: Actor, goal: Dictionary) -> void:
 	if got == "": return
 	a.mind.carry = got
 	show(a, "carry", got, "")
-	main.mod.sound.everywhere("call", a.position, Species.of(a.kind).voice, 1.0)
+	main.mod.sound.everywhere("call_" + a.kind, a.position, 1.0, 1.0, a.id)
 	_flee(a, goal.at, 6.0)
 
 func drop(a: Actor) -> void:
@@ -1453,7 +1454,7 @@ func _duel(a: Actor, b: Actor) -> void:
 		m["for"] = 9.0
 		m.prey = k[1].id
 		m.mated = 300.0
-	main.mod.sound.everywhere("growl", a.position, Species.of(a.kind).voice, 1.5)
+	main.mod.sound.everywhere("growl_" + a.kind, a.position, 1.0, 1.5, a.id)
 
 # ------------------------------------------------------------ doing it
 func _act(a: Actor, t: float) -> void:
@@ -1511,7 +1512,7 @@ func _act(a: Actor, t: float) -> void:
 					if m.bite <= 0.0:
 						m.bite = rng.randf_range(0.9, 1.7)
 						main.tell_all("swing", a.id)
-						main.mod.sound.everywhere("hit", a.position, s.voice, 0.8)
+						main.mod.sound.everywhere("hit", a.position, clampf(s.voice, 0.75, 1.25), 0.8)
 				if m["for"] <= 0.0:
 					m.do = "idle"
 					var loser := a if rng.randf() < 0.5 else b
@@ -1579,7 +1580,6 @@ func _strike(a: Actor, prey: Actor) -> void:
 	m.chase = 0.0
 	m.strike = {"t": s.get("windup", 0.2), "id": prey.id}
 	main.tell_all("swing", a.id)
-	main.mod.sound.everywhere("roar" if a.kind == "old_king" else "bite", a.position, s.voice, 1.2)
 
 func _land(a: Actor, prey: Actor, charge := false) -> void:
 	var m := a.mind
@@ -1591,6 +1591,8 @@ func _land(a: Actor, prey: Actor, charge := false) -> void:
 	if main.mod.hunt.dodging(prey): return
 	var side := a.ahead().angle_to(d)
 	if m.eyes != 3 and rng.randf() < 0.65 and (m.eyes == 0 or (m.eyes == 1 and side > 0.0) or (m.eyes == 2 and side < 0.0)): return      # it does not see that side
+	if s.blow == "bite": main.mod.sound.everywhere("bite", prey.position, clampf(s.voice, 0.75, 1.25), 1.2)
+	elif s.blow == "stomp": main.mod.sound.everywhere("thump", prey.position, 0.8, 1.2)
 	var n: float = s.damage * lerpf(0.4, 1.0, clampf(m.age / Species.GROWN, 0.0, 1.0)) * (1.0 + 0.06 * m.scars) * rng.randf_range(0.9, 1.1)
 	if prey.kind != "player":
 		hurt(prey, n * (1.3 if charge else 1.1), a, {"kind": "bite", "part": "leg" if rng.randf() < 0.25 else "body"})

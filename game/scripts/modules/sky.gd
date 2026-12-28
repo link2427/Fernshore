@@ -239,7 +239,10 @@ func step(dt: float) -> void:
 		if bolt_wait <= 0.0:      # lightning somewhere behind the clouds
 			bolt_wait = rng.randf_range(4.0, 14.0)
 			flash = rng.randf_range(0.4, 0.8)
-			main.mod.sound.play("thunder", Vector2.INF, rng.randf_range(0.8, 1.1), 0.6)
+			var bearing := (-wind).angle() + rng.randf_range(-1.5, 1.5)
+			var distance := remap(flash, 0.4, 0.8, 2400.0, 950.0)
+			var cloud: Vector2 = main.me.position + Vector2.from_angle(bearing) * distance
+			main.mod.sound.play("thunder", cloud, 0.6 + flash * 0.5)
 
 func _shaders(light: Color, dt: float) -> void:
 	var g: ShaderMaterial = main.scenery.fine

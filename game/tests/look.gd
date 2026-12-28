@@ -1,5 +1,5 @@
 extends "res://tests/bot.gd"
-# parts: gallery, poses, play, walk, marks, voices, dress1+dress2
+# parts: gallery, poses, play, walk, marks, voices, mix, dress1+dress2
 ## The interface, the people, effects and sound. Pictures: run windowed, --bot=look:gallery and so on; add --size=2560x1440 for a bigger window.
 
 func _ready() -> void:
@@ -308,31 +308,139 @@ func marks() -> void:
 	print("[marks] failures: ", fails)
 	get_tree().quit()
 
-## Every recipe gives a sound that is not silent or broken, and every species its own voice
+## Check the imported sounds even when the test runs without an audio device.
 func voices() -> void:
 	await wait(0.2)
-	var all := {}
-	for n: String in ["click", "step_grass", "chop", "stone", "hit", "bird0", "splash", "heart"]: all[n] = Synth.once(n, 0)
-	for k: String in ["fernback", "duskrunner", "old_king"]: all["call_" + k] = Synth.creature(k, "call", 3.8 if k != "old_king" else 9.0, 0)
-	for n: String in all:
-		var top := 0.0
-		var sum := 0.0
-		for v: float in all[n]:
-			top = maxf(top, absf(v))
-			sum += v
-		if not (top > 0.5 and top <= 1.0) or is_nan(sum): check(n + " can be heard", false, top)
-	check("sounds can be made", true, all.size())
-	check("voices differ", all.call_fernback != all.call_duskrunner)
-	check("and stay the same", Synth.creature("fernback", "call", 3.8, 0) == all.call_fernback)
+	var bank: SoundBank = main.mod.sound.bank
+	bank.load_all()
+	var dump := "--dump" in OS.get_cmdline_user_args()
+	for n: String in SoundBank.SHOTS:
+		var variants: Array = bank.shots.get(n, [])
+		check(n + " variants loaded", not variants.is_empty() and variants.size() == SoundBank.SHOTS[n], variants.size())
+		for i in variants.size():
+			var wav := variants[i] as AudioStreamWAV
+			if not wav or wav.format != AudioStreamWAV.FORMAT_16_BITS or wav.loop_mode != AudioStreamWAV.LOOP_DISABLED:
+				check(n + " is a single 16-bit sound", false, i)
+				continue
+			var data := wav.data
+			var audible := false
+			for j in range(0, data.size(), 2):
+				if absi(data.decode_s16(j)) > 128:
+					audible = true
+					break
+			if not audible: check(n + " can be heard", false, i)
+			if dump: wav.save_to_wav("user://snd_%s%s.wav" % [n, "" if i == 0 else "_%d" % (i + 1)])
+	for n: String in SoundBank.LOOPS:
+		var amb := bank.loops.get(n) as AudioStreamOggVorbis
+		check(n + " repeats", amb != null and amb.loop and amb.get_length() > 0.0)
+	for n: String in SoundBank.MUSIC:
+		var cue := bank.music.get(n) as AudioStreamOggVorbis
+		check(n + " plays once", cue != null and not cue.loop and cue.get_length() > 0.0)
+	check("the full species catalogue is registered", Species.ALL.size() == Fossils.ALL.size())
+	var missing: Array[String] = []
+	for k: String in Species.ALL:
+		for action: String in ["call", "roar", "growl", "hurt", "die"]:
+			var cue := action + "_" + k
+			if not bank.shots.has(bank.resolve(cue)) or bank.pitch_for(cue) <= 0.0: missing.append(cue)
+	check("every animal has all five vocal cues", missing.is_empty(), missing.slice(0, 5))
+	check("a larger raptor has a deeper call", bank.resolve("call_pbdb_138548") == bank.resolve("call_duskrunner") and bank.pitch_for("call_pbdb_138548") < bank.pitch_for("call_duskrunner"))
+	check("unknown animals stay silent", bank.resolve("call_missing").is_empty())
+	check("voices differ", bank.resolve("call_fernback") != bank.resolve("call_duskrunner"))
+	check("lighting a fire plays once", bank.resolve("fire") == "ignite" and bank.shots.has("ignite"))
 	main.mod.sound.play("no such sound")
-	if "--dump" in OS.get_cmdline_user_args():
-		var t := Time.get_ticks_msec()
-		for n: String in Synth.ONCE: Synth.wav(Synth.once(n, 0)).save_to_wav("user://snd_%s.wav" % n)
-		for n: String in Synth.LOOPS: Synth.wav(Synth.around(n)).save_to_wav("user://snd_%s.wav" % n)
-		for n: String in ["fernback", "duskrunner", "old_king", "glider"]: for w: String in ["call", "roar", "growl", "die"]: Synth.wav(Synth.creature(n, w, {"fernback": 3.9, "duskrunner": 3.7, "old_king": 9.0, "glider": 1.2}[n], 0)).save_to_wav("user://snd_%s_%s.wav" % [w, n])
-		print("[voices] all made in ", Time.get_ticks_msec() - t, " ms")
 	print("[voices] failures: ", fails)
 	get_tree().quit()
+
+## Exercise the same players under the dummy audio driver, including before and after an island.
+func mix() -> void:
+	await wait(0.2)
+	var sound: Sound = main.mod.sound
+	sound._start_audio()
+	UI.sound("click")
+	await wait(0.3)
+	UI.sound("click")
+	check("clicks work twice in the menu", sound.flat.any(func(p: AudioStreamPlayer) -> bool: return p.playing and p.stream == sound.bank.shots.click[0]))
+	check("surf behind the menu", sound.loops.waves.playing)
+	main.host_game("Hosty", 4242)
+	main.set_process(false)
+	var here: Vector2 = main.me.position
+	sound.play("step_sand", here + Vector2(1600, 0))
+	check("distant footsteps are culled", sound.arrivals.is_empty() and not sound.players[0].left.playing)
+	sound.play("step_sand", here)
+	check("first step plays", sound.players[0].left.stream in sound.bank.shots.step_sand)
+	sound.play("call_fernback", here + Vector2(700, 0))
+	check("the distant call is still travelling", sound.arrivals.size() == 1 and not sound.players[1].left.playing)
+	sound.step(0.05)
+	check("the call takes longer than 50 ms", sound.arrivals.size() == 1)
+	sound.step(0.04)
+	var call_voice := sound.players[1]
+	check("first call has arrived from the right", call_voice.left.stream in sound.bank.shots.coo and call_voice.right.volume_linear > call_voice.left.volume_linear)
+	check("head shadows the left ear", call_voice.left_filter.cutoff_hz < call_voice.right_filter.cutoff_hz)
+	check("direct and reflected sound are separate", call_voice.left.bus != call_voice.bounce.bus and call_voice.bounce.playing)
+	check("interface stays dry", sound.flat[0].bus == &"Sound")
+	main.camera.zoom *= 2.0
+	sound.play("call_fernback", here - Vector2(700, 0))
+	sound.step(0.1)
+	check("a simultaneous call from the left survives", sound.players[2].pan < -0.5 and call_voice.pan > 0.5)
+	var mover: Actor = main.animals.make("pbdb_96488", here - Vector2(85, 0))
+	sound.everywhere("growl_" + mover.kind, mover.position, 1.0, 1.0, mover.id)
+	var moving := sound.players[3]
+	check("actor starts left of the listener", moving.actor == mover.id and moving.pan < -0.5)
+	mover.position = here + Vector2(60, 0)
+	sound.step(0.15)
+	check("the same call passes the listener", moving.pan > 0.5 and moving.motion > 1.0)
+	var flyer: Actor = main.animals.make("skyrake", here)
+	main.mod.fx._walks(flyer)
+	check("a grounded bird starts a stride", main.mod.fx.steps.has(flyer.id))
+	flyer.traits.alt = 1
+	flyer.position += Vector2(40, 0)
+	main.mod.fx._walks(flyer)
+	check("an airborne bird leaves no footsteps", not main.mod.fx.steps.has(flyer.id))
+	var edge := main.mod.build.snap("door", here, 1) as Vector2
+	var door: int = main.mod.objects.add("door", edge, {"done": true, "t": 1, "open": false, "hp": 1.0})
+	main.mod.build._index(true)
+	var west := edge - Vector2(18, 0)
+	var east := edge + Vector2(18, 0)
+	var closed := sound.field.paths.obstruction(main, west, east)
+	main.mod.objects.all[door].data.open = true
+	check("an open doorway transmits more sound", closed > sound.field.paths.obstruction(main, west, east) + 0.2, closed)
+	main.mod.objects.remove(door)
+	var floor_at: Vector2 = main.mod.build.snap("floor", here, 0)
+	var boards: int = main.mod.objects.add("floor", floor_at, {"done": true, "t": 0, "hp": 1.0})
+	main.mod.build._index(true)
+	check("boards replace the ground sound", main.mod.fx.soil(floor_at) == "wood")
+	main.mod.objects.remove(boards)
+	main.mod.build._index(true)
+	main.tell_all("fire", [1, here, 100.0])
+	sound.step(0.1)
+	check("nearby fire feeds ambience", sound.fires[0].left.playing and AudioServer.get_bus_send(AudioServer.get_bus_index(sound.fires[0].left.bus)) == &"Island Ambience L")
+	check("fire reflections share the ambience control", AudioServer.get_bus_send(AudioServer.get_bus_index(sound.fires[0].bounce.bus)) == &"Ambience")
+	main.tell_all("fire", [2, here + Vector2(85, 0), 100.0])
+	sound.step(0.1)
+	check("a second fire is audible on the right", sound.fires[1].right.playing and sound.fires[1].pan > 0.5)
+	main.tell_all("fire", [2, here + Vector2(85, 0), 0.0])
+	main.tell_all("fire", [1, here, 0.0])
+	sound._loops(2.0)
+	check("extinguished fire stops", not sound.fires[0].left.playing)
+	sound.near.danger = 0.0
+	sound._music(8.0)
+	check("exploration music", sound.score.playing and sound.score.bus == &"Music")
+	sound.near.danger = 1.0
+	sound._music(2.0)
+	check("threat interrupts the score", sound.danger.playing and not sound.score.playing)
+	sound.play("roar_old_king", here + Vector2(8000, 0))
+	check("the king's call travels across the island", not sound.arrivals.is_empty())
+	main.me.position = Island.cave.middle(1, Island.cave.first)
+	sound.step(0.1)
+	check("cave selects a stone space and clears distant sounds", sound.field.room in ["Passage", "Hall"] and sound.arrivals.is_empty())
+	sound.play("stone", main.me.position)
+	check("a strike excites the cave", sound.players[0].bounce.bus in [&"Island Passage", &"Island Hall"] and sound.players[0].bounce.volume_linear > 0.2)
+	main.stop()
+	check("leaving stops the island mix", not sound.danger.playing and sound.players.all(func(v: IslandAcoustics.Voice) -> bool: return not v.left.playing and not v.bounce.playing))
+	await wait(0.2)
+	check("surf returns to the menu", sound.loops.waves.playing and not sound.fires[0].left.playing)
+	print("[mix] failures: ", fails)
+	main.quit_game()
 
 ## A friend sees what you wear and how you look
 func dress1() -> void:

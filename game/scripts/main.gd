@@ -19,6 +19,7 @@ var world_seed := 0
 var hosting := false
 var playing := false
 var joining := false
+var quitting := false
 var clock := 0.30              # 0 is midnight, 0.5 is noon
 var days := 1
 var me: Actor
@@ -58,6 +59,7 @@ func _ready() -> void:
 			port = a.trim_prefix("--port=").to_int()
 			Saves.dir = "user://test_islands/%d" % port
 	mod = Modules.make(self)
+	get_tree().auto_accept_quit = false
 	scenery = Scenery.new(self)
 	add_child(scenery)
 	camera.zoom = Vector2.ONE * ZOOM
@@ -177,7 +179,17 @@ func unpack(d: Dictionary) -> void:
 	unpack_player(me, d.host)
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST: save()
+	if what == NOTIFICATION_WM_CLOSE_REQUEST: quit_game()
+
+func quit_game() -> void:
+	if quitting: return
+	quitting = true
+	save()
+	if mod.sound.on:
+		mod.sound.shutdown()
+		# Give the mixer time to retire the active Vorbis decoders before engine teardown.
+		await get_tree().create_timer(0.12, true, false, true).timeout
+	get_tree().quit()
 
 func join_game(who: String, address: String) -> void:
 	var peer: MultiplayerPeer = mod.net.join_peer(address)
@@ -556,6 +568,7 @@ func _use(a: Actor) -> void:
 		"cook":
 			give(a, "raw_meat", -1)
 			gained(a, "cooked_meat")
+			mod.sound.everywhere("sizzle", fires[r.id].position)
 		"fuel":
 			var what := "wood" if a.bag.get("wood", 0) > 0 else "stick"
 			give(a, what, -1)
@@ -568,7 +581,9 @@ func _use(a: Actor) -> void:
 			tell_all("left", [r.id, t.left - 1])
 			if t.left <= 0: island.changed[r.id][1] = Items.THINGS[t.kind].back
 			for m: Module in mod.values(): m.gathered(a, t)
-		"drink": a.body.water = minf(100.0, a.body.water + 18.0)
+		"drink":
+			a.body.water = minf(100.0, a.body.water + 18.0)
+			mod.sound.everywhere("drink", a.position)
 	tell_stats(a)
 
 func _hit(a: Actor, aim: Vector2) -> void:

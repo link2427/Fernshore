@@ -30,6 +30,7 @@ const NEAR := 1100.0
 var pools := {}                # kind -> {"mesh", "node", "next", "born", "life", "cycle", "many"}
 var sheet: Texture2D
 var now := 0.0
+var pulse := 0.0
 var rng := RandomNumberGenerator.new()
 var steps := {}                # actor -> [place of the last footprint, left or right]
 var bleeding := 0.0
@@ -123,6 +124,7 @@ func clear() -> void:
 	for p: Dictionary in pools.values(): p.node.queue_free()
 	pools.clear()
 	steps.clear()
+	pulse = 0.0
 	felt.clear()
 	is_felt.clear()
 	looked.clear()
@@ -232,6 +234,8 @@ func step(dt: float) -> void:
 
 ## What the ground is like to walk on
 func soil(p: Vector2) -> String:
+	var build: Build = main.mod.build
+	if build.floors.has(build.square(p)): return "wood"
 	if World3.in_cave(p): return "water" if main.island.ground(p) in [Island.SHALLOW, Island.RIVER, Island.POND] else "stone"
 	match main.island.ground(p):
 		Island.SHALLOW, Island.RIVER, Island.POND, Island.DEEP: return "water"
@@ -242,20 +246,30 @@ func soil(p: Vector2) -> String:
 	return "leaves" if main.island.ground(p) == Island.FOREST else "grass"
 
 func _walks(a: Actor) -> void:
-	if a.dead or a.traits.get("fly", 0.0) > 0.0: return
-	var last: Array = steps.get_or_add(a.id, [a.position, 1.0])
+	var airborne: bool = a.traits.get("fly", 0.0) > 0.0 or a.traits.get("alt", 0) > 0 or a.get_meta("alt", 0.0) > 0.0
+	if a.dead or airborne or a.traits.has("boat") or a.traits.has("ride") or a.traits.has("carried"):
+		steps.erase(a.id)
+		return
+	# Pose.person puts a foot down at each half of the walk cycle, whatever the stride.
+	var foot := -1.0 if a.walk < 0.5 else 1.0
+	var last: Array = steps.get_or_add(a.id, [a.position, foot])
 	var gone: Vector2 = a.position - last[0]
-	var size: float = 1.0 if a.person() else clampf(Actor.PICTURE[a.kind][0] / 3.8, 0.4, 3.0)
-	if gone.length() < (15.0 if a.person() else 17.0) * sqrt(size): return
+	var size: float = 1.0 if a.person() else clampf(Actor.PICTURE[a.kind][0] * a.traits.get("size", 1.0) / 3.8, 0.4, 3.0)
+	if a.person():
+		if last[1] == foot: return
+		last[1] = foot
+	else:
+		if gone.length() < 17.0 * sqrt(size): return
+		last[1] = -last[1]
 	last[0] = a.position
-	last[1] = -last[1]
-	if gone.length() > 90.0: return
+	if gone.is_zero_approx() or gone.length() > 90.0: return
 	var ground := soil(a.position)
-	var fast := a.pace > 150.0
+	var fast := a.run > 0.5
 	var at: Vector2 = a.position + gone.normalized().orthogonal() * last[1] * 3.2 * size
 	var kind := "footprint" if a.person() else "claw"
 	if a.much("crawl") + a.much("swim") + a.much("climb") <= 0.0:
 		match ground:
+			"wood": pass
 			"water":
 				mark("ring", at + Vector2(0, 2), Vector2.RIGHT, size)
 				if fast: burst("splash", at, Vector2.UP, 0.8 * size)
@@ -271,8 +285,10 @@ func _walks(a: Actor) -> void:
 				if fast and ground == "leaves" and rng.randf() < 0.4: burst("leaves", at, -gone + Vector2(0, -20), 0.25)
 	elif ground == "water": mark("ring", at, Vector2.RIGHT, size * 1.4)
 	if a.much("mud") > 0.4 and ground != "water": mark("mud", at, gone, 0.9)
-	var loud := size * (0.30 if a.much("crouch") > 0.0 else 1.0 if fast else 0.6)
-	main.mod.sound.play("step_" + ground, a.position, 1.0 / pow(size, 0.45), loud)
+	var quiet := a.much("crouch") + a.much("crawl") + a.much("climb") > 0.0
+	var loud := size * (0.30 if quiet else 1.0 if fast else 0.6)
+	if not a.person(): loud *= 0.65
+	main.mod.sound.play("step_" + ground, at, 1.0 / pow(size, 0.45), loud)
 	if size > 1.9:      # the ground shakes under giants
 		var d := a.position.distance_to(main.me.position)
 		if d < 700.0: shake((size - 1.6) * 0.16 * (1.0 - d / 700.0))
@@ -330,7 +346,8 @@ func _feelings(dt: float) -> void:
 	for k: String in want: is_felt[k] = lerpf(is_felt.get(k, 0.0), want[k], 1.0 - exp(-(5.0 if k == "pain" else 1.6) * dt))
 	for k: String in is_felt: look.set_shader_parameter(k, is_felt[k])
 	var rate := lerpf(1.1, 2.0, maxf(is_felt.low, is_felt.fear))
-	var b := fmod(now * rate, 1.0)
+	pulse = fmod(pulse + dt * rate, 1.0)
+	var b := pulse
 	look.set_shader_parameter("beat", exp(-b * 6.0) + 0.6 * exp(-absf(b - 0.24) * 14.0))
 	# the light of the hour
 	var c := cos((main.clock - 0.5) * TAU)      # 1 at noon, -1 at midnight
