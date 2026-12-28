@@ -10,6 +10,7 @@ func open(n := 4242) -> void:
 	main.host_game("Hosty", n)
 	main.days = start_day
 	main.clock = 0.45
+	main.mod.food.past = main.mod.build.now()      # those days did not go by for the food
 	empty()
 	main.animals.refill = 99999.0
 	main.mod.hunt.king = {"at": Vector2(9e6, 9e6), "to": Vector2(9e6, 9e6), "hp": 900.0, "name": "Nobody", "roar": 99999.0, "mind": {}, "dead": 0.0}
@@ -71,8 +72,9 @@ func kinds() -> void:
 		main.me.dead = false
 		await wait(0.1)
 	check("fourteen live side by side", main.actors.values().filter(func(a: Actor) -> bool: return a.kind != "player").size() >= 13)
-	main.mod.rules.mode = "peaceful"
+	main.mod.rules.choose("peaceful")
 	empty()
+	main.mod.medical.people.clear()      # without the wounds from before
 	put("duskrunner", Vector2(90, 0))
 	put("mirehorn", Vector2(-120, 0))
 	main.me.hp = 100.0
@@ -186,6 +188,7 @@ func pack() -> void:
 	main.animals._count_all()
 	for a: Actor in all: a.position = spot + Vector2.from_angle(a.id) * 260.0
 	await wait(3.0)
+	main.mod.medical.people.clear()      # what they did before no longer bleeds
 	main.me.hp = 100.0
 	var close := INF
 	for i in 40:
@@ -360,6 +363,7 @@ func thieves() -> void:
 	await open()
 	main.me.bag = {"raw_meat": 3, "berries": 5}
 	main.clock = 0.02
+	main.mod.food.past = main.mod.build.now()
 	var a := put("nestrobber", Vector2(-170, 0))
 	a.mind.full = -30.0
 	main.me.turn = 0
@@ -369,6 +373,8 @@ func thieves() -> void:
 	main.animals.hurt(a, 5.0, main.me)
 	check("a hit makes it drop that", a.mind.carry == "" and main.mod.objects.of("laid").size() == before + 1)
 	main.clock = 0.45
+	main.mod.food.past = main.mod.build.now()
+	main.me.bag = {"raw_meat": 3}
 	empty()
 	var s := put("skyrake", Vector2(250, 0))
 	s.mind.full = -30.0
@@ -657,7 +663,7 @@ func many() -> void:
 ## All of them in a row, to look at
 func gallery() -> void:
 	await open()
-	main.mod.rules.mode = "peaceful"
+	main.mod.rules.choose("peaceful")
 	main.hud.hide()
 	main.camera.zoom = Vector2.ONE * 1.0
 	for page in 3:
@@ -679,7 +685,7 @@ func gallery() -> void:
 ## Footprints, the card, a mount, a nest and the list, to look at
 func look() -> void:
 	await open()
-	main.mod.rules.mode = "peaceful"
+	main.mod.rules.choose("peaceful")
 	for id: int in main.island.near(spot, 700.0): main.island.things[id].left = 0
 	var t: Tracks = main.mod.tracks
 	for i in 14: t._leave("mirehorn", spot + Vector2(-330 + i * 44, -60 + i * 5), 0.1, 1, 0.3, 1 if i % 2 else 0, 1.0, 50, i % 2)

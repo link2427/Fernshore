@@ -344,7 +344,7 @@ func trapped(a: Actor, o: Dictionary) -> void:
 		main.mod.objects.changed(o.id)
 
 func _traps() -> void:
-	traps = main.mod.objects.all.values().filter(func(o: Dictionary) -> bool: return TRAPS.has(o.kind))
+	traps = main.mod.objects.all.values().filter(func(o: Dictionary) -> bool: return TRAPS.has(o.kind) and not o.data.has("done"))      # those that players build go off in build.gd
 	for o: Dictionary in traps:
 		if o.data.get("sprung", false): continue
 		for a in near(o.pos, 60.0):
@@ -372,6 +372,8 @@ func _count_all() -> void:
 	fires.clear()
 	for f: Thing in main.fires.values():
 		if f.fuel > 0.0: fires.append([f.position, clampf(f.fuel / 60.0, 0.35, 1.0)])
+	for o: Dictionary in main.mod.objects.all.values():      # torch stands, ovens and all else that burns
+		if main.mod.build.kind_of(o).has("flame") and main.mod.build.burning(o): fires.append([o.pos, 1.0])
 
 ## How sure a is of b, from 0 (not at all) to 1. Three senses, each on its own; the strongest counts
 func notices(a: Actor, b: Actor) -> float:

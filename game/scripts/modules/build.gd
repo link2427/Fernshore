@@ -414,6 +414,9 @@ func _traps() -> void:      # often: something that runs is over a trap in a mom
 			if a.kind == "player" or a.dead or a.traits.has("tame") or a.traits.has("owner") or held.has(a.id): continue
 			if absf(a.position.x - o.pos.x) > 24.0 or absf(a.position.y - o.pos.y) > 19.0: continue
 			if t.get("small", false) and Actor.FULL.get(a.kind, 50.0) > 90.0: continue
+			var knows: Dictionary = a.mind.get_or_add("known", {})
+			if knows.get("traps", 0.0) >= 1.0: continue      # caught twice, it steps around them
+			knows["traps"] = minf(1.0, knows.get("traps", 0.0) + 0.5)
 			if t.dmg > 0.0: main.animals.hurt(a, t.dmg, _setter(o))
 			if t.has("hold"): held[a.id] = [o.pos, now() + t.hold]
 			if t.get("stays", false):
@@ -684,7 +687,7 @@ func _change(n: Node2D, o: Dictionary) -> void:
 			f.setup(b.flame, func() -> bool: return burning(o))
 			n.add_child(f)
 	else:
-		var part: float = 1.0 - _sum(o.data.left) / maxf(1.0, o.data.get("all", 1))
+		var part: float = 1.0 - _sum(o.data.get("left", {})) / maxf(1.0, o.data.get("all", 1))
 		art.modulate = Color(0.85, 0.93, 1.0, 0.32 + 0.45 * part)
 		n.get_node("Shadow").modulate.a = 0.35 * part
 	n.get_node("Shadow").modulate.a = 1.0 if built(o) else 0.3

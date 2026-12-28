@@ -713,6 +713,7 @@ func _seen(a: Actor, p: Dictionary) -> void:
 	show(a, "wet", snappedf(p.wet, 0.25))
 	show(a, "cold", p.core < 36.2)
 	show(a, "pale", p.blood < 60.0)
+	show(a, "bleeding", snappedf(clampf(p.wounds.reduce(func(n: float, w: Dictionary) -> float: return n + w.bleed, 0.0) * 3.0, 0.0, 1.0), 0.25))      # animals smell it
 	show(a, "faint", p.faint > 0.0)
 	show(a, "sleep", p.sleep == 2)
 	show(a, "sit", p.sleep == 1)
