@@ -235,6 +235,8 @@ func dangers() -> void:
 	check("on who stays", main.me.hp < 90.0, main.me.hp)
 	var r: Dictionary = main.mod.objects.near(main.me.position, 300.0, "rubble")[0]
 	await stand(main.island.slide(r.pos + Vector2(0, 46), Vector2(0, 1)))
+	main.mod.medical.people.erase(1)      # a rock on the head knocks one out
+	main.me.traits.erase("faint")
 	var n: int = main.mod.objects.of("rubble").size()
 	check("rubble can be cleared", await use_until(func() -> bool: return main.mod.objects.of("rubble").size() < n, 12), main.in_reach(main.me))
 	main.me.hp = 100.0
