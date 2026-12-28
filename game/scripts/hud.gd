@@ -231,7 +231,7 @@ func toggle_screen(name: String) -> void:
 		frame = UIFrame.new(s.title, kid, close_screen, s.get("sign", ""))
 	game.window.add_child(frame)
 	update_screen()
-	UI.appear.call_deferred(frame)
+	(func() -> void: if is_instance_valid(frame): UI.appear(frame)).call_deferred()      # it may be closed again by then
 	UI.sound("open")
 
 func close_screen() -> void:

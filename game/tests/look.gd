@@ -191,7 +191,8 @@ func play() -> void:
 	main.me.body.energy = 240.0
 	main.me.hp = 41.0
 	main.me.wind = 60.0
-	main.me.traits.merge({"wet": 0.6, "limp": 0.5, "wounds": ["left_arm"], "bandage": ["right_leg"]})
+	main.mod.medical.wound(main.me, "cut", "left_arm", 0.5)
+	main.mod.medical.of(main.me).wet = 0.8
 	hud.refresh()
 	check("berries and meat on 1 and 3, tools from 4", hud.game.places[0] == "berries" and hud.game.places[2] == "raw_meat" and hud.game.places[3] == "axe", hud.game.places)
 	press(KEY_4, true)
@@ -245,7 +246,10 @@ func play() -> void:
 	await pic("night")
 	main.harm(main.me, 500.0)
 	await wait(1.2)
-	check("death is shown", hud.game.over.visible and hud.game.over_title.text == "You died")
+	check("with a friend near you go down first", hud.game.over.visible and hud.game.over_title.text == "You are down", hud.game.over_title.text)
+	main.harm(main.me, 500.0, true, {"kind": "too late"})
+	await wait(1.2)
+	check("death is shown", hud.game.over.visible and hud.game.over_title.text == "You died", hud.game.over_title.text)
 	await pic("dead")
 	print("[play] failures: ", fails)
 	get_tree().quit()
