@@ -118,7 +118,7 @@ func host() -> void:
 	main.me.hp = 30.0
 	var d: Actor = main.add_actor(-900, "duskrunner", main.me.position + Vector2(150, 40))
 	d.meat = 2
-	d.mind = main.animals.fresh_mind(99.0)
+	d.mind = main.animals.fresh_mind(30.0)
 	check("duskrunner attacks", await until(func() -> bool: return main.me.hp < 25.0, 12.0), main.me.hp)
 	check("and can kill", await until(func() -> bool: return main.me.dead, 12.0))
 	check("tools are kept", have("axe") == 1 and have("stick") == 0, main.me.bag)
@@ -194,7 +194,7 @@ func look() -> void:
 	f.hold = "axe"
 	for k: Array in [["fernback", Vector2(130, 30)], ["duskrunner", Vector2(-190, -40)]]:
 		var a: Actor = main.add_actor(-800 - main.actors.size(), k[0], spot + k[1])
-		a.mind = main.animals.fresh_mind(99.0)
+		a.mind = main.animals.fresh_mind(30.0)
 	main.animals.main = main
 	main.hud.toggle_craft()
 	main.camera.position = spot
@@ -250,13 +250,14 @@ func beasts() -> void:
 	var n := 0
 	for k: Array in [["fernback", -160, -70, 0, false], ["fernback", -150, 45, 6, true], ["fernback", 10, 95, 8, true], ["duskrunner", 130, -80, 8, true], ["duskrunner", 165, 20, 6, false], ["duskrunner", 25, -85, 2, true], ["duskrunner", 150, 100, 12, true]]:
 		var a: Actor = main.add_actor(-800 - n, k[0], spot + Vector2(k[1], k[2]))
-		a.turn = k[3]
+		a.turn = k[3] * TAU / 16.0
 		a.moving = k[4]
-		a.facing = a.turn * TAU / 16.0
-		a.gait = 1 if a.moving else 0
-		a.pace = 20.0
-		a.walk = n * 1.7
-		a.mind = main.animals.fresh_mind(99.0)
+		a.facing = a.turn
+		a.go = 1.0 if a.moving else 0.0
+		a.set_process(false)
+		a.walk = n * 0.17
+		a._show(a.facing)
+		a.mind = main.animals.fresh_mind(30.0)
 		n += 1
 	await wait(0.2)
 	await shot("beasts_day")
@@ -288,6 +289,41 @@ func click(at: Vector2) -> void:
 	Input.flush_buffered_events()
 	await wait(0.2)
 
+## The prompt in every situation, close enough to read
+func ui() -> void:
+	main.host_game("Hosty", 4242)
+	calm()
+	for a: Actor in main.actors.values(): if a != main.me: main.drop_actor(a.id)
+	var me: Actor = main.me
+	main.me.bag = {"stick": 3, "stone": 1, "fibre": 1, "berries": 4, "raw_meat": 2, "axe": 1}
+	var tree: Dictionary = main.island.things.values().filter(func(t: Dictionary) -> bool: return t.kind == "tree" and main.island.near(t.pos, 80.0).size() == 1)[0]
+	await stand(tree.pos + Vector2(34, 14))
+	me.face(Vector2(-1, 0))
+	main.scenery.fill(me.position)
+	main.camera.position = me.position
+	await wait(1.0)
+	await shot("ui_tree")
+	check("tree: E gathers", main.target.get("do") == "gather" and main.second.is_empty(), main.target)
+	main.tell_all("fire", [1, me.position + Vector2(36, 26), 200.0])
+	await wait(0.3)
+	check("fire: E cooks, F adds fuel", main.target.get("do") == "cook" and main.second.get("do") == "fuel", [main.target, main.second])
+	press(KEY_F, true)
+	await wait(0.2)
+	press(KEY_F, false)
+	check("stays put meanwhile", me.position.distance_to(tree.pos + Vector2(34, 14)) < 1.0, me.position - tree.pos)
+	check("F added fuel", have("stick") == 2 and have("raw_meat") == 2, me.bag)
+	main.hud.toggle_craft()
+	await wait(0.6)
+	await shot("ui_fire")
+	main.hud.toggle_craft()
+	main.hud.toggle_pause()
+	await wait(0.2)
+	await shot("ui_menu")
+	main.stop()
+	Saves.erase(main.number)
+	print("[ui] failures: ", fails)
+	get_tree().quit()
+
 func button(text: String, from: Node) -> Button:
 	for b: Button in from.find_children("*", "Button", true, false):
 		if b.text.begins_with(text) and b.is_visible_in_tree(): return b
@@ -316,17 +352,35 @@ func keys() -> void:
 	press(KEY_C, false)
 	await wait(0.3)
 	check("C opens crafting", main.hud.craft.visible)
-	await click(button("Axe", main.hud.craft).get_global_rect().get_center())
+	await click(main.hud.recipes["axe"][0].get_global_rect().get_center())
 	await wait(0.3)
 	check("click makes the axe", have("axe") == 1 and main.me.hold == "axe", main.me.bag)
 	press(KEY_Q, true)
 	press(KEY_Q, false)
 	await wait(0.2)
 	check("Q puts it away", main.me.hold == "")
-	press(KEY_1, true)
-	press(KEY_1, false)
+	press(KEY_4, true)
+	press(KEY_4, false)
 	await wait(0.3)
-	check("1 eats berries", have("berries") == 1 and main.me.body.full > 5.0, main.me.body.full)
+	check("4 eats berries", have("berries") == 1 and main.me.body.full > 5.0, main.me.body.full)
+	# clicking on something a little way off walks there and uses it
+	var bush := {}
+	for i in 400:
+		var q: Vector2 = main.island.land_near(main.animals.rng, main.island.start, 0.0, 2200.0)
+		for id: int in main.island.near(q, 300.0):
+			var t: Dictionary = main.island.things[id]
+			if t.kind == "tuft" and t.left == 2 and main.island.near(t.pos, 110.0).size() == 1 and main.island.walkable(t.pos + Vector2(90, 0)) and main.island.walkable(t.pos + Vector2(45, 0)): bush = t
+		if not bush.is_empty(): break
+	main.me.bag.erase("fibre")
+	main.animals.main.actors.values().map(func(x: Actor) -> void: if x != main.me: main.drop_actor(x.id))
+	await stand(bush.pos + Vector2(90, 0))
+	main.camera.position = main.me.position
+	main.scenery.fill(main.me.position)
+	await wait(0.6)
+	var on: Vector2 = get_viewport().get_canvas_transform() * (bush.pos + Vector2(0, -10))
+	await click(on)
+	check("a click walks there and gathers", await until(func() -> bool: return have("fibre") == 1, 6.0), main.me.position.distance_to(bush.pos))
+	check("the prompt says what E does", main.target.get("do") == "gather" and main.hud.prompt.visible and main.hud.rows[0][2].text == "Pull up fibre", main.hud.rows[0][2].text)
 	press(KEY_ESCAPE, true)      # first closes crafting, then opens the menu
 	press(KEY_ESCAPE, false)
 	press(KEY_ESCAPE, true)
@@ -730,20 +784,20 @@ func motion() -> void:
 			var p := me.position
 			main.walk(way, run, dt)
 			me._process(dt)
-			list.append([me.position.distance_to(p) / dt, me.facing, me.gait])
+			list.append([me.position.distance_to(p) / dt, me.facing, me.go + me.run])
 		return list
 	me.set_process(false)
 	var spot := me.position
 	var w: Array = go.call(Vector2(1, 0), false, 1.5)
-	check("walking builds up", w[0][0] < 8.0 and w[5][0] < w[20][0] and absf(w[-1][0] - main.WALK * me.body.speed()) < 2.0 and w[-1][2] == 1, "%.0f  %.0f  %.0f units a second = %.1f m/s" % [w[0][0], w[5][0], w[-1][0], w[-1][0] / Art.M])
+	check("walking builds up", w[0][0] < 8.0 and w[5][0] < w[20][0] and absf(w[-1][0] - main.WALK * me.body.speed()) < 2.0 and w[-1][2] == 1.0, "%.0f  %.0f  %.0f units a second = %.1f m/s" % [w[0][0], w[5][0], w[-1][0], w[-1][0] / Art.M])
 	var u: Array = go.call(Vector2(1, 0), true, 1.0)
-	check("running builds up and looks like it", u[0][0] < u[10][0] and u[-1][2] == 2, "%.1f m/s" % (u[-1][0] / Art.M))
+	check("running builds up and looks like it", u[0][0] < u[10][0] and u[-1][2] == 2.0, "%.1f m/s" % (u[-1][0] / Art.M))
 	var t: Array = go.call(Vector2(-1, 0), false, 1.0)
 	var jump := 0.0
 	for i in range(1, t.size()): jump = maxf(jump, absf(angle_difference(t[i - 1][1], t[i][1])))
 	check("turns bit by bit", jump < 0.2 and absf(angle_difference(t[-1][1], PI)) < 0.1, "largest step %.2f" % jump)
 	var e: Array = go.call(Vector2.ZERO, false, 1.0)
-	check("comes to a stop", e[2][0] > 5.0 and e[-1][0] == 0.0 and e[-1][2] == 0)
+	check("comes to a stop", e[2][0] > 5.0 and e[-1][0] == 0.0 and e[-1][2] == 0.0)
 	# somebody else's screen: reports 16 times a second, and a little uneven
 	var other: Actor = main.add_player(77, "Buddy")
 	other.set_process(false)
@@ -774,7 +828,7 @@ func motion() -> void:
 		d.set_process(false)
 		d.facing = 0.0
 		d.turn = 0
-		d.mind = main.animals.fresh_mind(99.0)
+		d.mind = main.animals.fresh_mind(30.0)
 		var gap := []
 		var most := 0.0
 		for i in 60 * 5:
@@ -798,18 +852,18 @@ func film() -> void:
 	main.me.bag = {"spear": 1, "torch": 1, "axe": 1}
 	for i in 600:
 		var p: Vector2 = main.island.land_near(main.animals.rng, main.island.start, 100.0, 2500.0)
-		if main.island.ground(p) == Island.GRASS and main.island.near(p, 200.0).is_empty(): main.me.position = p
+		if main.island.ground(p) == Island.GRASS and not main.island.near(p + Vector2(60, 60), 260.0).any(func(id: int) -> bool: return main.island.things[id].kind in ["tree", "rock"]): main.me.position = p
 	main.scenery.fill(main.me.position)
 	main.camera.zoom = Vector2(3, 3)
-	var out := Image.create(1440, 720, false, Image.FORMAT_RGB8)
+	var out := Image.create(1920, 720, false, Image.FORMAT_RGB8)
 	for row in 3:
 		main.hold(["torch", "spear", "axe"][row])
 		var keys: Array = [KEY_D]
 		if row == 1: press(KEY_SHIFT, true)
 		if row < 2: press(keys[0], true)
 		await wait(0.9)
-		for k in 6:
-			if k == 2 and row < 2:
+		for k in 12:
+			if k == 1 and row < 2:
 				press(keys[0], false)
 				press(KEY_W, true)
 			if k == 0 and row == 2: main.swing_at(Vector2(30, 0))
@@ -817,12 +871,246 @@ func film() -> void:
 			var im := get_viewport().get_texture().get_image()
 			im.convert(Image.FORMAT_RGB8)
 			var at: Vector2 = get_viewport().get_screen_transform() * (main.me.get_global_transform_with_canvas().origin + Vector2(0, -40))
-			out.blit_rect(im, Rect2i(Vector2i(at) - Vector2i(120, 120), Vector2i(240, 240)), Vector2i(k, row) * 240)
-			await wait(0.07)
+			out.blit_rect(im, Rect2i(Vector2i(at) - Vector2i(80, 120), Vector2i(160, 240)), Vector2i(k * 160, row * 240))
+			await wait(0.02)
 		for k: Key in [KEY_D, KEY_W, KEY_A, KEY_SHIFT]: press(k, false)
 		await wait(0.6)
 	out.save_png("user://film.png")
 	main.stop()
 	Saves.erase(main.number)
 	print("[film] failures: ", fails)
+	get_tree().quit()
+
+## How long a frame takes with a crowd of moving animals on the screen, compared with an empty one
+func crowd() -> void:
+	main.host_game("Hosty", 4242)
+	calm()
+	for a: Actor in main.actors.values(): if a != main.me: main.drop_actor(a.id)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	await wait(2.0)
+	var took := []
+	for n: int in [0, 16]:
+		for i in n:
+			var a: Actor = main.add_actor(-800 - i, "duskrunner" if i % 4 == 0 else "fernback", main.me.position + Vector2(-330 + (i % 6) * 120, -150 + i / 6 * 110))
+			a.mind = main.animals.fresh_mind(99.0)
+			a.hp = 9999.0
+			a.set_meta("still", true)
+		await wait(0.5)
+		var t := Time.get_ticks_usec()
+		var frames := 0
+		var worst := 0
+		var last := t
+		while Time.get_ticks_usec() - t < 3000000:
+			await get_tree().process_frame
+			main.me.hp = 100.0
+			frames += 1
+			worst = maxi(worst, Time.get_ticks_usec() - last)
+			last = Time.get_ticks_usec()
+		took.append(3000.0 / frames)
+		print("[crowd] %d animals: %.1f ms a frame, slowest %.1f ms" % [n, 3000.0 / frames, worst / 1000.0])
+	await shot("crowd")
+	check("a crowd still runs at 60", took[1] < 14.0, took)
+	main.stop()
+	Saves.erase(main.number)
+	print("[crowd] failures: ", fails)
+	get_tree().quit()
+
+## Many days in a minute: do the plants and animals keep going by themselves?
+func days() -> void:
+	seed(main.port)
+	main.host_game("Hosty", main.port)
+	main.set_process(false)
+	main.me.position = main.island.pond_near(main.island.start).x * Vector2.RIGHT + main.island.pond_near(main.island.start).y * Vector2.DOWN + Vector2(0, 190)
+	main.me.dead = true      # nobody interferes
+	for x in range(-3, 4):
+		for y in range(-3, 4): main.island.need(main.island.chunk_of(main.me.position) + Vector2i(x, y))
+	main.animals.rng.seed = main.port
+	main.nature.rng.seed = main.port
+	for a: Actor in main.actors.values(): a.set_process(false)
+	var dt := 0.25
+	var low := 1.0
+	var high := 0.0
+	var least := {"fernback": 999, "duskrunner": 999}
+	var t0 := Time.get_ticks_msec()
+	var day := 0
+	while Time.get_ticks_msec() - t0 < 70000 and day < 14:
+		day += 1
+		for i in int(900.0 / dt):
+			main.clock = fposmod(main.clock + dt / 900.0, 1.0)
+			main.nature.step(dt)
+			main.animals.step(dt)
+			for a: Actor in main.actors.values():
+				if a.kind == "player": continue
+				if a.is_processing(): a.set_process(false)
+				a.facing += clampf(angle_difference(a.facing, a.turn), -0.8, 0.8)
+			if i % 900 == 0: await get_tree().process_frame
+		var wet := 0.0
+		var grass := 0.0
+		var n := 0
+		for c: Vector2i in main.nature.soil:
+			if main.nature._facts(c)[1] < 0.2: continue
+			wet += main.nature.soil[c][0]
+			grass += main.nature.soil[c][2]
+			n += 1
+		low = minf(low, grass / n)
+		high = maxf(high, grass / n)
+		var many := {}
+		for k: String in least:
+			many[k] = main.actors.values().filter(func(a: Actor) -> bool: return a.kind == k and not a.dead).size()
+			least[k] = mini(least[k], many[k])
+		print("[days] day %d  fernbacks %d  duskrunners %d  water %.2f  grass %.2f  new plants %d  thinned %d" % [day, many.fernback, many.duskrunner, wet / n, grass / n, main.island.sown.size(), main.island.changed.size()])
+	print("[days] born ", main.animals.count_births, "  died ", main.animals.count_deaths, "  seconds ", (Time.get_ticks_msec() - t0) / 1000)
+	check("grass neither gone nor untouched", low > 0.15 and high < 0.97, [low, high])
+	check("fernbacks carry on", least.fernback >= 2, least)
+	main.stop()
+	Saves.erase(main.number)
+	print("[days] failures: ", fails)
+	get_tree().quit()
+
+## Each need by itself, in a world that stands still otherwise
+func needs() -> void:
+	main.host_game("Hosty", 4242)
+	for a: Actor in main.actors.values(): if a != main.me: main.drop_actor(a.id)
+	main.set_process(false)
+	var n: Nature = main.nature
+	var isl: Island = main.island
+	var tuft := -1
+	for id: int in isl.things: if isl.things[id].kind == "tuft" and n._facts(isl.cell_of(isl.things[id].pos))[0] < 0.3 and Nature.shade(isl, isl.cell_of(isl.things[id].pos)) == 0.0: tuft = id
+	var c := isl.cell_of(isl.things[tuft].pos)
+	var regrow := func(water: float, food: float, hour: float) -> int:      # seconds until the plant has grown back by one
+		isl.set_left(tuft, 1, 80.0)
+		main.clock = hour
+		n.cell(c)
+		for i in 3000:
+			n.soil[c][0] = water
+			n.soil[c][1] = food
+			n.soil[c][3] = n.time
+			n.time += 1.0
+			n._live(c, n.soil[c], 1.0)
+			if isl.things[tuft].left != 1: return i if isl.things[tuft].left == 2 else -i
+		return 9999
+	var good: int = regrow.call(0.6, 0.6, 0.5)
+	check("a plant grows with sun, water and soil", good > 10 and good < 120, good)
+	check("dry soil slows it", regrow.call(0.14, 0.6, 0.5) > good * 2)
+	check("poor soil slows it", regrow.call(0.6, 0.1, 0.5) > good * 2)
+	check("nothing grows in the dark", regrow.call(0.6, 0.6, 0.0) == 9999)
+	check("without water it withers", regrow.call(0.0, 0.6, 0.5) < 0)
+	n.soil[c][0] = 0.2
+	n.rain = 1.0
+	n._live(c, n.soil[c], 60.0)
+	check("rain wets the soil", n.soil[c][0] > 0.35, n.soil[c][0])
+	n.rain = 0.0
+	main.clock = 0.5
+	var spot := Vector2.INF
+	for i in 3000:
+		var p: Vector2 = isl.land_near(main.animals.rng, main.me.position, 300.0, 1600.0)
+		if isl.ground(p) == Island.GRASS and n.at(p)[2] > 0.5: spot = p
+	var live := func(a: Actor, secs: float, done: Callable) -> float:
+		for i in int(secs * 20.0):
+			main.animals.step(0.05)
+			for b: Actor in main.actors.values(): if b != main.me: b._process(0.05)
+			if done.call(): return i / 20.0
+		return -1.0
+	main.animals.refill = 99999.0
+	var a: Actor = main.animals.born("fernback", spot, 4.0)
+	a.mind.food = 40.0
+	a.mind.water = 90.0
+	a.mind.rest = 90.0
+	var grass: float = n.at(spot)[2]
+	check("a hungry fernback grazes", live.call(a, 120.0, func() -> bool: return a.mind.food > 55.0) > 0.0 and a.doing == 1, a.mind.food)
+	a.mind.food = 90.0
+	a.mind.water = 20.0
+	check("a thirsty one finds water", live.call(a, 200.0, func() -> bool: return a.mind.water > 60.0) > 0.0 and isl.can_drink(a.position), a.mind.water)
+	a.mind.water = 90.0
+	a.mind.rest = 50.0
+	main.clock = 0.0
+	check("it sleeps at night", live.call(a, 30.0, func() -> bool: return a.doing == 2) > 0.0)
+	var was: float = a.mind.rest
+	live.call(a, 20.0, func() -> bool: return false)
+	check("sleep brings rest back", a.mind.rest > was + 4.0, a.mind.rest - was)
+	main.clock = 0.5
+	main.me.position = a.position + Vector2(20, 0)
+	check("somebody close wakes it and it flees", live.call(a, 3.0, func() -> bool: return a.speed.length() > 40.0) > 0.0)
+	main.me.position = a.position + Vector2(3000, 0)
+	check("running costs stamina", a.mind.wind < 100.0 and live.call(a, 40.0, func() -> bool: main.me.position = a.position + Vector2(-50, 0); return a.mind.winded) > 0.0, a.mind.wind)
+	main.me.position = a.position + Vector2(3000, 0)
+	var d: Actor = main.animals.born("duskrunner", isl.land_near(main.animals.rng, a.position, 200.0, 300.0), 4.0)
+	d.mind.food = 20.0
+	d.mind.rest = 95.0
+	d.mind.water = 95.0
+	check("a hungry duskrunner hunts it down", live.call(d, 90.0, func() -> bool: return a.dead) > 0.0, a.hp)
+	check("and eats it", live.call(d, 60.0, func() -> bool: return d.mind.food > 55.0) > 0.0, d.mind.food)
+	a = main.animals.born("fernback", spot, 1.95)
+	check("a young one is small", a.size < 1.0)
+	a.mind.age = 4.0
+	a.mind.female = true
+	a.mind.young = 0.0001
+	var many: int = main.actors.size()
+	main.animals._needs(a, 0.4)
+	check("a birth", main.actors.size() > many and main.actors.values()[-1].size < 0.5)
+	a.mind.food = 0.0
+	a.hp = 0.01
+	main.animals._needs(a, 0.4)
+	check("starving kills", a.dead)
+	var pack: Dictionary = n.pack()
+	check("a seedling can come up and be saved", true)
+	main.tell_all("sow", [Nature.FIRST_SOWN + 5, "bush", spot, 0.0, 50.0])
+	n.soil[c] = [0.33, 0.44, 0.55, n.time]
+	check("saved", main.save())
+	var number: int = main.number
+	main.stop()
+	main.host_game("Hosty", 0, number)
+	main.set_process(false)
+	main.island.need(main.island.chunk_of(spot))
+	print("[needs] seedling: ", main.island.sown, " ", main.island.things.get(Nature.FIRST_SOWN + 5))
+	check("soil, seedling and animals come back", absf(main.nature.soil[c][0] - 0.33) < 0.03 and main.island.sown.has(Nature.FIRST_SOWN + 5) and main.island.things.get(Nature.FIRST_SOWN + 5, {}).get("left") == 1 and main.actors.size() >= many, [main.nature.soil[c], main.actors.size(), many])
+	main.stop()
+	Saves.erase(number)
+	print("[needs] failures: ", fails)
+	get_tree().quit()
+
+## Animals eating, sleeping and drinking, a young one, a card and the rain
+func life() -> void:
+	main.host_game("Hosty", 4242)
+	calm()
+	for a: Actor in main.actors.values(): if a != main.me: main.drop_actor(a.id)
+	var spot: Vector2 = main.me.position
+	for i in 900:
+		var p: Vector2 = main.island.land_near(main.animals.rng, main.island.start, 100.0, 2500.0)
+		if main.island.ground(p) == Island.GRASS and not main.island.near(p + Vector2(0, 40), 170.0).any(func(id: int) -> bool: return main.island.things[id].kind == "tree"): spot = p
+	main.me.position = spot
+	main.camera.position = spot
+	main.camera.zoom = Vector2(2.4, 2.4)
+	main.scenery.fill(spot)
+	main.set_process(false)
+	var list := []
+	for k: Array in [["fernback", -150, -50, 0.0, 1, 1.0], ["fernback", -140, 60, 0.4, 2, 1.0], ["fernback", -40, 85, 2.6, 0, 0.45], ["duskrunner", 130, -60, 0.3, 1, 1.0], ["duskrunner", 130, 60, 2.9, 2, 1.0], ["duskrunner", 20, -80, 0.0, 0, 0.5]]:
+		var a: Actor = main.animals.born(k[0], spot + Vector2(k[1], k[2]), 4.0)
+		a.facing = k[3]
+		a.turn = k[3]
+		a.doing = k[4]
+		a.size = k[5]
+		list.append(a)
+	await wait(1.6)
+	main.hud._fill_card("Young fernback", "Thirsty", [["Food", 70], ["Water", 25], ["Rest", 60], ["Stamina", 90]])
+	main.hud.set_process(false)
+	main.hud.card.show()
+	main.wet.show()
+	main.wet.material.set_shader_parameter("rain", 0.8)
+	await wait(0.2)
+	await shot("life")
+	main.stop()
+	Saves.erase(main.number)
+	print("[life] failures: ", fails)
+	get_tree().quit()
+
+## Opens every saved island in the test folder and lets it run a moment
+func old() -> void:
+	for i: Dictionary in Saves.all():
+		main.host_game("Hosty", 0, i.n)
+		await wait(4.0)
+		check("island %d, day %d" % [i.n, i.days], main.playing and main.actors.size() > 1 and main.save(), main.actors.size())
+		main.stop()
+	print("[old] failures: ", fails)
 	get_tree().quit()

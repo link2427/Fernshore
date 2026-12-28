@@ -1,4 +1,4 @@
-FERNSHORE  version 0.5
+FERNSHORE  version 0.6
 
 START      Open Fernshore.exe and click Install, then Play. It gets new versions by itself.
 
@@ -9,11 +9,12 @@ TOGETHER   1. One player clicks "Host a new island". The address is shown at the
            If Windows asks about the network on the host's PC, joining only works if
            the game is allowed on private networks.
 
-KEYS       WASD or arrows  move        E       gather, drink, cook, feed the fire
-           Shift           run         Click   hit (or Space)
-           C or Tab        craft       Q       change tool
-           1 2 3           eat berries, cooked meat, raw meat
-           B               your body   Esc     menu
+KEYS       WASD or arrows  walk        E       use the thing with the ring around it
+           Shift           run         F       the other choice, such as adding wood
+           Click           walk to a thing and use it, or hit an animal
+           1 2 3           axe, spear, torch       4 5 6   berries, cooked meat, raw meat
+           Q or the wheel  next tool   Space   hit
+           C or Tab        craft       B       your body       Esc     menu and all keys
 
 GOOD TO KNOW
 - Your first goals: an axe, then a spear, then a campfire before dark.
@@ -31,6 +32,12 @@ GOOD TO KNOW
   it is burned when food runs out. Only berries means no protein, and you lose muscle.
 - A day lasts 15 minutes. People walk about 6 km/h and run about 14, and it takes a moment
   to start, stop and turn, so leave early and plan your trips.
+- Point at an animal or plant to see how it is doing.
+- Plants need sun, water and good soil. Rain wets the soil, sun dries it, trees shade what
+  is below them. In a long dry spell plants turn brown and wither. New ones sprout.
+- Animals get hungry, thirsty, tired and out of breath. They graze, drink, sleep, hunt, have
+  young and grow old. A fed duskrunner mostly leaves you alone, a hungry one does not.
+- If you hunt too many fernbacks, the duskrunners go hungry too.
 - Running uses stamina. Duskrunners tire too, so keep going and you can get away.
 - The host's PC saves the island by itself every minute and when the host leaves or
   closes the game. Saved islands are in the start menu, the last one on top.

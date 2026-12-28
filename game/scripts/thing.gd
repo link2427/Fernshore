@@ -9,6 +9,8 @@ var look := 0
 var climate := 0.0             # below 0 is warm and dry, above 0 is cold
 var fuel := 0.0
 var flick := 0.0
+var sown := false              # came up later, so it is small until it is full-grown
+var dry := 0.0                 # 1 is withering
 var art := Sprite2D.new()
 var shadow := Sprite2D.new()
 var light: PointLight2D
@@ -45,13 +47,18 @@ func change(n: int) -> void:
 		"rock": name = "rock%d" % (look % 4)
 	Art.dress(art, name)
 	Art.dress(shadow, name, true)
-	if kind != "campfire": art.modulate = Color.WHITE.lerp(Color(1.30, 1.06, 0.72), smoothstep(-0.12, -0.42, climate))
+	tint()
 	var size := 1.0
 	if kind == "tree": size = 0.82 + (look % 37) / 100.0
 	elif kind == "rock": size = (0.62 + 0.095 * left) * (0.9 + (look % 23) / 100.0)
 	elif kind != "campfire": size = 0.9 + (look % 29) / 100.0
+	if sown: size *= 0.42 + 0.58 * left / Items.THINGS[kind].left
 	art.scale *= size
 	shadow.scale *= size
+
+func tint() -> void:
+	if kind == "campfire" or kind == "rock": return
+	art.modulate = Color.WHITE.lerp(Color(1.30, 1.06, 0.72), smoothstep(-0.12, -0.42, climate)) * Color.WHITE.lerp(Color(1.25, 0.92, 0.55), dry * (0.4 if kind == "tree" else 0.85))
 
 func _process(dt: float) -> void:
 	flick += dt

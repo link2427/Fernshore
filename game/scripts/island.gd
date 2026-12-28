@@ -15,6 +15,7 @@ var ponds: Array[Vector3] = []      # x, y, radius
 var things := {}              # everything that can be gathered in the pieces known so far, by id
 var cells := {}
 var in_chunk := {}            # ids of the things in every known chunk
+var sown := {}                # plants that came up since the world was made: id -> [kind, place, climate]
 var changed := {}             # things that are not whole: id -> [left, seconds until it grows back, kind]
 var edge := 2400.0            # nobody gets further from the middle than this
 var start := Vector2.ZERO
@@ -100,6 +101,21 @@ func set_left(id: int, n: int, wait := 0.0) -> void:
 		e[2] = things[id].kind
 	changed[id] = e
 	if e[2] != "" and n >= Items.THINGS[e[2]].left: changed.erase(id)
+
+func is_known(_c: Vector2i) -> bool: return true
+
+## A new plant comes up. It starts small, with one of what it gives.
+func sow(id: int, kind: String, at: Vector2, cold: float) -> void:
+	sown[id] = [kind, at, cold]
+	if is_known(chunk_of(at)) and not things.has(id): remember(id, {"kind": kind, "pos": at, "left": Items.THINGS[kind].left, "climate": cold, "sown": true})
+
+func unsow(id: int) -> void:
+	if things.has(id):
+		cells[cell_of(things[id].pos)].erase(id)
+		in_chunk[chunk_of(things[id].pos)].erase(id)
+		things.erase(id)
+	sown.erase(id)
+	changed.erase(id)
 
 ## Forgets pieces that are far from everybody. What was gathered there stays in `changed`.
 func forget(_people: Array) -> void: pass

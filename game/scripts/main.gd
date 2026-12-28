@@ -2,7 +2,7 @@ extends Node2D
 ## Runs a game. One player hosts: their computer decides everything except where the friend walks.
 ## Messages: a player asks the host with ask(), the host answers with tell() or tell_all().
 
-const VERSION := "0.5"
+const VERSION := "0.6"
 const DAY := Body.DAY             # seconds in a full day and night
 const WALK := 46.0             # units a second; 26 are a metre
 const RUN := 104.0
@@ -36,10 +36,20 @@ var tint := CanvasModulate.new()
 var camera := Camera2D.new()
 var hud: Hud
 var animals: Animals
+var nature: Nature
+var rain := 0.0
+var ground_near := []          # a friend is sent the soil around them
+var soil_wait := 0.0
+var wet := ColorRect.new()     # the rain on the screen
 var send_wait := 0.0
 var stat_wait := 0.0
 var use_wait := 0.0
-var hint := ""
+var target := {}               # what E would do now, from choices()
+var second := {}               # what F would do
+var hover := {}                # what the mouse points at
+var errand := {}               # something clicked on, which you walk up to by yourself
+var errand_time := 0.0
+var mark := Node2D.new()       # the ring around the target
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():      # the test players never touch your own islands
@@ -54,8 +64,20 @@ func _ready() -> void:
 	camera.zoom = Vector2.ONE * ZOOM
 	entities.y_sort_enabled = true
 	add_child(entities)
+	mark.z_index = -4
+	mark.draw.connect(_draw_mark)
+	add_child(mark)
 	add_child(tint)
 	add_child(camera)
+	var sky := CanvasLayer.new()
+	sky.layer = 0
+	add_child(sky)
+	wet.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wet.material = ShaderMaterial.new()
+	wet.material.shader = load("res://art/rain.gdshader")
+	wet.hide()
+	sky.add_child(wet)
 	hud = Hud.new()
 	hud.main = self
 	add_child(hud)
@@ -92,6 +114,7 @@ func host_game(who: String, fixed_seed := 0, saved := 0) -> void:
 	build(old.seed if saved > 0 else fixed_seed if fixed_seed != 0 else randi_range(1, 999999999), old.get("world", 1) if saved > 0 else 2)
 	me = add_player(1, who)
 	me.local = true
+	nature = Nature.new(self)
 	animals = Animals.new(self)
 	if saved > 0: unpack(old)
 	else: animals.fill()
@@ -123,12 +146,12 @@ func save() -> bool:
 	for f: int in fires: burning.append([f, fires[f].position, fires[f].fuel, fires[f].get_meta("cold", 0.0)])
 	var beasts := []
 	for a: Actor in actors.values():
-		if a.kind != "player": beasts.append([a.kind, a.position, a.hp, a.dead, a.meat, a.back, a.mind.full])
+		if a.kind != "player": beasts.append(animals.pack(a))
 	var friends := left_behind.duplicate(true)
 	for a: Actor in players():
 		if a != me: friends[a.title] = pack_player(a)
 	var ok := Saves.write(number, {"seed": world_seed, "world": 2 if island is World else 1, "clock": clock, "days": days, "things": things, "fires": burning,
-		"next_fire": next_fire, "animals": beasts, "host": pack_player(me), "friends": friends, "at": int(Time.get_unix_time_from_system())})
+		"next_fire": next_fire, "animals": beasts, "nature": nature.pack(), "away": animals.away, "visited": animals.visited.keys(), "host": pack_player(me), "friends": friends, "at": int(Time.get_unix_time_from_system())})
 	if not ok: hud.note("The island could not be saved. Is the disk full?")
 	return ok
 
@@ -136,6 +159,7 @@ func unpack(d: Dictionary) -> void:
 	clock = d.clock
 	days = d.days
 	next_fire = d.next_fire
+	if d.has("nature"): nature.unpack(d.nature)
 	for t: Array in d.things:
 		if t.size() < 4 and not island.things.has(t[0]): continue
 		if t.size() > 3: island.changed[t[0]] = [t[1], t[2], t[3]]
@@ -144,6 +168,11 @@ func unpack(d: Dictionary) -> void:
 		_set_fire(f[0], f[1], f[2])
 		fires[f[0]].set_meta("cold", f[3])
 	for b: Array in d.animals: animals.put_back(b)
+	animals.away = d.get("away", [])
+	for v: Vector2i in d.get("visited", []): animals.visited[v] = true
+	if not d.has("visited"):      # an island from before version 0.6 keeps the animals it has
+		for x in range(-2, 3):
+			for y in range(-2, 3): animals.visited[animals.region(d.host.at) + Vector2i(x, y)] = true
 	left_behind = d.friends.duplicate(true)
 	unpack_player(me, d.host)
 
@@ -190,7 +219,16 @@ func stop(why := "") -> void:
 	fires.clear()
 	left_behind.clear()
 	animals = null
+	nature = null
+	rain = 0.0
+	wet.hide()
+	ground_near = []
 	me = null
+	target = {}
+	second = {}
+	hover = {}
+	errand = {}
+	mark.queue_redraw()
 	tint.color = Color.WHITE
 	hud.show_menu(why)
 
@@ -249,18 +287,19 @@ func message(what: String, data: Variant) -> void:
 	_told(what, data)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func moved(at: Vector2, turn: int, moving: bool, running: bool) -> void:
+func moved(at: Vector2, turn: float, moving: bool, running: bool) -> void:
 	if not hosting: return
 	var a: Actor = actors.get(multiplayer.get_remote_sender_id())
-	if a == null or a.dead or not at.is_finite(): return
+	if a == null or a.dead or not at.is_finite() or not is_finite(turn): return
 	a.goal = at.limit_length(island.edge)
-	a.turn = posmod(turn, 16)
+	a.turn = wrapf(turn, -PI, PI)
 	a.moving = moving
 	a.running = running and moving
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func snapshot(time: float, day: int, list: Array) -> void:
+func snapshot(time: float, day: int, list: Array, how_wet: float) -> void:
 	if not playing: return
+	rain = how_wet
 	clock = time
 	days = day
 	var seen := {}
@@ -279,6 +318,10 @@ func snapshot(time: float, day: int, list: Array) -> void:
 		if a.body and not a.local:
 			a.body.fat = e[9]
 			a.body.muscle = e[10]
+		if e[1] != "player":
+			a.doing = e[9]
+			a.size = e[10] / 200.0
+			a.needs = e[11]
 	for id: int in actors.keys():
 		if not seen.has(id) and actors[id] != me: drop_actor(id)
 
@@ -290,7 +333,7 @@ func _asked(from: int, what: String, data: Variant) -> void:
 	var a: Actor = actors.get(from)
 	if a == null or a.dead: return
 	match what:
-		"use": _use(a)
+		"use": _use(a, data)
 		"hit": if data is Vector2: _hit(a, data)
 		"make": if data is String and Items.RECIPES.has(data): _make(a, data)
 		"eat": if data is String and Items.FOOD.has(data): _eat(a, data)
@@ -314,7 +357,7 @@ func _welcome(id: int, who: String, version: String) -> void:
 	for t: int in island.changed: changed.append([t, island.changed[t][0]])
 	var burning := []
 	for f: int in fires: burning.append([f, fires[f].position, fires[f].fuel])
-	tell(id, "welcome", [world_seed, clock, days, a.position, changed, burning, who, 2 if island is World else 1])
+	tell(id, "welcome", [world_seed, clock, days, a.position, changed, burning, who, 2 if island is World else 1, island.sown])
 	tell_stats(a)
 	tell_all("note", who + " has joined.")
 
@@ -329,13 +372,26 @@ func _told(what: String, data: Variant) -> void:
 			me = add_player(multiplayer.get_unique_id(), my_name)
 			me.local = true
 			me.position = data[3]
+			for id: int in data[8]: island.sow(id, data[8][id][0], data[8][id][1], data[8][id][2])
 			for c: Array in data[4]: _set_left(c[0], c[1])
 			for f: Array in data[5]: _set_fire(f[0], f[1], f[2])
 			begin()
 		"bye": stop(data)
 		"note": hud.note(data)
+		"got": hud.got(data[0], data[1])
 		"left": _set_left(data[0], data[1])
 		"fire": _set_fire(data[0], data[1], data[2])
+		"sow":
+			island.sow(data[0], data[1], data[2], data[3])
+			island.set_left(data[0], 1, data[4])
+			if scenery.shown.has(island.chunk_of(data[2])): scenery.waiting.append(data[0])
+		"unsow":
+			island.unsow(data)
+			if spots.has(data):
+				spots[data].queue_free()
+				spots.erase(data)
+				faded.erase(data)
+		"soil": ground_near = data
 		"stats":
 			if me == null: return
 			if not hosting: me.body.unpack(data[0])
@@ -368,34 +424,43 @@ func tell_stats(a: Actor) -> void:
 	tell(a.id, "stats", [a.body.pack(), a.bag])
 
 # ------------------------------------------------------------ what players do (host)
-## The nearest thing a player can use. Both computers work it out the same way: one for the hint, one to do it.
+## Everything a player can do from where they stand. Both computers work it out the same way: one to show it, one to do it.
+func choices(a: Actor, more := 0.0) -> Array:
+	var list := []
+	for b: Actor in actors.values():
+		if b.kind != "player" and b.dead and b.position.distance_to(a.position) < 58.0 + more: list.append(_choice("meat", b.id, b.position, "Take meat", 0))
+	for f: int in fires:
+		if fires[f].position.distance_to(a.position) < 52.0 + more: list.append_array(at_fire(a, f))
+	for id in island.near(a.position, 46.0 + more):
+		var t: Dictionary = island.things[id]
+		if t.left > 0 and t.pos.distance_to(a.position) < 46.0 + more: list.append(at_thing(a, id))
+	if island.can_drink(a.position): list.append(_choice("drink", 0, a.position, "Drink", 3))
+	return list
+
+func _choice(what: String, id: int, at: Vector2, say: String, rank: int, note := "") -> Dictionary:
+	return {"do": what, "id": id, "pos": at, "say": say, "rank": rank, "note": note}
+
+func at_thing(a: Actor, id: int) -> Dictionary:
+	var t: Dictionary = island.things[id]
+	var note := "%d left" % t.left
+	if t.kind != "tree": return _choice("gather", id, t.pos, Items.THINGS[t.kind].say, 2, note)
+	if a.hold == "axe": return _choice("gather", id, t.pos, "Chop wood", 2, note)
+	return _choice("gather", id, t.pos, "Gather sticks", 2, note + (", hold your axe for wood" if a.bag.get("axe", 0) > 0 else ""))
+
+func at_fire(a: Actor, f: int) -> Array:
+	var list := []
+	var fuel: float = fires[f].fuel
+	if fuel > 0.0 and a.bag.get("raw_meat", 0) > 0: list.append(_choice("cook", f, fires[f].position, "Cook meat", 1, "%d raw" % a.bag.raw_meat))
+	if fuel < Items.FIRE_MAX - 30.0 and (a.bag.get("stick", 0) > 0 or a.bag.get("wood", 0) > 0):
+		list.append(_choice("fuel", f, fires[f].position, ("Add " if fuel > 0.0 else "Light it with ") + ("wood" if a.bag.get("wood", 0) > 0 else "a stick"), 1, "%d%% full" % roundi(fuel / Items.FIRE_MAX * 100.0)))
+	return list
+
+## The most useful thing within reach
 func in_reach(a: Actor) -> Dictionary:
 	var best := {}
-	var near := 58.0
-	for b: Actor in actors.values():
-		if b.kind != "player" and b.dead and b.position.distance_to(a.position) < near:
-			near = b.position.distance_to(a.position)
-			best = {"do": "meat", "id": b.id, "say": "Take meat"}
-	if not best.is_empty(): return best
-	near = 52.0
-	for f: int in fires:
-		var d: float = fires[f].position.distance_to(a.position)
-		if d >= near: continue
-		if fires[f].fuel > 0.0 and a.bag.get("raw_meat", 0) > 0: best = {"do": "cook", "id": f, "say": "Cook meat"}
-		elif fires[f].fuel < Items.FIRE_MAX - 30.0 and (a.bag.get("stick", 0) > 0 or a.bag.get("wood", 0) > 0): best = {"do": "fuel", "id": f, "say": "Add wood to the fire"}
-		else: continue
-		near = d
-	if not best.is_empty(): return best
-	near = 46.0
-	for id in island.near(a.position, near):
-		var t: Dictionary = island.things[id]
-		var d: float = t.pos.distance_to(a.position)
-		if t.left > 0 and d < near:
-			near = d
-			best = {"do": "gather", "id": id, "say": "Chop for wood and sticks" if t.kind == "tree" and a.hold == "axe" else Items.THINGS[t.kind].say}
-	if not best.is_empty(): return best
-	if island.can_drink(a.position): return {"do": "drink", "say": "Drink"}
-	return {}
+	for c: Dictionary in choices(a):
+		if best.is_empty() or c.rank < best.rank or c.rank == best.rank and c.pos.distance_to(a.position) < best.pos.distance_to(a.position): best = c
+	return best
 
 func give(a: Actor, item: String, n := 1) -> void:
 	a.bag[item] = a.bag.get(item, 0) + n
@@ -403,11 +468,15 @@ func give(a: Actor, item: String, n := 1) -> void:
 
 func gained(a: Actor, item: String, n := 1) -> void:
 	give(a, item, n)
-	tell(a.id, "note", "+%d %s" % [n, Items.NAMES[item]])
+	tell(a.id, "got", [item, n])
 
-func _use(a: Actor) -> void:
+func _use(a: Actor, which: Variant = null) -> void:
 	if a.busy > 0.0: return
-	var r := in_reach(a)
+	var r := {}
+	if which is Array and which.size() == 2:      # a little further than shown, because they may have walked on since
+		for c: Dictionary in choices(a, 14.0):
+			if str(c.do) == str(which[0]) and str(c.id) == str(which[1]): r = c
+	else: r = in_reach(a)
 	if r.is_empty(): return
 	a.busy = USE_WAIT - 0.08
 	if r.do == "gather": a.body.effort(1.0 if island.things[r.id].kind in ["tree", "rock"] else 0.3)
@@ -431,7 +500,7 @@ func _use(a: Actor) -> void:
 			gained(a, Items.THINGS[t.kind].gives)
 			if t.kind == "tree" and a.hold == "axe": gained(a, "wood")
 			tell_all("left", [r.id, t.left - 1])
-			if t.left <= 0: island.changed[r.id][1] = Items.THINGS[t.kind].back
+			if island.changed.has(r.id): island.changed[r.id][1] = Items.THINGS[t.kind].back / Items.THINGS[t.kind].left
 		"drink": a.body.water = minf(100.0, a.body.water + 18.0)
 	tell_stats(a)
 
@@ -546,6 +615,11 @@ func _process(dt: float) -> void:
 	scenery.look.set_shader_parameter("night", d)
 	tint.color = Color.WHITE.lerp(Color(1.0, 0.78, 0.60), 4.0 * d * (1.0 - d) * 0.8).lerp(Color(0.17, 0.21, 0.36), d)
 	if hosting: _host_step(dt)
+	_colour_plants()
+	wet.visible = rain > 0.01
+	if wet.visible:
+		wet.material.set_shader_parameter("rain", rain)
+		wet.material.set_shader_parameter("night", d)
 	_my_step(dt)
 	scenery.step(me.position)
 	send_wait -= dt
@@ -561,8 +635,46 @@ func _send_snapshot() -> void:
 		var list := []      # all players, but only the animals close enough to matter to this one
 		for a: Actor in actors.values():
 			if a.kind != "player" and a.position.distance_to(to.goal) > SEND: continue
-			list.append([a.id, a.kind, a.position.round(), a.turn, a.moving, a.dead, a.hold, a.hp, a.title, a.body.fat if a.body else 0.0, a.body.muscle if a.body else 0.0])
-		snapshot.rpc_id(to.id, clock, days, list)
+			list.append([a.id, a.kind, a.position.snappedf(0.1), a.turn, a.moving, a.dead, a.hold, a.hp, a.title, a.body.fat if a.body else a.doing, a.body.muscle if a.body else int(a.size * 200.0), needs_of(a)])
+		snapshot.rpc_id(to.id, clock, days, list, rain)
+
+func needs_of(a: Actor) -> PackedByteArray:
+	if a.kind == "player" or not hosting: return a.needs
+	return PackedByteArray([int(a.mind.food), int(a.mind.water), int(a.mind.rest), int(a.mind.wind)])
+
+## Water, food and grass of the soil at a spot, on either computer
+func soil_at(p: Vector2) -> Array:
+	var c := island.cell_of(p)
+	if hosting: return nature.cell(c)
+	if ground_near.is_empty(): return [0.5, 0.5, 0.5]
+	var o: Vector2i = c - ground_near[0]
+	if o.x < 0 or o.y < 0 or o.x >= Nature.SIDE or o.y >= Nature.SIDE: return [0.5, 0.5, 0.5]
+	var i := (o.y * Nature.SIDE + o.x) * 3
+	return [ground_near[1][i] / 255.0, ground_near[1][i + 1] / 255.0, ground_near[1][i + 2] / 255.0]
+
+var look_next := 0
+## Plants short of water turn brown. A few are looked at in every frame.
+func _colour_plants() -> void:
+	var ids := spots.keys()
+	for i in mini(6, ids.size()):
+		look_next = (look_next + 1) % ids.size()
+		var t: Thing = spots[ids[look_next]]
+		var d := snappedf(1.0 - smoothstep(0.04, 0.17, soil_at(t.position)[0]), 0.1)
+		if d != t.dry:
+			t.dry = d
+			t.tint()
+
+## The living animal under the mouse
+func creature(at: Vector2) -> Actor:
+	var best: Actor = null
+	var near := 42.0
+	for a: Actor in actors.values():
+		if a.kind == "player" or a.dead: continue
+		var d := at.distance_to(a.position + Vector2(0, -14))
+		if d < near:
+			near = d
+			best = a
+	return best
 
 func _host_step(dt: float) -> void:
 	stat_wait -= dt
@@ -580,13 +692,8 @@ func _host_step(dt: float) -> void:
 		elif b.energy > Body.HUNGRY and b.water > 30.0: a.hp = minf(100.0, a.hp + dt * (0.7 if b.protein > 0.0 else 0.25))
 		if tick: tell_stats(a)
 	if tick:
-		for t: int in island.changed.keys():
-			var e: Array = island.changed[t]
-			if e[0] > 0: continue
-			e[1] -= 0.5
-			if e[1] <= 0.0: tell_all("left", [t, Items.THINGS[e[2]].left])
 		for f: int in fires.keys():
-			var left: float = fires[f].fuel - 0.3
+			var left: float = fires[f].fuel - 0.3 * (1.0 + rain)      # rain eats at it
 			# An empty fire can be lit again for two minutes, then it is gone
 			if fires[f].fuel <= 0.0:
 				fires[f].set_meta("cold", fires[f].get_meta("cold", 0.0) + 0.5)
@@ -594,7 +701,14 @@ func _host_step(dt: float) -> void:
 			else:
 				fires[f].set_meta("cold", 0.0)
 				tell_all("fire", [f, fires[f].position, maxf(0.0, left)])
+	nature.step(dt)
+	rain = nature.rain
 	animals.step(dt)
+	soil_wait -= dt
+	if soil_wait <= 0.0:
+		soil_wait = 2.0
+		for a: Actor in players():
+			if a != me: tell(a.id, "soil", nature.around(a.position))
 	save_wait -= dt
 	if save_wait <= 0.0:
 		save_wait = SAVE_EVERY
@@ -607,14 +721,94 @@ func _my_step(dt: float) -> void:
 	if not me.dead and not hud.typing():
 		way = Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 		way += Vector2(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)), float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
-		if Input.is_physical_key_pressed(KEY_E) and use_wait <= 0.0:
-			use_wait = USE_WAIT
-			ask("use")
+	aim()
+	if me.dead or hud.typing() or way.length() > 0.1: errand = {}
+	elif Input.is_physical_key_pressed(KEY_E): use(target)
+	elif Input.is_physical_key_pressed(KEY_F): use(second)
+	elif not errand.is_empty(): way = _errand(dt)
 	walk(way, Input.is_physical_key_pressed(KEY_SHIFT), dt)
 	see_through(dt)
 	camera.position = camera.position.lerp(me.position + Vector2(0, -20), 1.0 - exp(-6.0 * dt))
-	var r := {} if me.dead else in_reach(me)
-	hint = "" if r.is_empty() else "E   " + r.say
+
+func same(a: Dictionary, b: Dictionary) -> bool:
+	return not a.is_empty() and not b.is_empty() and a.do == b.do and a.id == b.id
+
+func use(c: Dictionary) -> void:
+	if use_wait > 0.0 or c.is_empty(): return
+	use_wait = USE_WAIT
+	if c.do != "drink": me.face(c.pos - me.position)
+	ask("use", [c.do, c.id])
+
+## Chooses what E and F do: what the mouse points at, or else what is close and in front of you
+func aim() -> void:
+	var was := target
+	hover = {} if me.dead or hud.busy() else pointed(get_global_mouse_position())
+	target = {}
+	second = {}
+	var list := [] if me.dead else choices(me)
+	var best := INF
+	for c: Dictionary in list:
+		var d: Vector2 = c.pos - me.position
+		var score: float = 60.0 if c.do == "drink" else d.length() - 16.0 * d.normalized().dot(me.ahead()) - float({"meat": 60.0, "cook": 60.0, "fuel": 8.0}.get(c.do, 0.0))
+		if same(c, was): score -= 12.0      # does not jump back and forth
+		if not hover.is_empty() and c.id == hover.id and c.do != "drink": score -= 500.0
+		if score < best:
+			best = score
+			target = c
+	for c: Dictionary in list:
+		if same(c, target): continue
+		if c.id == target.id and c.do != "drink": second = c
+		elif c.do == "drink" and second.is_empty(): second = c
+	mark.queue_redraw()
+
+## The thing under the mouse, near or far
+func pointed(at: Vector2) -> Dictionary:
+	if at.distance_to(me.position) > 420.0: return {}
+	var best := {}
+	var near := 30.0
+	for id in island.near(at + Vector2(0, 12), 40.0):
+		var t: Dictionary = island.things[id]
+		var d: float = at.distance_to(t.pos + Vector2(0, -12))
+		if t.left > 0 and d < near:
+			near = d
+			best = at_thing(me, id)
+	for f: int in fires:
+		var d: float = at.distance_to(fires[f].position + Vector2(0, -8))
+		if d < near:
+			var can := at_fire(me, f)
+			near = d
+			best = can[0] if not can.is_empty() else {}
+	for b: Actor in actors.values():
+		var d := at.distance_to(b.position + Vector2(0, -8))
+		if b.kind != "player" and b.dead and d < near + 8.0:
+			near = d
+			best = _choice("meat", b.id, b.position, "Take meat", 0)
+	return best
+
+## Walks up to what was clicked and uses it; keeps going while the button is held
+func _errand(dt: float) -> Vector2:
+	errand_time += dt
+	for c: Dictionary in choices(me):
+		if not same(c, errand): continue
+		if use_wait <= 0.0:
+			use(c)
+			if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT): errand = {}
+		return Vector2.ZERO
+	var gone: bool = errand.do == "gather" and (not island.things.has(errand.id) or island.things[errand.id].left <= 0)
+	if gone or errand_time > 9.0 or errand_time > 0.8 and me.speed.length() < 6.0:
+		errand = {}
+		return Vector2.ZERO
+	return (errand.pos - me.position).normalized()
+
+func _draw_mark() -> void:
+	if me == null or not playing or me.dead: return
+	var c := errand if not errand.is_empty() else hover if not hover.is_empty() else target
+	if c.is_empty() or c.do == "drink": return
+	var near := same(c, target)
+	var wide: float = {"meat": 34.0, "cook": 24.0, "fuel": 24.0}.get(c.do, 20.0) + sin(Time.get_ticks_msec() * 0.005) * 1.2
+	mark.draw_set_transform(c.pos, 0.0, Vector2(1.0, 0.76))
+	mark.draw_arc(Vector2.ZERO, wide, 0, TAU, 48, Color(0, 0, 0, 0.35), 4.0, true)
+	mark.draw_arc(Vector2.ZERO, wide, 0, TAU, 48, Color(1.0, 0.86, 0.50, 0.95) if near else Color(1, 1, 1, 0.55), 2.0, true)
 
 ## Trees between you and the camera turn see-through, so you never lose yourself behind one
 func see_through(dt: float) -> void:
@@ -652,27 +846,49 @@ func swing_at(aim: Vector2) -> void:
 	me.face(aim)
 	ask("hit", aim)
 
-func next_tool() -> void:
+func next_tool(by := 1) -> void:
 	var have := [""]
 	for t: String in ["axe", "spear", "torch"]:
 		if me.bag.get(t, 0) > 0: have.append(t)
-	hold(have[(have.find(me.hold) + 1) % have.size()])
+	hold(have[posmod(have.find(me.hold) + by, have.size())])
 
 func hold(what: String) -> void:
 	me.hold = what
 	ask("hold", what)
 
+## Eats a food, or takes a tool in hand or puts it away
+func use_item(k: String) -> void:
+	if me.dead: return
+	if me.bag.get(k, 0) <= 0: hud.note("You have no %s." % Items.NAMES[k].to_lower())
+	elif Items.FOOD.has(k): ask("eat", k)
+	elif Items.TOOLS.has(k): hold("" if me.hold == k else k)
+
+## A click hits when there is something to fight, and otherwise uses what the mouse points at
+func clicked(at: Vector2) -> void:
+	if me.dead: return
+	var fight := false
+	for a: Actor in actors.values():
+		if a.kind == "player" or a.dead: continue
+		if a.position.distance_to(at + Vector2(0, 10)) < 40.0 or a.kind == "duskrunner" and a.position.distance_to(me.position) < 110.0: fight = true
+	var c := {} if fight else pointed(at)
+	errand = c
+	errand_time = 0.0
+	if c.is_empty(): swing_at(at - me.position)
+
 func _unhandled_input(e: InputEvent) -> void:
 	if not playing: return
-	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-		if not me.dead: swing_at(get_global_mouse_position() - me.position)
+	if e is InputEventMouseButton and e.pressed:
+		match e.button_index:
+			MOUSE_BUTTON_LEFT: clicked(get_canvas_transform().affine_inverse() * e.position)
+			MOUSE_BUTTON_WHEEL_DOWN: next_tool(1)
+			MOUSE_BUTTON_WHEEL_UP: next_tool(-1)
 	elif e is InputEventKey and e.pressed and not e.echo:
+		if e.physical_keycode >= KEY_1 and e.physical_keycode < KEY_1 + Hud.SLOTS.size():
+			use_item(Hud.SLOTS[e.physical_keycode - KEY_1])
+			return
 		match e.physical_keycode:
 			KEY_SPACE: if not me.dead: swing_at(me.ahead() * 30.0)
 			KEY_Q: next_tool()
 			KEY_C, KEY_TAB: hud.toggle_craft()
 			KEY_B: hud.toggle_body()
-			KEY_1: ask("eat", "berries")
-			KEY_2: ask("eat", "cooked_meat")
-			KEY_3: ask("eat", "raw_meat")
 			KEY_ESCAPE: hud.toggle_pause()

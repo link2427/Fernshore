@@ -1,0 +1,37 @@
+shader_type spatial;
+render_mode unshaded, cull_back;
+// People and animals in the game: bends the model to the pose, then lights it. The colours are painted on the model by
+// bake/model.gd, with the gloss in the alpha. UV.x is 2 on cloth, UV.y says how open to the sky a point is.
+uniform vec4 bones[60];
+uniform vec3 cloth = vec3(0.6);
+varying vec3 colour;
+varying float gl;
+varying vec3 turned;
+varying float high;
+
+const vec3 SUN = vec3(-0.50, 0.98, 0.34);
+const vec3 LOOKS = vec3(0.0, -0.7643, -0.6448);      // the way the camera looks
+
+void vertex() {
+	vec4 a = vec4(0), b = vec4(0), c = vec4(0);
+	for (int i = 0; i < 4; i++) { int k = int(CUSTOM0[i] + 0.5) * 3; a += bones[k] * CUSTOM1[i]; b += bones[k + 1] * CUSTOM1[i]; c += bones[k + 2] * CUSTOM1[i]; }
+	colour = pow(COLOR.rgb, vec3(2.2)); gl = COLOR.a;
+	if (abs(UV.x - 2.0) < 0.5) colour *= pow(cloth * 1.75, vec3(2.2));
+	vec4 p = vec4(VERTEX, 1.0);
+	VERTEX = vec3(dot(a, p), dot(b, p), dot(c, p));
+	vec3 n = vec3(dot(a.xyz, NORMAL), dot(b.xyz, NORMAL), dot(c.xyz, NORMAL));
+	turned = mat3(MODEL_MATRIX) * n;
+	high = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
+}
+
+void fragment() {
+	vec3 n = normalize(turned), S = normalize(SUN);
+	vec3 c = colour;
+	float ao = UV.y * mix(0.55, 1.0, smoothstep(-0.02, 0.35, high));
+	float dif = clamp(dot(n, S), 0.0, 1.0), sh = mix(0.25, 1.0, smoothstep(0.25, 0.75, UV.y));
+	vec3 lit = vec3(2.25, 1.98, 1.60) * dif * sh + vec3(0.40, 0.48, 0.62) * ao * (0.55 + 0.45 * n.y) + vec3(0.28, 0.30, 0.16) * ao * clamp(-n.y * 0.6 + 0.4, 0.0, 1.0);
+	vec3 H = normalize(S - LOOKS);
+	c = c * lit + gl * (pow(clamp(dot(n, H), 0.0, 1.0), 26.0) * dif * sh * 0.9 + 0.06 * ao * pow(1.0 - clamp(dot(n, -LOOKS), 0.0, 1.0), 3.0));
+	c = c * (1.0 + c * 0.12) / (1.0 + c * 0.62);
+	ALBEDO = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));      // the picture is used as it is, so this makes it ready for the screen
+}

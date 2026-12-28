@@ -2,6 +2,15 @@
 
 The part under a version's number is shown in the launcher and on its release page.
 
+## 0.6
+
+- A living ecosystem. Plants need sun, water and good soil. They wither in a drought and spread when they do well.
+- Animals need food, water and rest, and run out of breath. They graze, hunt, sleep, have young and grow old.
+- It rains now and then. Point at an animal or plant to see how it is doing.
+- People and animals are live 3D figures. They turn to any angle and flow from standing to walking to running.
+- Easier to use: a ring and a prompt at what you can use, click to walk there, and a bar with pictures and number keys.
+- Both players need 0.6 to play together. Saved islands still open.
+
 ## 0.5
 
 - The dinosaurs look like real animals, with proper anatomy, skin and natural colours.

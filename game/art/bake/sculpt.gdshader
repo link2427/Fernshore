@@ -15,6 +15,12 @@ uniform float muscle = 0.0;
 uniform float seed = 0.0;
 uniform float lie = 0.0;
 uniform vec3 j[14];
+uniform int only = 0;            // just the parts made of this material
+uniform vec3 vol_from;           // layer 3: distances in a box, slice beside slice, for making 3D models
+uniform float vol_step = 0.02;
+uniform ivec3 vol_n = ivec3(1);
+uniform int vol_cols = 1;
+uniform sampler2D points : filter_nearest;
 
 const float ELEV = 0.87;
 const vec3 SUN = vec3(-0.50, 0.98, 0.34);
@@ -32,7 +38,10 @@ float egg(vec3 p, vec3 c, vec3 r) { p -= c; float k0 = length(p / r), k1 = lengt
 float bone(vec3 p, vec3 a, vec3 b, float ra, float rb) { vec3 q = p - a, d = b - a; float h = clamp(dot(q, d) / dot(d, d), 0.0, 1.0); return length(q - d * h) - mix(ra, rb, h); }
 float slab(vec3 p, vec3 b, float r) { vec3 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r; }
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(vec2(c, s), vec2(-s, c)); }
-vec2 pick(vec2 a, vec2 b) { return a.x < b.x ? a : b; }
+vec2 pick(vec2 a, vec2 b) {
+	if (only > 0) { int ma = int(a.y + 0.5), mb = int(b.y + 0.5); if (ma != only) a.x = 1e3; if (mb != only) b.x = 1e3; }
+	return a.x < b.x ? a : b;
+}
 
 // j: 0 pelvis 1 chest 2 head 3,4 left elbow, hand 5,6 right elbow, hand 7,8 left knee, foot 9,10 right knee, foot 11 tool direction 12 look
 vec2 person(vec3 p) {
@@ -342,6 +351,21 @@ vec3 paint(float m, vec3 p, vec3 n, out float gloss) {
 float shade(vec3 p, vec3 d, float far) { float r = 1.0, t = 0.03; for (int i = 0; i < 90; i++) { float h = map(p + d * t).x; r = min(r, 9.0 * h / t); t += clamp(h, 0.012, 0.25); if (r < 0.005 || t > far) break; } return clamp(r, 0.0, 1.0); }
 
 void fragment() {
+	if (layer > 3) {      // the paint of every point of a 3D model: 4 colour, 5 relief of the skin, 6 gloss
+		vec4 o = texelFetch(points, ivec2(FRAGCOORD.xy), 0); float gl; vec3 c = paint(o.a, o.xyz, vec3(0.0, 1.0, 0.0), gl);
+		if (layer == 4) COLOR = vec4(pow(clamp(c, vec3(0.0), vec3(1.0)), vec3(1.0 / 2.2)), 1.0);
+		else if (layer == 6) COLOR = vec4(gl, gl, gl, 1.0);
+		else {
+			float size = o.a < 25.0 ? 34.0 : 46.0; vec3 e = vec3(0.004, 0.0, 0.0), q = o.xyz; float h0 = noise(q * size);
+			COLOR = vec4(clamp((vec3(noise((q + e.xyy) * size), noise((q + e.yxy) * size), noise((q + e.yyx) * size)) - h0) + 0.5, 0.0, 1.0), 1.0);
+		}
+	} else if (layer == 3) {
+		ivec2 px = ivec2(FRAGCOORD.xy);
+		ivec3 c = ivec3(px.x % vol_n.x, px.y % vol_n.y, (px.y / vol_n.y) * vol_cols + px.x / vol_n.x);
+		float d = map(vol_from + vec3(c) * vol_step).x;
+		float v = clamp(d + 0.5, 0.0, 0.99999) * 255.0; float a = floor(v), b = fract(v) * 255.0; float e = floor(b), g = fract(b) * 255.0;
+		COLOR = vec4(a / 255.0, e / 255.0, floor(g) / 255.0, 1.0);
+	} else {
 	vec3 V = normalize(vec3(0, -sin(ELEV), -cos(ELEV))), U = vec3(0, cos(ELEV), -sin(ELEV)), S = normalize(SUN);
 	vec2 px = vec2(abs(dFdx(UV.x)), abs(dFdy(UV.y)));
 	vec4 sum = vec4(0); float hits = 0.0; float cloth = 0.0;
@@ -379,4 +403,5 @@ void fragment() {
 	else if (hits < 0.5) COLOR = vec4(0);
 	else if (layer == 1) COLOR = vec4(sum.rg / hits, cloth / hits, 1.0);
 	else { vec3 c = sum.rgb / hits; c = c * (1.0 + c * 0.12) / (1.0 + c * 0.62); COLOR = vec4(pow(c, vec3(1.0 / 2.2)), hits / N); }
+}
 }

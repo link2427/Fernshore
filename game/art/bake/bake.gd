@@ -1,8 +1,8 @@
 extends Node
-## Makes the pictures in art/ from the sculptures.  godot --path game res://art/bake/bake.tscn -- try   (or: all)
+## Makes the pictures in art/ from the sculptures.  godot --path game res://art/bake/bake.tscn -- all
+## People and animals are 3D models instead: see model.gd
 
 const CELL := 160
-const DIRS := Sheet.DIRS
 var view := SubViewport.new()
 var rect := ColorRect.new()
 var mat := ShaderMaterial.new()
@@ -17,7 +17,7 @@ func _ready() -> void:
 	view.add_child(rect)
 	add_child(view)
 	var a := OS.get_cmdline_user_args()
-	await call(a[0] if not a.is_empty() else "try")
+	await call(a[0] if not a.is_empty() else "all")
 	get_tree().quit()
 
 func take(size: Vector2i, set_up: Dictionary) -> Image:
@@ -28,223 +28,7 @@ func take(size: Vector2i, set_up: Dictionary) -> Image:
 	await RenderingServer.frame_post_draw
 	return view.get_texture().get_image()
 
-func two(root: Vector3, end: Vector3, a: float, b: float, bend: Vector3) -> Vector3:      # knee or elbow between two points
-	var d := end - root
-	var l := clampf(d.length(), 0.01, a + b - 0.001)
-	var x := (a * a - b * b + l * l) / (2.0 * l)
-	var h := sqrt(maxf(0.0, a * a - x * x))
-	var n := d.normalized()
-	return root + n * x + (bend - n * bend.dot(n)).normalized() * h
-
-## Where a foot is during a step: x is forward, y is up. While it carries weight it stays on one spot of the ground,
-## so it moves back exactly as fast as the body moves on. That is what keeps feet from sliding.
-func foot(t: float, reach: float, carry: float, lift: float, heel: float) -> Vector2:
-	t = fposmod(t, 1.0)
-	if t < carry:
-		var k := t / carry
-		return Vector2(reach - 2.0 * reach * k, heel * pow(maxf(0.0, (k - 0.65) / 0.35), 2.0))
-	var k := (t - carry) / (1.0 - carry)
-	return Vector2(-reach + 2.0 * reach * smoothstep(0.0, 1.0, k), lift * sin(k * PI) + heel * pow(1.0 - k, 2.0))
-
-func along(keys: Array, k: float) -> Vector3:
-	var i := clampi(int(k), 0, keys.size() - 2)
-	return keys[i].lerp(keys[i + 1], smoothstep(0.0, 1.0, k - i))
-
-const SWING := [0.55, 1.0, 1.55, 2.0, 2.5, 3.0, 3.45, 3.8]      # when each hitting frame is: 1 drawn back, 2 strike, 3 follow through, 4 rest
-
-func person(f: int) -> Dictionary:
-	var walking := f >= Sheet.WALK and f < Sheet.RUN
-	var running := f >= Sheet.RUN and f < Sheet.HIT
-	var hit := f >= Sheet.HIT and f < Sheet.DEAD
-	var u := (f - (Sheet.RUN if running else Sheet.WALK)) / 16.0
-	var c := cos(u * TAU)
-	var pel := Vector3(0, 0.90, 0)
-	var ch := Vector3(0, 0.41, 0.02)
-	var feet := [Vector3(-0.095, 0.07, 0.03), Vector3(0.10, 0.07, -0.02)]
-	var hl := Vector3(-0.28, 0.90, 0.08)
-	var hr := Vector3(0.28, 0.96, 0.18)
-	var td := Vector3(0.12, 0.75, 0.62)
-	if walking:
-		pel = Vector3(-0.018 * cos((u - 0.3) * TAU), 0.895 - 0.030 * c * c, 0)
-		ch = Vector3(-pel.x * 0.6, 0.41, 0.035)
-		for s in 2:
-			var q := foot(u + s * 0.5, 0.33, 0.60, 0.08, 0.09)
-			feet[s] = Vector3(-0.08 if s == 0 else 0.08, 0.07 + q.y, q.x)
-		hl = Vector3(-0.275, 0.90 + 0.03 * absf(c), 0.05 - 0.21 * c)
-		hr = Vector3(0.275, 0.97, 0.15 + 0.10 * c)
-	elif running:
-		pel = Vector3(0, 0.85 + 0.035 * cos((u - 0.43) * 2.0 * TAU), 0)
-		ch = Vector3(0, 0.40, 0.13)
-		for s in 2:
-			var q := foot(u + s * 0.5, 0.44, 0.36, 0.26, 0.16)
-			feet[s] = Vector3(-0.065 if s == 0 else 0.065, 0.07 + q.y, q.x)
-		hl = Vector3(-0.24, 1.06 - 0.05 * c, 0.16 - 0.27 * c)
-		hr = Vector3(0.25, 1.06 + 0.03 * c, 0.22 + 0.17 * c)
-	elif hit:
-		var k: float = SWING[f - Sheet.HIT]
-		hr = along([hr, Vector3(0.30, 1.58, -0.02), Vector3(0.18, 1.36, 0.42), Vector3(0.05, 1.00, 0.42), hr], k)
-		td = along([td, Vector3(0.0, 0.85, -0.5), Vector3(-0.1, 0.25, 0.95), Vector3(-0.25, -0.42, 0.85), td], k)
-		ch += along([Vector3.ZERO, Vector3(0, 0, -0.05), Vector3(0, -0.03, 0.10), Vector3(0, -0.05, 0.13), Vector3.ZERO], k)
-		var wide := sin(clampf(k / 4.0, 0.0, 1.0) * PI)
-		feet[0].z = 0.03 + 0.17 * wide
-		feet[1].z = -0.02 - 0.14 * wide
-	ch += pel
-	var hd := ch + Vector3(0, 0.27, 0.03 + (0.02 if running else 0.0))
-	var j := []
-	j.resize(14)
-	j.fill(Vector3.ZERO)
-	j[0] = pel; j[1] = ch; j[2] = hd
-	j[4] = hl; j[3] = two(ch + Vector3(-0.19, 0.05, 0), hl, 0.27, 0.25, Vector3(-0.5, -0.2, -1))
-	j[6] = hr; j[5] = two(ch + Vector3(0.19, 0.05, 0), hr, 0.27, 0.25, Vector3(0.6, -0.4, -1))
-	j[8] = feet[0]; j[7] = two(pel + Vector3(-0.09, -0.02, 0), feet[0], 0.42, 0.42, Vector3(0, 0, 1))
-	j[10] = feet[1]; j[9] = two(pel + Vector3(0.09, -0.02, 0), feet[1], 0.42, 0.42, Vector3(0, 0, 1))
-	j[11] = td.normalized()
-	return {"kind": 0, "j": PackedVector3Array(j), "cell": 2.9, "foot": 0.76, "lie": 0.16 if f == Sheet.DEAD else 0.0}
-
-func fernback(f: int) -> Dictionary:
-	var walking := f >= Sheet.WALK and f < Sheet.RUN
-	var running := f >= Sheet.RUN and f < Sheet.HIT
-	var go := walking or running
-	var u := (f - (Sheet.RUN if running else Sheet.WALK)) / 16.0
-	var w := u * TAU if go else 0.0
-	var on := 1.0 if go else 0.0
-	var j := []
-	j.resize(14)
-	j.fill(Vector3.ZERO)
-	j[0] = Vector3(sin(w) * 0.025 * on, 0.66 - 0.012 * on * cos(w * 2.0) * (2.0 if running else 1.0), 0)
-	j[1] = Vector3(sin(w - 0.6) * 0.045 * on, (0.60 if running else 0.42 + 0.015 * sin(w * 2.0)) if go else 0.27, 1.0 if go else 0.95)
-	j[7] = Vector3(-sin(w - 0.5) * 0.09 * on, 0.60, -1.06)
-	j[2] = Vector3(-sin(w - 1.4) * 0.22 * on + 0.04, 0.42 if go else 0.38, -1.62)
-	# walking: one foot after the other, back then front on each side. Fleeing: a trot, opposite corners together
-	var when: Array = [0.0, 0.5, 0.5, 0.0] if running else [0.75, 0.25, 0.0, 0.5]
-	for n in 4:
-		var x := -0.27 if n % 2 == 0 else 0.27
-		var z := 0.43 if n < 2 else -0.44
-		var q := (foot(u + when[n], 0.25, 0.46, 0.13, 0.03) if running else foot(u + when[n], 0.19, 0.68, 0.075, 0.02)) if go else Vector2([0.03, -0.03, -0.04, 0.03][n], 0.0)
-		j[3 + n] = Vector3(x, 0.05 + q.y, z + q.x)
-	return {"kind": 1, "j": PackedVector3Array(j), "cell": 3.9, "foot": 0.62, "lie": 0.30 if f == Sheet.DEAD else 0.0}
-
-func duskrunner(f: int) -> Dictionary:
-	var walking := f >= Sheet.WALK and f < Sheet.RUN
-	var running := f >= Sheet.RUN and f < Sheet.HIT
-	var go := walking or running
-	var u := (f - (Sheet.RUN if running else Sheet.WALK)) / 16.0
-	var w := u * TAU if go else 0.0
-	var on := 1.0 if go else 0.0
-	var bite: float = [0.15, 0.45, 0.85, 1.0, 0.8, 0.5, 0.25, 0.08][f - Sheet.HIT] if f >= Sheet.HIT and f < Sheet.DEAD else 0.0
-	var gape: float = [0.30, 0.62, 0.66, 0.16, 0.05, 0.10, 0.08, 0.06][f - Sheet.HIT] if f >= Sheet.HIT and f < Sheet.DEAD else 0.06
-	var j := []
-	j.resize(14)
-	j.fill(Vector3.ZERO)
-	var bob := 0.030 * cos((u - 0.43) * 2.0 * TAU) if running else -0.018 * cos(w * 2.0) * on
-	var b := Vector3(-0.015 * cos(w - 1.9) * on, 0.83 + bob, 0)
-	j[0] = b
-	# the head stays level while the body bobs under it
-	j[1] = b + Vector3(0, 0.27 - bite * 0.12 - bob * 0.6 - (0.06 if running else 0.0), 0.52 + bite * 0.12 + (0.07 if running else 0.01 * sin(w * 2.0) * on))
-	j[2] = b + Vector3(0, 0.47 - bite * 0.30 - bob - (0.16 if running else 0.0), 0.66 + bite * 0.22 + (0.13 if running else 0.03 * sin(w * 2.0) * on))
-	j[3] = b + Vector3(-sin(w - 0.4) * 0.05 * on, 0.05, -0.82)
-	j[4] = b + Vector3(-sin(w - 1.3) * 0.17 * on, 0.10, -1.52)
-	for s in 2:
-		var sx := -0.13 if s == 0 else 0.13
-		var q := Vector2(0.12 if s == 0 else -0.02, 0.0)
-		if running: q = foot(u + s * 0.5, 0.46, 0.36, 0.27, 0.12)
-		elif walking: q = foot(u + s * 0.5, 0.34, 0.62, 0.13, 0.07)
-		var ft := Vector3(sx, 0.035 + q.y, 0.04 + q.x)
-		var an := ft + Vector3(0, 0.23 - q.y * 0.25, -0.13 - q.y * 0.35)
-		j[5 + s * 3] = two(b + Vector3(sx * 0.87, -0.02, -0.12), an, 0.36, 0.36, Vector3(0, 0, 1))
-		j[6 + s * 3] = an
-		j[7 + s * 3] = ft
-	j[11] = Vector3(gape, 0, 0)
-	return {"kind": 2, "j": PackedVector3Array(j), "cell": 3.7, "foot": 0.66, "lie": 0.26 if f == Sheet.DEAD else 0.0}
-
 func plain() -> Dictionary: return {"tool": 0, "only_tool": false, "fat": 0.0, "muscle": 0.0, "yaw": 0.0, "layer": 0, "lie": 0.0, "seed": 0.0}
-
-const FRAMES := Sheet.FRAMES
-const BUILDS := {"lean": [0.0, -0.55], "fit": [0.0, 0.0], "strong": [0.1, 0.95], "heavy": [1.15, 0.15]}
-
-## One sheet with every direction (0 is right, then clockwise) and frame, each cut to its own size and packed.
-## With `bumps` a second picture of half the size is made beside it, laid out the same way.
-func sheet(file: String, pose: Callable, more: Dictionary, size: int, layer := 0, wide := 1.0, bumps := true) -> void:
-	const WIDE := 4096
-	var cuts: Array[Image] = []
-	var normals: Array[Image] = []
-	var frames := []
-	var x := 0
-	var y := 0
-	var tall := 0
-	var metres := 0.0
-	for d in DIRS:
-		for f in FRAMES:
-			var p := plain()
-			p.merge(pose.call(f), true)
-			p.merge(more, true)
-			p.yaw = d * TAU / DIRS - PI / 2.0
-			p.layer = layer
-			p.cell *= wide
-			metres = p.cell
-			var im := await take(Vector2i(size, size), p)
-			im.convert(Image.FORMAT_RGBA8)
-			var u := im.get_used_rect()
-			if u.size.x == 0: u = Rect2i(0, 0, 2, 2)
-			u = u.grow(2).intersection(Rect2i(0, 0, size, size))
-			u.position -= Vector2i(u.position.x % 2, u.position.y % 2)
-			u.size += Vector2i(2, 2)
-			u.size -= Vector2i(u.size.x % 2, u.size.y % 2)
-			u = u.intersection(Rect2i(0, 0, size, size))
-			if x + u.size.x > WIDE:
-				x = 0
-				y += tall
-				tall = 0
-			cuts.append(im.get_region(u))
-			frames.append([x, y, u.size.x, u.size.y, u.position.x - size * 0.5, u.position.y - size * float(p.foot)])
-			if bumps:
-				p.layer = 1
-				var n := await take(Vector2i(size, size) / 2, p)
-				n.convert(Image.FORMAT_RGBA8)
-				normals.append(n.get_region(Rect2i(u.position / 2, u.size / 2)))
-			x += u.size.x
-			tall = maxi(tall, u.size.y)
-	var out := Image.create(WIDE, y + tall, false, Image.FORMAT_RGBA8)
-	var flat_out := Image.create(WIDE / 2, (y + tall) / 2, false, Image.FORMAT_RGBA8) if bumps else null
-	for i in frames.size():
-		var at := Vector2i(frames[i][0], frames[i][1])
-		out.blit_rect(cuts[i], Rect2i(Vector2i.ZERO, cuts[i].get_size()), at)
-		if bumps: flat_out.blit_rect(normals[i], Rect2i(Vector2i.ZERO, normals[i].get_size()), at / 2)
-	out.save_png("res://art/" + file + ".png")
-	if bumps: flat_out.save_png("res://art/" + file + "_n.png")
-	FileAccess.open("res://art/%s.json" % file, FileAccess.WRITE).store_string(JSON.stringify({"cell": size, "metres": metres, "frames": frames}))
-	print(file, " done ", out.get_size())
-
-func people() -> void:
-	# where the flame of a torch goes, for every direction and frame, in metres on the screen
-	var tips := []
-	for d in DIRS:
-		var row := []
-		for f in FRAMES:
-			var j: PackedVector3Array = person(f).j
-			var p := j[6] + j[11] * 0.42
-			var a := d * TAU / DIRS - PI / 2.0
-			var at := flat(Vector3(cos(a) * p.x - sin(a) * p.z, p.y, sin(a) * p.x + cos(a) * p.z))
-			row.append([snappedf(at.x, 0.001), snappedf(at.y, 0.001)])
-		tips.append(row)
-	FileAccess.open("res://art/torch_tips.json", FileAccess.WRITE).store_string(JSON.stringify(tips))
-	await sheet("person_shadow", person, {}, 96, 2, 1.7, false)
-
-func bodies_a() -> void: await bodies(["lean", "fit"])
-func bodies_b() -> void: await bodies(["strong", "heavy"])
-func bodies(which: Array) -> void:
-	for b: String in which: await sheet("person_" + b, person, {"fat": BUILDS[b][0], "muscle": BUILDS[b][1]}, 160)
-
-func tools() -> void:
-	for t in 3: await sheet("tool_" + ["axe", "spear", "torch"][t], person, {"tool": t + 1, "only_tool": true}, 160)
-
-func beast_f() -> void:
-	await sheet("fernback", fernback, {}, 240)
-	await sheet("fernback_shadow", fernback, {}, 96, 2, 1.6, false)
-
-func beast_d() -> void:
-	await sheet("duskrunner", duskrunner, {}, 240)
-	await sheet("duskrunner_shadow", duskrunner, {}, 96, 2, 1.6, false)
 
 func stones() -> void:
 	for i in 4:
@@ -264,12 +48,6 @@ func all() -> void:
 	await soils()
 	await plants()
 	await stones()
-	await beast_f()
-	await beast_d()
-	await people()
-	await bodies_a()
-	await bodies_b()
-	await tools()
 
 # ------------------------------------------------------------ plants: thousands of small leaves, drawn from back to front
 const ELEV := 0.87
@@ -575,26 +353,6 @@ func soils() -> void:
 	n.fractal_octaves = 5
 	n.get_seamless_image(256, 256).save_png("res://art/noise.png")
 
-## Every second frame of each way of moving, seen from the side
-func gaits() -> void:
-	const S := 190
-	var out := Image.create(S * 8, S * 7, false, Image.FORMAT_RGBA8)
-	out.fill(Color(0.30, 0.35, 0.18))
-	var row := 0
-	for g: Array in [[person, Sheet.WALK, 2], [person, Sheet.RUN, 2], [person, Sheet.HIT, 1], [fernback, Sheet.WALK, 2], [fernback, Sheet.RUN, 2], [duskrunner, Sheet.WALK, 2], [duskrunner, Sheet.RUN, 2]]:
-		for k in 8:
-			var p := plain()
-			p.merge(g[0].call(g[1] + k * g[2]), true)
-			p.yaw = PI / 2.0
-			if row == 2: p.tool = 1
-			if row < 3: p.cell = 2.2
-			var im := await take(Vector2i(S, S), p)
-			im.convert(Image.FORMAT_RGBA8)
-			out.blend_rect(im, Rect2i(0, 0, S, S), Vector2i(k, row) * S)
-		row += 1
-	out.save_png("user://gaits.png")
-	print("done")
-
 ## Everything made so far, side by side
 func show_all() -> void:
 	var out := Image.create(1500, 1000, false, Image.FORMAT_RGBA8)
@@ -613,26 +371,3 @@ func show_all() -> void:
 		x += im.get_width()
 		tall = maxi(tall, im.get_height())
 	out.save_png("user://plants.png")
-## A quick look at a few of everything
-func try() -> void:
-	var s := 300
-	var out := Image.create(s * 5, s * 3, false, Image.FORMAT_RGBA8)
-	out.fill(Color(0.32, 0.38, 0.22))
-	var list := [
-		[person(0), {"yaw": 0.4}], [person(4), {"yaw": PI / 2, "tool": 2}], [person(36), {"yaw": 0.8, "tool": 1}], [person(0), {"yaw": 0.0, "fat": 1.15, "tool": 3}], [person(6), {"yaw": 0.2, "muscle": 0.95}],
-		[fernback(0), {"yaw": PI / 2}], [fernback(3), {"yaw": 0.6}], [duskrunner(2), {"yaw": PI / 2}], [duskrunner(35), {"yaw": 0.6}], [duskrunner(0), {"yaw": 2.6}],
-		[{"kind": 3, "cell": 2.0, "foot": 0.7}, {"seed": 1.0}], [{"kind": 3, "cell": 2.0, "foot": 0.7}, {"seed": 2.0}], [{"kind": 4, "cell": 1.7, "foot": 0.6}, {}], [person(41), {"yaw": 0.6}], [duskrunner(41), {"yaw": 1.2}]]
-	for i in list.size():
-		var p := plain()
-		p.merge(list[i][0], true)
-		p.merge(list[i][1], true)
-		for l: int in [2, 0]:
-			p.layer = l
-			var im := await take(Vector2i(s, s), p)
-			im.convert(Image.FORMAT_RGBA8)
-			if l == 2:
-				for y in s:
-					for x in s: im.set_pixel(x, y, Color(0, 0, 0, im.get_pixel(x, y).a * 0.5))
-			out.blend_rect(im, Rect2i(0, 0, s, s), Vector2i(i % 5 * s, i / 5 * s))
-	out.save_png("user://try.png")
-	print("done")
