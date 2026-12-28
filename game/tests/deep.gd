@@ -176,6 +176,7 @@ func climbing() -> void:
 	main.me.bag = {"piton": 20}
 	check("pitons get you up", await use_until(func() -> bool: return main.me.position.distance_to(foot) > 30.0, 30))
 	await until(func() -> bool: return k.to == Vector2.INF, 8.0)
+	main.mod.medical.people.erase(1)      # one may slip on the pitons
 	main.me.hp = 100.0
 	main.me.bag = {"rope": 1}
 	await stand(top)

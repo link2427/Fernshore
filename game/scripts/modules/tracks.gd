@@ -168,9 +168,11 @@ func _show_card(d: Dictionary) -> void:
 		if d.has(k[0]): rows.append(UI.field(k[1], UI.text(str(d[k[0]]))))
 	card = UI.card(UI.column(rows, 3))
 	card.custom_minimum_size.x = 190
-	card.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
+	main.hud.game.add_child(card)      # under the dial; short messages go by further down
+	card.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 18)
 	card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	main.hud.add_child(card)
+	card.offset_top = 112
+	card.offset_bottom = 112
 	card_for = 7.0
 
 func step(dt: float) -> void:

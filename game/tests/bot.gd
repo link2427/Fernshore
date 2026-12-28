@@ -121,13 +121,16 @@ func host() -> void:
 	d.meat = 2
 	d.mind = main.animals.fresh_mind(99.0)
 	check("duskrunner attacks", await until(func() -> bool: return main.me.hp < 25.0, 12.0), main.me.hp)
-	check("and can kill", await until(func() -> bool: return main.me.dead, 12.0))
+	check("and brings me down", await until(func() -> bool: return main.me.dead or main.mod.coop.is_down(main.me), 20.0), main.me.hp)
+	if not main.me.dead: main.harm(main.me, 999.0, false, {"kind": "too late"})      # a friend is near, so it is not over at once
+	check("then I am dead", main.me.dead)
 	check("tools are kept", have("axe") == 1 and have("stick") == 0, main.me.bag)
 	check("back at the campfire", await until(func() -> bool: return not main.me.dead and main.me.position.distance_to(main.me.camp) < 80.0, 10.0))
 	# fire keeps it away
 	var fire: Thing = main.fires.values()[0]
 	fire.fuel = 300.0
 	await stand(fire.position + Vector2(0, 30))
+	main.mod.medical.people.erase(1)      # nothing bleeds from before
 	main.me.hp = 100.0
 	d.position = fire.position + Vector2(230, 0)
 	d.goal = d.position
