@@ -183,6 +183,8 @@ void fragment() {
 			c = mix(R * vec3(0.50, 0.50, 0.44), G * vec3(0.46, 0.80, 0.52), smoothstep(-0.12, 0.10, mid + small * 0.5));
 			shine += vec3(0.10, 0.42, 0.30) * smoothstep(0.80, 1.0, cell_noise(m * 5.0)) * smoothstep(-0.05, 0.12, mid) * (0.6 + 0.4 * sin(TIME * 0.7 + V.g * 30.0)) * 0.6;
 		} else if (b == 23) c = R * vec3(0.42, 0.44, 0.44);
+		float tame = b == 9 ? 0.62 : b == 6 ? 0.55 : b == 14 ? 0.66 : b == 3 || b == 5 || b == 7 || b == 12 ? 0.74 : 1.0;      // earth and moss are duller than one thinks
+		c = mix(vec3(dot(c, vec3(0.35, 0.50, 0.15))), c, tame) * (b == 9 ? 0.86 : b == 5 ? 0.90 : 1.0);
 		look[i] = c;
 	}
 	vec3 c = mix(look[0], look[1], share > 0.0 ? smoothstep(0.30, 0.50, share + small * 0.16) * 0.5 : 0.0);
@@ -213,6 +215,7 @@ void fragment() {
 		else if (b1 == 10) stone = R * vec3(1.45, 1.36, 1.25);
 		else if (cave) stone = R * vec3(0.64, 0.58, 0.54);
 		else if (b1 == 3 || b1 == 7 || b1 == 12) stone = mix(stone * 0.8, G * vec3(0.6, 0.85, 0.45), smoothstep(0.02, 0.2, col + small * 0.6 + 0.10 - down * 0.2));
+		if (b1 == 9 || b1 == 6) stone = mix(vec3(dot(stone, vec3(0.35, 0.50, 0.15))), stone, b1 == 9 ? 0.62 : 0.50) * 0.90;
 		if (b1 == 21) stone *= vec3(0.75, 0.8, 1.25);
 		float turn = clamp((tl - tr) * 2.0, -0.5, 0.5);      // faces that look west are in the sun
 		float l = 0.80 + turn * 0.55 + ribs * 0.95 + strata * 0.06 + col * 0.35;

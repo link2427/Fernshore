@@ -1,4 +1,4 @@
-"""blender -b --factory-startup -P plants.py -- conifer leafy small rocks     (any of these)"""
+"""blender -b --factory-startup -P plants.py -- conifer leafy small rocks tall wet dry bamboo     (any of these)"""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *
@@ -293,6 +293,182 @@ def campfire():
     n = 900; p = ways(rng.random(n) * 7) * (np.sqrt(rng.random(n)) * 0.45)[:, None]; m.scatter(LEAF, p + UP * rng.uniform(0.005, 0.03, (n, 1)), frames(rng.normal(size=(n, 3)) * [1, 1, 0.3], np.tile(UP, (n, 1))), rng.uniform(0.02, 0.07, n), shades([0.02, 0.018, 0.017], [0.23, 0.22, 0.21], rng.random(n) ** 2), 1)
     m.make([STONE(0.0), BARK()], smooth=(0, 1))
 
+# the other kinds of land --------------------------------------
+def roots(m, r, n, far, bark, high=0.5):
+    for k in range(n):
+        w = ways(np.array(k * 2 * np.pi / n + rng.normal(0, 0.15))); L = far * rng.uniform(0.75, 1.15)
+        m.tube([UP * high, w * r * 0.75 + UP * high * 0.45, w * (r + L * 0.45) + UP * high * 0.13, w * (r + L) - UP * 0.08], [r * 0.55, r * 0.40, r * 0.24, 0.02], bark * rng.uniform(0.85, 1.15), 1, 9, 0.06, rng)
+
+def redwood(s, bare=False):
+    global rng; rng = np.random.default_rng(1500 + s)
+    m = Model(); tall = [17.2, 16.0][s]; bark = np.array([0.078, 0.034, 0.019])
+    z = np.linspace(0, tall, 46); a = np.arange(26) * 2 * np.pi / 26
+    r = 0.80 * (1 - z / tall) ** 0.75 + 0.03 + 0.30 * np.exp(-z * 1.6)
+    rib = 1 + 0.075 * np.sin(a * 9 + np.sin(z[:, None] * 0.5) * 1.5) + 0.03 * rng.normal(size=(46, 26))      # deep furrows run up the bark
+    v = np.stack([np.cos(a) * r[:, None] * rib, np.sin(a) * r[:, None] * rib, np.repeat(z[:, None], 26, 1)], -1)
+    i = np.arange(45)[:, None] * 26; k = np.arange(26); q = (k + 1) % 26
+    m.add(v.reshape(-1, 3), np.concatenate([np.stack([i + k, i + q, i + 26 + q], -1).reshape(-1, 3), np.stack([i + k, i + 26 + q, i + 26 + k], -1).reshape(-1, 3)]), (bark * (0.75 + 0.5 * (rib - 0.9) / 0.2)[..., None]).reshape(-1, 3), 1)
+    roots(m, 0.72, 9, 0.65, bark, 0.8)
+    twig = [needles(60, 0.30, 0.020, 0.55, 60 + k, 0.6) for k in range(4)]; at, along, size, tone = [], [], [], []
+    y = 5.4
+    while y < tall - 0.1:
+        part = (y - 5.4) / (tall - 5.4); reach = (2.75 * (1 - part) ** 0.7 * min(1, 0.55 + part * 3) + 0.10) * rng.uniform(0.8, 1.1)
+        for b in range(8 if part < 0.85 else 5):
+            w = ways(np.array(rng.random() * 0.6 + b * 0.785 + y * 2.3)); side = np.array([-w[1], w[0], 0]); l = reach * rng.uniform(0.6, 1.1); t = np.linspace(0, 1, 8)[:, None]
+            if bare and rng.random() < 0.6: continue
+            pts = UP * y + w * l * t + UP * l * (-0.40 * t + 0.22 * t ** 3) + side * rng.normal() * 0.12 * t * t
+            m.tube(pts, np.linspace(0.06, 0.008, 8) * (0.4 + l * 0.3), bark * 0.8, 1, 5)
+            if bare: continue
+            n = int(26 + 50 * l); u = rng.random(n) ** 0.65; sd = rng.choice([-1.0, 1.0], n); j = np.clip(u * 7, 0, 6.99); p = pts[j.astype(int)] + (pts[j.astype(int) + 1] - pts[j.astype(int)]) * (j % 1)[:, None]
+            off = rng.random(n) * (1 - u * 0.7) * 0.42 * l
+            at.append(p + side * (sd * off)[:, None] - UP * (off * 0.3 + rng.random(n) * 0.06)[:, None]); along.append(unit(w * rng.uniform(0.4, 1.0, (n, 1)) + side * (sd * rng.uniform(0.3, 1.0, n))[:, None] - UP * rng.uniform(0.1, 0.6, (n, 1)))); size.append(rng.uniform(0.24, 0.42, n)); tone.append(np.clip(u * 0.7 + rng.normal(0, 0.2, n), 0, 1))
+        y += rng.uniform(0.28, 0.42)
+    if not bare:
+        at, along, size, tone = map(np.concatenate, (at, along, size, tone)); which = rng.integers(0, 4, len(at)); col = shades([0.030, 0.066, 0.022], [0.105, 0.160, 0.046], tone)
+        for k in range(4): q = which == k; m.scatter(twig[k], at[q], frames(along[q], unit(UP + rng.normal(0, 0.3, (q.sum(), 3)))), size[q], col[q], 0)
+    m.make([material("needle", 0.18, 0.55), material("redbark", 0, 0.95, 1.0, 14.0, (1, 1, 0.10), 0.40)], smooth=(1,))
+
+def palm(s, bare=False):
+    global rng; rng = np.random.default_rng(1600 + s)
+    m = Model(); bark = np.array([0.110, 0.086, 0.062]); t = np.linspace(0, 1, 60)[:, None]
+    top = np.array([[0.9, 0.1, 4.7], [-0.7, 0, 4.1]][s]); pts = top * [1, 1, 0] * t ** 1.8 + UP * top[2] * t
+    m.tube(pts, 0.125 + 0.10 * np.exp(-t[:, 0] * 14) - 0.035 * t[:, 0] + 0.012 * (np.arange(60) % 3 == 0), bark, 1, 16, 0.03, rng)
+    if not bare:
+        for many, l, rise, droop, wide in ((9, 2.35, 0.35, 1.75, 0.50), (10, 2.30, 1.10, 1.65, 0.50), (6, 1.55, 1.45, 0.75, 0.32)):
+            a = np.arange(many) * 2 * np.pi / many + rng.random() * 6 + rng.normal(0, 0.12, many); col = shades([0.055, 0.098, 0.022], [0.125, 0.170, 0.040], rng.random(many))
+            if l > 2.32: col[0] = [0.20, 0.13, 0.05]; col[4] = [0.16, 0.12, 0.05]
+            fronds(m, np.tile(top, (many, 1)), ways(a), l * rng.uniform(0.88, 1.08, many), np.full(many, rise) * rng.uniform(0.8, 1.2, many), np.full(many, droop) * rng.uniform(0.85, 1.15, many), np.full(many, wide), 58, col, fine=False)
+        k = 7; p = top + ways(np.arange(k) * 0.9) * 0.17 - UP * 0.12; m.scatter(ball(), p, np.tile(np.eye(3), (k, 1, 1)), np.array([[0.10, 0.10, 0.13]]), [0.11, 0.085, 0.035], 1)
+    m.make([material("palm", 0.22, 0.38), BARK(), STALK()], smooth=(1, 2))
+
+def spread(m, bark, seed_dir, high, r, kids, long, out, lift, level_max, bent=0.12):
+    """A branching trunk; gives the ends of the twigs"""
+    ends = []
+    def grow(p, d, l, r, level):
+        n = 7; pts = [p]; q = d
+        for k in range(n): q = unit(q + rng.normal(0, bent * (0.4 if level == 0 else 1), 3) + UP * (0.05 if level < 2 else -0.02)); pts.append(pts[-1] + q * l / n)
+        m.tube(pts, np.linspace(r, r * 0.55, n + 1), bark, 1, 14 if level == 0 else 8 if level < 3 else 4, 0.05, rng)
+        if level == level_max: ends.append((np.array(pts), q)); return
+        for k in range(kids[level]):
+            i = n if k == 0 else rng.integers([5, 3, 2, 2][level], n + 1); a = rng.random() * 0.8 + k * 2.399; e = frames(q[None], UP[None] + 1e-3)[0]
+            nd = unit(q * 0.6 + (e[:, 1] * np.cos(a) + e[:, 2] * np.sin(a)) * out[level] + UP * lift[level]); grow(pts[i], nd, long[level] * rng.uniform(0.75, 1.2), r * [0.55, 0.5, 0.45, 0.5][level], level + 1)
+    grow(np.zeros(3), unit(seed_dir), high, r, 0); return ends
+
+def leaves(m, ends, each, long, wide, cols, flat=0.45, spray=0.05, hang=0.0):
+    for pts, d in ends:
+        i = rng.integers(1, len(pts), each); dd = unit(ways(rng.random(each) * 7) + d * 0.5 + UP * (rng.uniform(-0.40, 0.35, (each, 1)) - hang))
+        m.scatter(LEAF, pts[i] + rng.normal(0, spray, (each, 3)), frames(dd, unit(UP + rng.normal(0, flat, (each, 3)))), np.stack([rng.uniform(*long, each), np.full(each, wide), np.full(each, 0.2)], -1), shades(*cols, np.clip(rng.random(each) * 0.7 + 0.3 * rng.random(), 0, 1)), 0)
+
+def mangrove(s):
+    global rng; rng = np.random.default_rng(1700 + s); m = Model(); bark = np.array([0.095, 0.070, 0.052])
+    inner = Model(); ends = spread(inner, bark, [0.06, 0, 1], 1.0, 0.19, [7, 6, 5], [1.35, 0.85, 0.50], [1.15, 0.9, 0.9], [0.30, 0.10, 0.05], 3, 0.14)
+    for v, f, c, k in zip(inner.v, inner.f, inner.c, inner.m): m.v.append(v + np.float32([0, 0, 0.95])); m.f.append(f - f.min() + m.n); m.c.append(c); m.m.append(k); m.n += len(v)
+    ends = [(p + UP * 0.95, d) for p, d in ends]
+    for k in range(17):      # it stands on its roots
+        w = ways(np.array(k * 2.399)); l = rng.uniform(0.7, 1.75); t = np.linspace(0, 1, 9)[:, None]; h = rng.uniform(0.9, 1.5)
+        m.tube(UP * h + w * l * t ** 0.8 - UP * (h + 0.1) * t ** 2.4, np.linspace(0.055, 0.030, 9), bark * rng.uniform(0.7, 1.1), 1, 7, 0.05, rng)
+    leaves(m, ends, 58, (0.13, 0.21), 0.17, ([0.034, 0.070, 0.018], [0.105, 0.150, 0.036])); m.make([GREEN(), BARK()], smooth=(1,))
+
+def cypress(s):
+    global rng; rng = np.random.default_rng(1800 + s); m = Model(); bark = np.array([0.062, 0.050, 0.038]); tall = [7.6, 7.0][s]; z = np.linspace(0, tall, 34)
+    m.tube(np.stack([0.10 * np.sin(z * 0.5 + s), 0 * z, z], -1), 0.27 * (1 - z / tall) ** 0.7 + 0.02 + 0.42 * np.exp(-z * 1.5), bark, 1, 18, 0.05, rng); roots(m, 0.52, 8, 0.55, bark, 0.9)
+    for k in range(9): w = ways(np.array(rng.random() * 7)) * rng.uniform(1.0, 1.7); m.tube([w - UP * 0.05, w + UP * 0.12, w + UP * rng.uniform(0.2, 0.42)], [0.09, 0.07, 0.03], bark, 1, 8, 0.08, rng)
+    twig = [needles(56, 0.30, 0.018, 0.6, 80 + k, 0.7) for k in range(4)]
+    for k in range(44):
+        f = (k + 0.5) / 44; y = lerp(2.5, tall - 0.1, f); w = ways(np.array(k * 2.399)); side = np.array([-w[1], w[0], 0]); l = (2.05 * (1 - f) ** 0.55 + 0.25) * rng.uniform(0.75, 1.1); t = np.linspace(0, 1, 8)[:, None]
+        pts = UP * y + w * l * t + UP * l * (0.22 * t - 0.30 * t * t); m.tube(pts, np.linspace(0.05, 0.008, 8), bark, 1, 6)
+        n = int(46 * l + 16); u = rng.random(n) ** 0.7; j = np.clip(u * 7, 0, 6.99); sd = rng.choice([-1., 1.], n); off = rng.random(n) * 0.42 * l * (1.1 - u); p = pts[j.astype(int)] + (pts[j.astype(int) + 1] - pts[j.astype(int)]) * (j % 1)[:, None] + side * (sd * off)[:, None] + UP * rng.normal(0, 0.05, (n, 1))
+        m.scatter(twig[k % 4], p, frames(unit(w * 0.7 + side * sd[:, None] * rng.uniform(0.3, 1.1, (n, 1)) + UP * rng.uniform(-0.3, 0.2, (n, 1))), unit(UP + rng.normal(0, 0.3, (n, 3)))), rng.uniform(0.20, 0.34, n), shades([0.040, 0.072, 0.024], [0.115, 0.150, 0.050], rng.random(n)), 0)
+        for g in range(6):      # grey moss hangs from the boughs
+            o = pts[rng.integers(2, 8)] + side * rng.normal(0, 0.18); L = rng.uniform(0.25, 0.75); q = 26; h = rng.random(q)
+            m.scatter(SLIP, o - UP * (h * L)[:, None] + rng.normal(0, 0.028, (q, 3)), frames(unit(-UP + rng.normal(0, 0.28, (q, 3))), rng.normal(size=(q, 3))), np.stack([np.full(q, 0.16), np.full(q, 0.028), np.full(q, 0.03)], -1), shades([0.13, 0.14, 0.105], [0.24, 0.25, 0.19], rng.random(q)), 0)
+    m.make([material("needle", 0.18, 0.55), BARK()], smooth=(1,))
+
+def bamboo(s, tall=(6.5, 9.2), canes=24, wide=0.75, cut=False):
+    global rng; rng = np.random.default_rng(1900 + s); m = Model()
+    for k in range(canes):
+        o = ways(np.array(k * 2.399)) * np.sqrt((k + 0.5) / canes) * wide; h = rng.uniform(*tall); r = rng.uniform(0.032, 0.050) * (1 if h > 1 else 1.2); n = max(3, int(h / 0.34)); f = np.linspace(0, 1, n * 3 + 1); lean = o * 0.9 + rng.normal(0, 0.25, 3) * [1, 1, 0]
+        pts = o + np.outer(f ** 2.2, lean) * (0 if cut else 1) + UP * (h * (f - (0 if cut else 0.10) * f ** 3))[:, None]; ring = np.arange(len(f)) % 3 == 0
+        c = shades([0.120, 0.150, 0.045], [0.245, 0.235, 0.085], [rng.random()])[0]; col = np.repeat(np.where(ring[:, None], c * 1.35, c), 9, 0); rad = r * (1 - 0.65 * f) * np.where(ring, 1.12, 1.0)
+        m.tube(pts, rad if not cut else r, col, 1, 9)
+        if cut: m.tube([pts[-1] - UP * 0.01, pts[-1] + UP * 0.004], [r * 0.95, r * 0.6], [0.40, 0.34, 0.20], 1, 9); continue
+        for j in range(int(len(f) * 0.24), len(f), 1):
+            for g in range(2):
+                w = ways(np.array(rng.random() * 7)); L = rng.uniform(0.25, 0.62) * min(1, h / 5 + 0.3); e = pts[j] + w * L + UP * L * rng.uniform(0.0, 0.5); m.tube([pts[j], (pts[j] + e) / 2 + UP * 0.05, e], [0.005, 0.004, 0.002], c, 1, 3)
+                q = 9; b = lerp(pts[j], e, rng.uniform(0.3, 1.05, (q, 1))); m.scatter(LEAF, b, frames(unit(w * 0.8 + rng.normal(0, 0.55, (q, 3)) - UP * 0.45), unit(UP + rng.normal(0, 0.4, (q, 3)))), np.stack([rng.uniform(0.14, 0.25, q), np.full(q, 0.055), np.full(q, 0.15)], -1), shades([0.052, 0.092, 0.020], [0.140, 0.180, 0.046], rng.random(q)), 0)
+    m.make([GREEN(), material("cane", 0, 0.35)], smooth=(1,))
+
+def acacia(s):
+    global rng; rng = np.random.default_rng(2000 + s); m = Model(); bark = np.array([0.090, 0.064, 0.044])
+    ends = spread(m, bark, [0.10 - 0.2 * s, 0, 1], 1.7, 0.21, [6, 6, 6], [2.35, 1.15, 0.60], [1.35, 0.95, 0.9], [0.62, 0.10, 0.02], 3, 0.10); roots(m, 0.20, 6, 0.3, bark, 0.3)
+    q = [(p * [1, 1, 0.45] + UP * 1.95 * (p[:, 2:] > 1.6), d * [1, 1, 0.2]) for p, d in ends] if False else ends
+    leaves(m, q, 130, (0.060, 0.115), 0.075, ([0.066, 0.086, 0.026], [0.170, 0.180, 0.062]), 0.3, 0.085); m.make([GREEN(), BARK()], smooth=(1,))
+
+def deadtree(s):
+    global rng; rng = np.random.default_rng(2100 + s); m = Model(); bark = np.array([0.105, 0.088, 0.072]) * [1, 0.85, 0.7][s]
+    spread(m, bark, [[0.12, 0, 1], [-0.15, 0, 1], [0.05, 0.05, 1]][s], [2.6, 2.1, 2.4][s], 0.22, [5, 4, 4], [1.55, 0.85, 0.42], [0.95, 0.9, 0.9], [0.45, 0.15, 0.1], 3, 0.18); roots(m, 0.20, 6, 0.42, bark, 0.35)
+    m.make([GREEN(), material("deadwood", 0, 0.9, 1.0, 20.0, (1, 1, 0.12), 0.45)], smooth=(1,))
+
+def cactus(s):
+    global rng; rng = np.random.default_rng(2200 + s); m = Model()
+    def arm(pts, r):
+        pts = np.array(pts, float); t = np.linspace(0, len(pts) - 1, 34); i = np.minimum(t.astype(int), len(pts) - 2); p = pts[i] + (pts[i + 1] - pts[i]) * (t - i)[:, None]
+        for _ in range(5): p[1:-1] = (p[:-2] + p[1:-1] * 2 + p[2:]) / 4
+        g = len(p); rad = r * np.sqrt(np.clip(1 - (np.clip(np.arange(g) - (g - 5), 0, 4.0) / 4.05) ** 2, 0.02, 1)); d = np.gradient(p, axis=0); fr = frames(d, np.where(np.abs(unit(d)[:, 2:]) > 0.9, [[0, 1.0, 0]], [[0, 0, 1.0]])); k = 72; a = np.arange(k) * 2 * np.pi / k
+        rib = 1 + 0.13 * np.abs(np.cos(a * 6)) ** 0.7 - 0.06; o = fr[:, None, :, 1] * np.cos(a)[None, :, None] + fr[:, None, :, 2] * np.sin(a)[None, :, None]; v = p[:, None] + o * (rad[:, None] * rib)[..., None]
+        i = np.arange(g - 1)[:, None] * k; b = np.arange(k); q = (b + 1) % k; c = shades([0.026, 0.048, 0.020], [0.085, 0.125, 0.048], (rib - 0.94) / 0.13)
+        m.add(v.reshape(-1, 3), np.concatenate([np.stack([i + b, i + q, i + k + q], -1).reshape(-1, 3), np.stack([i + b, i + k + q, i + k + b], -1).reshape(-1, 3)]), np.tile(c, (g, 1)), 1)
+        m.scatter(ball(), p[-1][None] - d[-1][None] / np.linalg.norm(d[-1]) * r * 0.05, np.eye(3)[None], np.array([[r * 0.34, r * 0.34, r * 0.16]]), [0.07, 0.10, 0.04], 1)
+        for h in range(0, g - 1):
+            for e in range(0, k, 6): m.scatter(SLIP, np.repeat(v[h, e][None], 5, 0), frames(unit(o[h, e] + rng.normal(0, 0.55, (5, 3))), rng.normal(size=(5, 3))), np.array([[0.055, 0.022, 0.03]]), [0.50, 0.43, 0.28], 0)
+    arm([[0, 0, -0.1], [0, 0, 2], [0.03, 0, [4.1, 3.4][s]]], 0.27)
+    arm([[0, 0, 1.6], [0.62, -0.05, 1.5], [0.72, -0.05, 2.0], [0.70, 0, 2.9]], 0.165)
+    if s == 0: arm([[0, 0, 2.1], [-0.60, 0.05, 2.0], [-0.70, 0.05, 2.5], [-0.68, 0, 3.3]], 0.16)
+    m.make([material("spine", 0, 0.6), material("cactus", 0, 0.5, 0.25, 40.0, vary=0.18)], smooth=(1,))
+
+def reed(s):
+    global rng; rng = np.random.default_rng(2300 + s); m = Model(); blades(m, 170, 0.42, (0.9, 1.7), (0.05, 0.40), 0.0085, ([0.075, 0.105, 0.028], [0.190, 0.190, 0.065]), dead=0.15)
+    for k in range(20):
+        o = ways(np.array(rng.random() * 7)) * np.sqrt(rng.random()) * 0.45; h = rng.uniform(1.5, 2.2); w = ways(np.array(rng.random() * 7)) * rng.uniform(0.05, 0.3); t = np.linspace(0, 1, 9)[:, None]; p = o + w * t ** 2 + UP * h * t
+        m.tube(p, np.linspace(0.008, 0.004, 9), [0.21, 0.19, 0.075], 0, 5); q = 90; f = rng.random(q); i = lerp(p[7], p[8] + UP * 0.05, f[:, None])
+        m.scatter(SLIP, i, frames(unit(w * 0.4 + UP * 0.7 + rng.normal(0, 0.35, (q, 3))), rng.normal(size=(q, 3))), np.stack([np.full(q, 0.10), np.full(q, 0.022), np.full(q, 0.05)], -1), shades([0.20, 0.135, 0.085], [0.36, 0.27, 0.17], rng.random(q)), 0)
+    m.make([material("reed", 0.28, 0.5)])
+
+def cattail(s):
+    global rng; rng = np.random.default_rng(2350 + s); m = Model(); blades(m, 60, 0.20, (0.8, 1.7), (0.05, 0.45), 0.0085, ([0.050, 0.082, 0.022], [0.120, 0.150, 0.042]), dead=0.1)
+    for k in range(6):
+        o = ways(np.array(k * 2.4)) * rng.uniform(0.05, 0.28); h = rng.uniform(1.2, 1.75); m.tube([o, o + UP * h * 0.5, o + UP * h], [0.008, 0.007, 0.005], [0.12, 0.14, 0.05], 2, 6); c = o + UP * h * 0.80
+        m.tube([c, c + UP * 0.02, c + UP * 0.11, c + UP * 0.20, c + UP * 0.22], [0.008, 0.026, 0.029, 0.026, 0.006], [0.085, 0.042, 0.020], 1, 10)
+    m.make([material("reed", 0.28, 0.5), BARK(), STALK()], smooth=(1, 2))
+
+def flower(s):
+    global rng; rng = np.random.default_rng(2400 + s); m = Model(); blades(m, 90, 0.24, (0.10, 0.26), (0.15, 0.9), 0.005, ([0.045, 0.078, 0.016], [0.105, 0.138, 0.034]))
+    c = [[0.62, 0.60, 0.54], [0.60, 0.40, 0.05], [0.26, 0.16, 0.38]][s]
+    for k in range(13):
+        o = ways(np.array(k * 2.4)) * np.sqrt((k + 0.5) / 13) * 0.32; h = rng.uniform(0.16, 0.34); m.tube([o, o + UP * h], [0.004, 0.003], [0.07, 0.10, 0.03], 1, 4); q = 9; a = np.arange(q) * 2 * np.pi / q + rng.random(); up = unit(UP + rng.normal(0, 0.25, 3)); w = unit(ways(a) + UP * 0.25)
+        m.scatter(LEAF, np.tile(o + UP * h, (q, 1)), frames(w, np.tile(up, (q, 1))), np.stack([np.full(q, 0.038), np.full(q, 0.044), np.full(q, 0.05)], -1), np.array(c) * rng.uniform(0.8, 1.15, (q, 1)), 0); m.scatter(ball(), (o + UP * (h + 0.004))[None], np.eye(3)[None], 0.011, [0.42, 0.26, 0.03], 1)
+    m.make([material("petal", 0.3, 0.5), STALK()], smooth=(1,))
+
+def dryblade(s):
+    global rng; rng = np.random.default_rng(2450 + s); m = Model(); blades(m, 110, 0.12, (0.15, 0.42), (0.2, 1.0), 0.0052, ([0.36, 0.28, 0.13], [0.22, 0.17, 0.075])); m.make([material("straw", 0.30, 0.5)])
+
+def lily(s):
+    global rng; rng = np.random.default_rng(2500 + s); m = Model()
+    for k in range(5):
+        o = ways(np.array(k * 2.4 + s)) * [0.0, 0.26, 0.30, 0.36, 0.38][k]; r = rng.uniform(0.09, 0.17); g = 28; a = np.linspace(0.18, 2 * np.pi - 0.18, g) + k * 1.3; rim = o + ways(a) * r * (1 + 0.02 * np.sin(a * 9))[:, None] + UP * (0.012 + 0.006 * np.sin(a * 5))[:, None]
+        v = np.concatenate([[o + UP * 0.006], lerp(o + UP * 0.007, rim, 0.6), rim]); i = np.arange(g - 1); f = np.concatenate([np.stack([0 * i, 1 + i, 2 + i], -1), np.stack([1 + i, 1 + g + i, 2 + g + i], -1), np.stack([1 + i, 2 + g + i, 2 + i], -1)]); c = shades([0.045, 0.085, 0.026], [0.080, 0.125, 0.036], [rng.random()])[0]
+        m.add(v, f, c * np.concatenate([[1.5], np.where(np.arange(g) % 3 == 0, 1.3, 0.95), np.full(g, 0.85)])[:, None], 0)
+    if s == 0:
+        for ring, (q, e) in enumerate(((10, 0.35), (8, 0.8), (6, 1.6))): a = np.arange(q) * 2 * np.pi / q + ring * 0.3; w = unit(ways(a) + UP * e); m.scatter(LEAF, np.tile([0.13, -0.05, 0.02], (q, 1)), frames(w, np.tile(UP, (q, 1))), np.stack([np.full(q, 0.085), np.full(q, 0.085), np.full(q, 0.1)], -1), [0.70, 0.60, 0.60], 0)
+    m.make([material("pad", 0.12, 0.28)], smooth=(0,))
+
+def driftwood(s):
+    global rng; rng = np.random.default_rng(2550 + s); m = Model(); bark = np.array([0.165, 0.140, 0.112])
+    for a, b, r in (([-1.05, 0.05, 0.10], [0.95, 0.15, 0.13], 0.12), ([-0.35, -0.38, 0.08], [0.75, 0.42, 0.30], 0.065), ([0.10, 0.38, 0.12], [0.85, -0.42, 0.10], 0.055))[: 3 - s]:
+        t = np.linspace(0, 1, 16)[:, None]; p = lerp(np.array(a), np.array(b), t) + np.cumsum(rng.normal(0, 0.014, (16, 3)), 0); m.tube(p, r * np.linspace(1.1, 0.55, 16), bark, 1, 12, 0.09, rng)
+        for k in range(3): i = rng.integers(3, 14); d = unit(rng.normal(size=3) * [1, 1, 0.4] + UP * 0.4); m.tube([p[i], p[i] + d * rng.uniform(0.12, 0.30)], [r * 0.4, 0.012], bark, 1, 6, 0.08, rng)
+    m.make([GREEN(), material("deadwood", 0, 0.9, 1.0, 20.0, (0.12, 1, 1), 0.40)], smooth=(1,))
+
 # ------------------------------------------------------------
 want = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else ["conifer", "leafy", "small", "rocks"]
 C, L_, B, T, F, G, R, K = (4.4, 6.6, 0.86), (5.2, 5.2, 0.78), (1.9, 1.7, 0.72), (1.7, 1.6, 0.70), (1.9, 1.7, 0.60), (1.0, 0.9, 0.66), (2.2, 2.2, 0.66), (1.6, 1.6, 0.55)
@@ -317,3 +493,18 @@ if "small" in want:
 if "rocks" in want:
     for s in range(4): rock(s); take("rock%d" % s, R, 1.5, 170)
     campfire(); take("campfire", K, 1.3, 170)
+if "tall" in want:
+    for s in range(2): redwood(s); take("redwood%d" % s, (8.0, 13.4, 0.92), 1.9, 100)
+    redwood(0, True); take("redwood_bare", (8.0, 13.4, 0.92), 1.9, 100)
+    for s in range(2): palm(s); take("palm%d" % s, (6.0, 6.4, 0.88), per_m=115)
+    palm(0, True); take("palm_bare", (6.0, 6.4, 0.88), per_m=115)
+if "wet" in want:
+    for s in range(2): mangrove(s); take("mangrove%d" % s, (6.2, 5.6, 0.80), per_m=115); cypress(s); take("cypress%d" % s, (5.2, 8.0, 0.88), per_m=115)
+    for s in range(2): reed(s); take("reed%d" % s, (2.0, 2.4, 0.80), per_m=150); cattail(s); take("cattail%d" % s, (1.2, 2.0, 0.80), per_m=150); lily(s); take("lily%d" % s, (1.1, 0.8, 0.55), per_m=150)
+if "dry" in want:
+    for s in range(2): acacia(s); take("acacia%d" % s, (7.4, 6.0, 0.86), per_m=115); cactus(s); take("cactus%d" % s, (2.6, 3.8, 0.86)); dryblade(s); take("dryblade%d" % s, (1.0, 0.9, 0.66), per_m=170); driftwood(s); take("driftwood%d" % s, (2.6, 1.6, 0.58), 1.6)
+    for s in range(3): deadtree(s); take("deadtree%d" % s, (4.4, 5.4, 0.86)); flower(s); take("flower%d" % s, (0.9, 0.9, 0.66), per_m=170)
+if "bamboo" in want:
+    for s in range(3): bamboo(s); take("bamboo_tall%d" % s, (4.0, 7.4, 0.90), per_m=115)
+    for s in range(2): bamboo(10 + s, (1.6, 2.6), 14, 0.36); take("bamboo_stalks%d" % s, (2.0, 2.6, 0.80), per_m=150)
+    bamboo(20, (0.12, 0.35), 15, 0.62, True); take("bamboo_cut", (1.8, 1.6, 0.66), per_m=150)
