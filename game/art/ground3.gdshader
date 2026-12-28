@@ -1,5 +1,6 @@
 shader_type canvas_item;
 #include "res://art/daylight.gdshaderinc"
+#include "surface.gdshaderinc"
 // The ground of the archipelago in one picture, for one chunk.
 //   TEXTURE                      height, how wooded, how far into a pond or river, climate        (101 x 101, edge to edge)
 //   NORMAL_TEXTURE               relief in levels, distance from a way up, BIOME NUMBER, lava     (71 x 71, 160 units wider on every side)
@@ -111,36 +112,61 @@ void fragment() {
 
 	// ---- cliffs
 	vec4 r0 = texture(NORMAL_TEXTURE, on_map(inside));
-	float wob = mid * 0.022 + small * 0.010;
-	float t0 = r0.r + wob, lev = floor(t0);
-	bool way_up = r0.g < WAY_UP;
 	bool cave = b1 >= 18 && b1 < 24;
+	float tl = texture(NORMAL_TEXTURE, on_map(inside - vec2(9.0, 0.0))).r;
+	float tr = texture(NORMAL_TEXTURE, on_map(inside + vec2(9.0, 0.0))).r;
+	float tu = texture(NORMAL_TEXTURE, on_map(inside - vec2(0.0, 9.0))).r;
+	float td = texture(NORMAL_TEXTURE, on_map(inside + vec2(0.0, 9.0))).r;
+	vec2 gradient = vec2(tr - tl, td - tu) / 18.0;
+	float steepness = max(length(gradient), 0.00006);
+	// Limit crumbling to a couple of world units even on almost level ground.
+	float wob = (small * 4.0 + grain * 1.5) * min(steepness, 0.005);
+	float t0 = r0.r + wob, lev = floor(t0);
 	float tdown = texture(NORMAL_TEXTURE, on_map(inside + vec2(0.0, FACE))).r + wob;
+	// Distance in world units to the next drop, on either side of a contour.
+	// South-facing ledges have their lip displaced north by one face height.
+	float high = fract(t0) / steepness;
+	float low = (1.0 - fract(t0)) / steepness;
+	float across = texture(NORMAL_TEXTURE, on_map(inside + vec2(9.0, FACE))).r - texture(NORMAL_TEXTURE, on_map(inside + vec2(-9.0, FACE))).r;
+	float rise = texture(NORMAL_TEXTURE, on_map(inside + vec2(0.0, FACE + 9.0))).r - texture(NORMAL_TEXTURE, on_map(inside + vec2(0.0, FACE - 9.0))).r;
+	float crest = (tdown - lev) / max(length(vec2(across, rise)) / 18.0, 0.00006);
+	if (tdown >= lev && tdown < t0) high = min(high, crest);
+	float solid = smoothstep(WAY_UP - 0.012, WAY_UP + 0.018, r0.g + small * 0.014 + grain * 0.006);
+	float ramp = (1.0 - solid) * (1.0 - smoothstep(22.0, 79.0, min(low, high))) * float(!cave);
 	float face = 0.0, down = 0.0;
-	if (floor(tdown) < lev && !way_up) {
-		face = 1.0;
+	if (floor(tdown) < lev) ramp = (1.0 - solid) * float(!cave);
+	if (floor(tdown) < lev && solid > 0.0) {
+		face = solid;
 		float lo = 0.0, hi = 1.0;
-		for (int i = 0; i < 4; i++) {      // where the cliff ends, looking south
+		for (int i = 0; i < 8; i++) {      // where the cliff ends, looking south
 			float q = (lo + hi) * 0.5;
 			if (floor(texture(NORMAL_TEXTURE, on_map(inside + vec2(0.0, FACE * q))).r + wob) < lev) hi = q; else lo = q;
 		}
 		down = 1.0 - (lo + hi) * 0.5;
 	}
-	float tl = texture(NORMAL_TEXTURE, on_map(inside - vec2(7.0, 0.0))).r + wob, tr = texture(NORMAL_TEXTURE, on_map(inside + vec2(7.0, 0.0))).r + wob;
-	float tu = texture(NORMAL_TEXTURE, on_map(inside - vec2(0.0, 9.0))).r + wob;
-	float rim = way_up ? 0.0 : max(max(float(floor(tl) != lev), float(floor(tr) != lev)), float(floor(tu) != lev));
 	float shade = 0.0;
 	vec2 toward = cave ? vec2(-0.86, 0.5) : normalize(fs_sun.xy);
 	for (int i = 1; i <= 4; i++) {
 		vec2 to = toward * 58.0 * slant * float(i) / 4.0;
 		vec4 s = texture(NORMAL_TEXTURE, on_map(inside + clamp(to, vec2(-150.0), vec2(150.0))));
-		shade += smoothstep(0.10, 0.22, floor(s.r + wob) - lev - float(i) * 0.02) * (s.g < WAY_UP ? 0.35 : 1.0);
+		shade += smoothstep(-0.006, 0.007, s.r - lev - 1.0) * smoothstep(WAY_UP, WAY_UP + 0.02, s.g);
 	}
 	shade = min(shade / 2.5, 1.0) * (1.0 - face);
-	float slope = clamp(dot(vec2(tr - tl, (tdown - tu) * 0.4), toward) * 2.65, -1.0, 1.0);
+	float slope = clamp(-dot(gradient, toward) * 80.0, -1.0, 1.0);
 
 	// ---- every material once
-	vec3 G = soil(grass, m), L = soil(litter, m), S = soil(sand, m), R = soil(rock, m * 0.9);
+	float footprint = tile_lod(m);
+	vec2 broken = m + vec2(big + mid, mid - big) * 0.48;
+	Surface carpet = surface(0, broken, 4.6, footprint);
+	Surface duff = surface(1, broken, 5.7, footprint);
+	Surface beach = surface(2, broken, 6.3, footprint);
+	Surface gravel = surface(3, broken, 4.2, footprint);
+	Surface clay = surface(6, broken, 5.1, footprint);
+	Surface powder = surface(7, broken, 6.5, footprint);
+	vec3 G = mix(soil(grass, m), carpet.base, 0.68) * vec3(0.90, 0.93, 1.06);
+	vec3 L = mix(soil(litter, m), duff.base, 0.75);
+	vec3 S = mix(soil(sand, m), beach.base, 0.73);
+	vec3 R = mix(soil(rock, m * 0.9), gravel.base, 0.56);
 	R = mix(R, R * vec3(0.80, 0.92, 0.62), smoothstep(0.05, 0.22, texture(noise, m * 0.19 + 0.6).r - 0.5) * (cave ? 0.0 : 0.6));      // lichen
 	vec3 V = texture(cells, m / 13.0 + vec2(mid, small) * 0.03).rgb;
 	vec3 V2 = texture(cells, m.yx / 41.0 + vec2(small, mid) * 0.05).rgb;
@@ -155,8 +181,9 @@ void fragment() {
 	vec3 w = L * (1.08 + mid * 0.5) * mix(vec3(1.0), vec3(1.55, 0.98, 0.62), autumn * 0.8);
 	w = mix(w, g * 0.74, smoothstep(0.0, 0.20, mid + small * 0.6 + 0.02 - autumn * 0.12));                         // moss and grass between the leaves
 	vec3 s = S * (1.0 + mid * 0.16) * (0.975 + 0.030 * sin(m.y * 6.5 + mid * 22.0 + small * 7.0 + m.x * 1.2));
-	vec3 base = mix(g, w, smoothstep(0.03, 0.17, d.g + mid * 0.20 + small * 0.08));
-	base = mix(s, base, smoothstep(0.070, 0.105, h + small * 0.035));
+	float woods = blend_height(smoothstep(0.03, 0.17, d.g + mid * 0.20 + small * 0.08), duff.height, carpet.height);
+	float grass_line = blend_height(smoothstep(0.070, 0.105, h + small * 0.035), carpet.height, beach.height);
+	vec3 base = mix(s, mix(g, w, woods), grass_line);
 
 	vec3 look[2];
 	float glow = 0.0;
@@ -185,7 +212,7 @@ void fragment() {
 			float band = sin(t0 * 26.0 + mid * 5.0 + small * 2.0);
 			c = mix(vec3(0.66, 0.36, 0.22), vec3(0.80, 0.55, 0.36), smoothstep(-0.7, 0.7, band)) * (0.92 + S.r * 0.32 - 0.12 + mid * 0.2);
 			c = mix(c, vec3(0.56, 0.24, 0.16), smoothstep(0.10, 0.22, mid + small * 0.5) * 0.6);
-			c *= mix(0.62, 1.0, crack);
+			c *= mix(0.84, 1.0, crack) * (0.76 + 0.58 * clay.base.r);
 		} else if (b == 10) {                   // salt flats: white plates with raised edges
 			float edge = smoothstep(0.075, 0.0, V.r);
 			c = vec3(0.87, 0.84, 0.79) * (0.96 + V.g * 0.07 + mid * 0.10 + small * 0.08);
@@ -228,18 +255,42 @@ void fragment() {
 	}
 	vec3 c = mix(look[0], look[1], share > 0.0 ? smoothstep(0.30, 0.50, share + small * 0.16) * 0.5 : 0.0);
 	if (b1 == 0 || b1 == 16 || b1 == 15 || b1 == 24) c = base;
-	c = mix(c, vec3(0.23, 0.18, 0.115) * (0.9 + small * 0.6), smoothstep(-0.42, -0.10, pond) * (b1 <= 5 || b1 == 12 || b1 == 9 ? 0.85 : 0.0));   // mud round a pond
+	float mud_bank = blend_height(smoothstep(-0.45, -0.10, pond), clay.height, carpet.height);
+	mud_bank *= b1 <= 5 || b1 == 12 || b1 == 9 || b1 == 7 || b1 == 8 ? 0.84 : 0.0;
+	c = mix(c, clay.base * vec3(0.62, 0.57, 0.51) * (0.92 + small * 0.5), mud_bank);
+	float humus = b1 == 3 || b1 == 7 || b1 == 12 ? 1.0 - smoothstep(-0.11, 0.15, mid + small * 0.6) : woods;
+	vec4 detail = mix(beach.detail, mix(carpet.detail, duff.detail, humus), grass_line);
+	detail = mix(detail, clay.detail, b1 == 9 || b1 == 8 || b1 == 11 ? 1.0 : mud_bank);
+	if (b1 == 6 || b1 == 10) detail = powder.detail;
+	if (b1 == 13 || b1 == 17 || cave) {
+		Surface basalt = surface(5, broken.yx, 5.4, footprint);
+		c *= 0.61 + basalt.height * 0.78;
+		detail = mix(gravel.detail, basalt.detail, 0.65);
+	}
+	// Trails of loose stone run along the foot of a ledge and over the passes.
+	float scree = (1.0 - smoothstep(6.0, 40.0, low + mid * 30.0)) * solid * (1.0 - face);
+	float grit = blend_height(max(scree * 0.80, ramp * 0.69) + small * 0.35, gravel.height, carpet.height);
+	grit *= float(!cave) * smoothstep(0.02, 0.08, h);
+	vec3 trail = mix(gravel.base * vec3(1.04, 0.97, 0.84), beach.base * vec3(0.86, 0.82, 0.74), ramp * 0.64);
+	c = mix(c, trail, grit);
+	detail = mix(detail, gravel.detail, grit);
 
 	// ---- what happened here
 	vec4 past = texture(SPECULAR_SHININESS_TEXTURE, (inside + vec2(small, grain) * 14.0) / 800.0);
 	float trod = smoothstep(0.12, 0.55, past.r + small * 0.35 + grain * 0.15);
-	if (!cave) c = mix(c, vec3(0.36, 0.285, 0.19) * (0.85 + S.r * 0.32 + mid * 0.2), trod * 0.82 * smoothstep(0.05, 0.1, h));
+	if (!cave) {
+		float path = trod * 0.82 * smoothstep(0.05, 0.1, h);
+		c = mix(c, clay.base * (0.66 + S.r * 0.26 + mid * 0.2), path);
+		detail = mix(detail, clay.detail, path);
+	}
 	c = mix(c, vec3(0.075, 0.068, 0.066) * (0.8 + R.g * 0.9), smoothstep(0.10, 0.50, past.g + small * 0.4 + mid * 0.2) * 0.92);
 
 	// ---- snow lies on what is flat
 	float dry_land = smoothstep(0.03, 0.08, h) * smoothstep(-0.02, -0.16, pond);
 	float snow = b1 == 13 || b1 == 17 || b1 == 14 || cave ? 0.0 : snow_here * dry_land * (1.0 - trod * 0.75) * (b1 == 6 ? 0.45 : 1.0);
-	c = mix(c, vec3(0.80, 0.85, 0.92) * (0.96 + mid * 0.22 + small * 0.16 + grain * 0.05), snow * 0.95);
+	snow = blend_height(snow * (1.0 - 0.60 * ramp), powder.height, gravel.height);
+	c = mix(c, powder.base * (0.97 + mid * 0.22 + small * 0.16 + grain * 0.05), snow * 0.95);
+	detail = mix(detail, powder.detail, snow);
 	if (!cave) c = mix(c, fallen * (0.95 + mid * 0.2), clamp(dusting * 1.3 - 0.3 + mid * 0.9 + small * 0.5, 0.0, 1.0) * dusting * 0.75 * dry_land);
 
 	// The rim catches sunlight, the side nearest the sun falls into shade.
@@ -266,33 +317,63 @@ void fragment() {
 	}
 
 	// ---- relief: light on slopes, faces, rims, shadows
-	c *= 1.0 + 0.15 * slope + 0.030 * min(lev, 5.0);
+	float damp = max(mud_bank * 0.72, 1.0 - smoothstep(0.0, 0.034, h));
+	float dampness = max(damp, rain * 0.95) * (1.0 - snow);
+	float direct = (1.0 - 0.65 * night) * (1.0 - max(rain, fs_gold.z) * 0.43) * (cave ? 0.32 : 1.0);
+	vec2 grade = vec2(-gradient.x, gradient.y) * (91.0 + ramp * 208.0);
+	vec3 normal = relief_normal(detail, clamp(grade, vec2(-0.68), vec2(0.68)));
+	c = daylight(c, detail, normal, dampness, direct, fs_sun);
+	c *= 1.0 + (0.18 * slope + 0.067 * min(lev, 5.0)) * (1.0 - 0.67 * snow);
+	// The high side catches the light. The low side sees a band of fractured
+	// rock under the turf, even when the long face points away from the camera.
+	float rim = (1.0 - smoothstep(0.0, 11.0, high)) * solid;
+	float foot = (1.0 - smoothstep(0.0, 28.0, low)) * solid;
+	vec3 rim_colour = mix(vec3(0.88, 0.78, 0.55), vec3(0.96, 0.98, 1.0), snow);
+	c = mix(c, c * 1.22 + rim_colour * (0.10 + 0.12 * gravel.height), rim * float(!cave) * (1.0 - snow * 0.75));
+	if (foot > 0.0 && face == 0.0 && !cave) {
+		// Keep the chipped silhouette out of the stone coordinates. Projecting
+		// the grain twice makes the bedding shimmer on narrow, receding faces.
+		float depth = (lev + 1.0 - r0.r) / steepness;
+		vec2 outcrop = vec2(broken.x + broken.y * 0.31, broken.y * 0.36 + depth * 0.051);
+		Surface scarp = surface(4, outcrop, 4.2, footprint * 1.78);
+		float margin = low - scarp.height * 5.0 + small * 3.0;
+		float ledge = 1.0 - smoothstep(7.0, 12.0, margin);
+		vec3 cut = scarp.base * (b1 == 9 ? vec3(1.23, 0.76, 0.57) : vec3(0.87, 0.96, 1.05));
+		cut = mix(cut, vec3(0.42, 0.56, 0.67) * (0.65 + scarp.height), snow);
+		normal = relief_normal(scarp.detail, grade * 0.5);
+		cut = daylight(cut, scarp.detail, normal, dampness, direct, fs_sun);
+		cut *= (0.48 + 0.54 * smoothstep(0.0, 5.0, low)) * (1.0 - 0.55 * smoothstep(4.0, 10.0, margin));
+		c = mix(c * (1.0 - 0.56 * foot), cut, ledge * solid);
+		shade *= 1.0 - ledge * 0.74;
+	}
 	if (face > 0.0) {
 		float col = texture(noise, vec2(m.x * 0.16 + lev * 0.37, m.y * 0.02)).r - 0.5, ribs = texture(noise, vec2(m.x * 0.55, m.y * 0.05 + lev)).r - 0.5;
-		float strata = sin(down * 16.0 + col * 9.0 + ribs * 3.0);
-		vec3 stone = R * vec3(1.02, 0.98, 0.92);
-		if (b1 == 9) stone = mix(vec3(0.60, 0.27, 0.16), vec3(0.86, 0.60, 0.40), smoothstep(-0.8, 0.8, strata)) * (0.65 + R.g * 0.8);
-		else if (b1 == 6) stone = mix(vec3(0.26, 0.58, 0.74), vec3(0.78, 0.91, 0.98), smoothstep(-0.25, 0.35, ribs + strata * 0.15)) * (0.85 + R.g * 0.35);
-		else if (b1 == 13 || b1 == 17) stone = R * vec3(0.44, 0.40, 0.42);
-		else if (b1 == 10) stone = R * vec3(1.45, 1.36, 1.25);
-		else if (cave) stone = R * vec3(0.64, 0.58, 0.54);
-		else if (b1 == 3 || b1 == 7 || b1 == 12) stone = mix(stone * 0.8, G * vec3(0.6, 0.85, 0.45), smoothstep(0.02, 0.2, col + small * 0.6 + 0.10 - down * 0.2));
-		if (b1 == 9 || b1 == 6) stone = mix(vec3(dot(stone, vec3(0.35, 0.50, 0.15))), stone, b1 == 9 ? 0.62 : 0.50) * 0.90;
+		vec2 wall = vec2(m.x + mid * 0.34 + lev * 5.1, down * 2.3 + m.y * 0.22 + col * 0.41);
+		Surface beds = surface(4, wall, 5.8, footprint);
+		Surface pillars = surface(5, wall, 4.4, footprint);
+		float dark = cave || b1 == 13 || b1 == 17 ? 0.90 : b1 == 9 ? 0.06 : smoothstep(-0.17, 0.21, col + ribs * 0.35) * 0.72;
+		detail = mix(beds.detail, pillars.detail, dark);
+		vec3 stone = mix(beds.base * vec3(0.93, 1.04, 1.14), pillars.base, dark);
+		if (b1 == 9) stone = beds.base * vec3(1.28, 0.81, 0.64);
+		else if (b1 == 6) stone = mix(vec3(0.22, 0.52, 0.78), vec3(0.84, 0.95, 0.98), pillars.height);
+		else if (b1 == 10) stone *= 1.44;
+		else if (b1 == 3 || b1 == 7 || b1 == 12) stone = mix(stone, G * vec3(0.76, 0.91, 0.66), smoothstep(0.02, 0.2, col + small * 0.6 + 0.10 - down * 0.2));
 		if (b1 == 21) stone *= vec3(0.75, 0.8, 1.25);
-		float turn = clamp((tr - tl) * toward.x * 2.2, -0.5, 0.5);
-		float l = 0.80 + turn * 0.55 + ribs * 0.95 + strata * 0.06 + col * 0.35;
-		l *= mix(1.12, 0.62, smoothstep(0.1, 1.0, down));
-		stone *= max(l, 0.12);
-		stone = mix(stone, vec3(0.80, 0.86, 0.94) * (0.85 + ribs), snow_here * float(!cave) * smoothstep(0.12, 0.26, ribs + 0.18 - down * 0.2) * float(b1 != 13));
-		float lip = smoothstep(0.10 + small * 0.10, 0.03, down);
-		c = mix(stone, c * 1.10, lip * float(!cave));
-		if (cave) c *= mix(0.75, 1.05, smoothstep(0.0, 0.15, down));
-		c = mix(c, c * 0.45, smoothstep(0.90, 1.0, down));
-	} else if (rim > 0.0) c *= mix(0.60, 0.86, step(lev, floor(min(tl, min(tr, tu)))));
-	c *= 1.0 - 0.44 * shade * float(!cave) * (1.0 - night * 0.7) * (1.0 - fs_gold.z * 0.65) - 0.30 * shade * float(cave);
-	c = mix(c, c * mix(vec3(0.62), vec3(0.74, 0.76, 0.80), 0.5), rain * 0.62 * (1.0 - snow));        // rain darkens the ground
+		float turn = gradient.x / steepness;
+		normal = relief_normal(detail, vec2(-turn * 0.63, -0.35));
+		stone = daylight(stone, detail, normal, rain, direct, fs_sun);
+		stone *= max(0.40, 0.93 + turn * -toward.x * 0.27 + ribs * 0.50 + col * 0.28);
+		stone = mix(stone, powder.base, snow_here * float(!cave && b1 != 13) * smoothstep(0.12, 0.31, detail.y + ribs + 0.10 - down * 0.23));
+		stone *= mix(vec3(1.20, 1.16, 1.10), vec3(0.56, 0.61, 0.72), smoothstep(0.02, 1.0, down));
+		stone *= 1.0 - 0.48 * smoothstep(0.88, 1.0, down);
+		float lip = 0.042 + small * 0.043 + (beds.height - 0.5) * 0.035;
+		stone *= 0.56 + 0.44 * smoothstep(lip, lip + 0.12, down);
+		vec3 cap = mix(stone, c * 1.17 + rim_colour * 0.08, (1.0 - smoothstep(lip - 0.012, lip + 0.009, down)) * float(!cave));
+		c = mix(c, cap, face);
+	}
+	c *= 1.0 - 0.40 * shade * float(!cave) * (1.0 - night * 0.7) * (1.0 - fs_gold.z * 0.65) - 0.30 * shade * float(cave);
 	float puddle = rain * smoothstep(0.13, 0.20, mid + small * 0.25 + rain * 0.06) * (1.0 - face) * dry_land * (1.0 - snow) * float(!cave);
-	c *= mix(0.56, 1.0, smoothstep(-0.004, 0.024 + 0.006 * sin(TIME * 0.7 + mid * 9.0), h));        // wet sand
+	c *= mix(0.76, 1.0, smoothstep(-0.004, 0.024 + 0.006 * sin(TIME * 0.7 + mid * 9.0), h));        // wet sand
 
 	// ---- water
 	float swell = 0.0045 * sin(TIME * 0.9 + mid * 14.0) + 0.0025 * sin(TIME * 0.53 + big * 20.0);
@@ -311,7 +392,7 @@ void fragment() {
 	float wet = max(sea, in_pond);
 	float ice = wet * smoothstep(0.40, 0.44, cold + small * 0.05) * float(b1 != 14 && b1 != 11 && !cave) * ((b1 == 16 || b1 == 15 || b1 == 0) && sea > 0.5 ? smoothstep(0.98, 1.02, cold) : 1.0);
 	bool tar = b1 == 11 && sea < 0.5;
-	NORMAL = normalize(vec3(small * 0.5 - (tl - tr) * 0.6, mid * 0.4, 1.0));
+	NORMAL = normal * vec3(1.0, -1.0, 1.0);
 	if (wet > 0.0 || puddle > 0.0) {
 		float fresh = in_pond * (1.0 - sea);
 		// Follow the bank downhill. Finite differences keep the half-float terrain

@@ -12,6 +12,8 @@ uniform float leaves = 0.0;        // 1 turns yellow and red in autumn, 0.35 onl
 uniform float autumn = 0.0;
 uniform float spring = 0.0;
 uniform float snow = 0.0;
+uniform bool canopy = false;
+uniform vec2 viewer;
 uniform float tremble = 0.0;       // how far leaves move by themselves
 varying flat float gust;
 varying flat vec2 where;
@@ -67,19 +69,27 @@ void fragment() {
 	// Thin blades transmit firelight even when the painted normal faces away.
 	NORMAL_MAP_DEPTH = mix(0.52, 0.12, flex);
 	vec2 n = NORMAL_MAP.rg - 0.5;
-	float green = smoothstep(0.0, 0.10, c.g - max(c.r * 0.96, c.b)) * leaves;
+	float live = smoothstep(0.0, 0.10, c.g - max(c.r * 0.96, c.b));
+	float green = live * leaves;
 	float light = dot(c.rgb, vec3(0.35, 0.55, 0.10));
 	vec3 fall = mix(mix(vec3(1.75, 1.18, 0.30), vec3(1.85, 0.72, 0.22), smoothstep(0.3, 0.6, own)), vec3(1.55, 0.38, 0.20), smoothstep(0.68, 0.92, own));
 	c.rgb = mix(c.rgb, light * fall, green * autumn * (0.72 + 0.28 * own));
 	c.rgb = mix(c.rgb, c.rgb * vec3(1.02, 1.12, 0.85), green * spring);
-	c.rgb = mix(c.rgb, light * vec3(2.0, 1.45, 1.65), green * spring * step(0.86, own) * step(0.9, leaves));      // blossom
+	// Fresh flowers catch the light at the tips of flowering branches.
+	float tips = smoothstep(0.34, 0.55, light + n.y * 0.22);
+	c.rgb = mix(c.rgb, light * vec3(1.85, 1.52, 1.26), tips * green * spring * step(0.86, own) * step(0.9, leaves));
 	if (submerged) {
 		c.rgb = mix(c.rgb * vec3(0.83, 0.99, 1.02), vec3(0.09, 0.52, 0.57), 0.27);
 		c.rgb += smoothstep(0.14, 0.40, abs(ripple.x - ripple.y)) * fs_gold.y * vec3(0.13, 0.21, 0.20);
 		c.a *= 0.70;
 	} else {
+		float wet = max(dew, rainfall);
+		c.rgb *= 1.0 - crushed * 0.24 - wet * (0.16 - 0.05 * live);
+		// The sprite bake stores the two signed normal components in red and green.
+		vec3 normal = vec3(n * 2.0, sqrt(max(0.0, 1.0 - 4.0 * dot(n, n))));
+		float gloss = clamp(dot(normal, normalize(vec3(fs_sun.x * 0.62, -0.19, 1.0))), 0.0, 1.0);
+		c.rgb += vec3(0.84, 0.93, 1.0) * pow(gloss, 27.0) * wet * (0.08 + live * 0.12) * fs_gold.y;
 		c.rgb = mix(c.rgb, vec3(0.80, 0.86, 0.95) * (0.72 + light * 0.75), snow * smoothstep(-0.02, 0.26, n.g) * 0.94);
-		c.rgb *= 1.0 - crushed * 0.24 - max(dew, rainfall) * 0.11;
 	}
 	c.rgb = fs_leaf(c.rgb, NORMAL_MAP, place, uv, 1.0 - uv.y);
 	c.a *= 1.0 - crushed * 0.63;
@@ -89,6 +99,12 @@ void fragment() {
 		float shade = 0.20 * (1.0 - smoothstep(0.0, 1.0, dot(root, root))) * (1.0 - c.a) * (1.0 - crushed);
 		c.rgb = mix(c.rgb, vec3(0.075, 0.092, 0.070), shade / max(c.a + shade, 0.001));
 		c.a += shade;
+	}
+	// Let the player see the edge beneath the trees immediately ahead.
+	if (canopy) {
+		float foreground = smoothstep(-6.0, 34.0, where.y - viewer.y);
+		float near_feet = 1.0 - smoothstep(22.0, 102.0, length((place - viewer) * vec2(0.93, 1.09)));
+		c.a *= 1.0 - 0.77 * foreground * near_feet;
 	}
 	COLOR = c * tint;
 }

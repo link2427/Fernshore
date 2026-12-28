@@ -1,5 +1,7 @@
 shader_type canvas_item;
 #include "res://art/daylight.gdshaderinc"
+#include "surface.gdshaderinc"
+uniform float rain = 0.0;
 // The whole ground in one picture. TEXTURE holds, for every spot: height, how wooded it is, and how far into a pond, and the climate.
 uniform sampler2D grass : repeat_enable, filter_linear_mipmap;
 uniform sampler2D litter : repeat_enable, filter_linear_mipmap;
@@ -26,24 +28,46 @@ void fragment() {
 	float h = d.r + mid * 0.022 + small * 0.010;
 	float pond = d.b + mid * 0.10 + small * 0.05;
 
-	vec3 g = soil(grass, m) * (1.02 + big * 0.55 + mid * 0.22);
+	float footprint = tile_lod(m);
+	vec2 broken = m + vec2(big + mid, mid - big) * 0.48;
+	Surface carpet = surface(0, broken, 4.6, footprint);
+	Surface duff = surface(1, broken, 5.7, footprint);
+	Surface beach = surface(2, broken, 6.3, footprint);
+	Surface gravel = surface(3, broken, 4.2, footprint);
+	Surface clay = surface(6, broken, 5.1, footprint);
+	Surface powder = surface(7, broken, 6.5, footprint);
+	vec3 G = mix(soil(grass, m), carpet.base, 0.68) * vec3(0.90, 0.93, 1.06);
+	vec3 L = mix(soil(litter, m), duff.base, 0.75);
+	vec3 S = mix(soil(sand, m), beach.base, 0.73);
+	vec3 R = mix(soil(rock, m * 0.9), gravel.base, 0.56);
+	vec3 g = G * (1.02 + big * 0.55 + mid * 0.22);
 	g = mix(g, g * vec3(1.15, 1.04, 0.84), smoothstep(-0.02, 0.25, big + mid * 0.5));           // dry patches
 	g = mix(g, mix(vec3(dot(g, vec3(0.4, 0.5, 0.1))), g, 0.62) * vec3(1.62, 1.36, 0.98), smoothstep(-0.12, -0.42, d.a + mid * 0.12));           // the dry south
-	vec3 w = soil(litter, m) * (1.08 + mid * 0.5);
+	vec3 w = L * (1.08 + mid * 0.5);
 	w = mix(w, g * 0.74, smoothstep(0.0, 0.20, mid + small * 0.6 + 0.02));                         // moss and grass between the leaves
-	vec3 c = mix(g, w, smoothstep(0.03, 0.17, d.g + mid * 0.20 + small * 0.08));
-	vec3 s = soil(sand, m) * (1.0 + mid * 0.16) * (0.975 + 0.030 * sin(m.y * 6.5 + mid * 22.0 + small * 7.0 + m.x * 1.2));
+	float woods = blend_height(smoothstep(0.03, 0.17, d.g + mid * 0.20 + small * 0.08), duff.height, carpet.height);
+	float grass_line = blend_height(smoothstep(0.070, 0.105, h + small * 0.035), carpet.height, beach.height);
+	vec3 c = mix(g, w, woods);
+	vec4 detail = mix(carpet.detail, duff.detail, woods);
+	vec3 s = S * (1.0 + mid * 0.16);
 	float cliff = smoothstep(0.62, 0.70, d.r + mid * 0.10 + small * 0.05);
 	float grain = texture(noise, m * 1.3).r - 0.5;
-	vec3 stone = soil(rock, m * 0.9) * (1.0 + mid * 0.45);
+	vec3 stone = R * (1.0 + mid * 0.45);
 	stone = mix(stone, stone * vec3(0.80, 0.92, 0.62), smoothstep(0.05, 0.22, texture(noise, m * 0.19 + 0.6).r - 0.5) * 0.7);      // lichen
-	c = mix(c, stone, smoothstep(0.35, 0.65, cliff + grain * 0.6) * 0.92);   // bare rock
-	c = mix(s, c, smoothstep(0.070, 0.105, h + small * 0.035));
-	c = mix(c, vec3(0.23, 0.18, 0.115) * (0.9 + small * 0.6), smoothstep(-0.42, -0.10, pond) * 0.85);   // mud round a pond
+	float bare = blend_height(smoothstep(0.35, 0.65, cliff + grain * 0.6), gravel.height, carpet.height);
+	float mud = smoothstep(-0.42, -0.10, pond) * 0.85;
+	c = mix(s, mix(c, stone, bare), grass_line);
+	c = mix(c, clay.base * 0.60, mud);
+	detail = mix(beach.detail, mix(detail, gravel.detail, bare), grass_line);
+	detail = mix(detail, clay.detail, mud);
 	float snow = smoothstep(0.33, 0.45, d.a + mid * 0.22 + small * 0.10) * smoothstep(0.03, 0.08, h) * smoothstep(-0.02, -0.16, pond);
-	c = mix(c, vec3(0.80, 0.85, 0.92) * (0.96 + mid * 0.22 + small * 0.16), snow * 0.95);
-	c *= mix(0.56, 1.0, smoothstep(-0.004, 0.024 + 0.006 * sin(TIME * 0.7 + mid * 9.0), h));        // wet sand
-
+	c = mix(c, powder.base * (0.96 + mid * 0.22 + small * 0.16 + grain * 0.05), snow);
+	detail = mix(detail, powder.detail, snow);
+	vec2 grade = vec2(-dFdx(d.r), dFdy(d.r)) / length(dFdx(m));
+	vec3 n_land = relief_normal(detail, clamp(grade * 9.0, vec2(-0.68), vec2(0.68)));
+	float damp = max(max(mud, rain), 1.0 - smoothstep(0.0, 0.034, h)) * (1.0 - snow);
+	c = daylight(c, detail, n_land, damp, (1.0 - 0.65 * night) * (1.0 - rain * 0.43), fs_sun);
+	c *= mix(0.72, 1.04, smoothstep(-0.004, 0.030, h));
 	float swell = 0.0045 * sin(TIME * 0.9 + mid * 14.0) + 0.0025 * sin(TIME * 0.53 + big * 20.0);
 	float deep = max(swell - h, 0.0);
 	float in_pond = smoothstep(-0.03, 0.03, pond) * step(0.0, h);
@@ -80,6 +104,6 @@ void fragment() {
 		water = mix(water, vec3(0.88, 0.91, 0.91), clamp(foam, 0.0, 1.0) * 0.88 * sea);
 		c = mix(c, water, wet);
 		NORMAL = normalize(vec3(-tilt * 0.8, 1.0));
-	} else NORMAL = normalize(vec3(small * 0.5, mid * 0.4, 1.0));
+	} else NORMAL = n_land * vec3(1.0, -1.0, 1.0);
 	COLOR = vec4(c * fs_light(world * 26.0, 0.0), 1.0);
 }

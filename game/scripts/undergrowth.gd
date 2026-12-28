@@ -50,7 +50,38 @@ func grow(c: Vector2i, r: Dictionary, island: World3) -> Array:
 	for pair: Array in r.things: _shelter(pair[1])
 	_banks()
 	var out := []
-	for name: String in beds: out.append([name, beds[name]])
+	var stands := PackedFloat32Array()
+	# Keep the original seed points and colonies, including the sheltered
+	# ones added above. Batch all living cover in one atlas draw per chunk.
+	for name: String in beds:
+		var points: PackedFloat32Array = beds[name]
+		if name in STONES or name.begins_with("coral"):
+			out.append([name, points])
+			continue
+		var kind := name.left(-1)
+		for i in range(0, points.size(), Understory.STRIDE):
+			var p := Vector2(points[i + 3], points[i + 7])
+			var ground := _soil(p)
+			var relief := _land(p)
+			var patch := island.woods.get_noise_2dv((corner + p) * 4.8)
+			var scale := points[i]
+			# Keep the worn ramp visible even where a colony spans the path.
+			if relief.g < World3.WAY_UP and absf(relief.r - roundf(relief.r)) < 0.12: scale *= 0.46
+			Understory.plant(stands, p, kind, roundi(relief.b), ground.a, scale, points[i + 9], patch)
+	# Scattered larger fronds and seedlings break up open ground. These come
+	# last so the extra draws from the random stream never move old colonies.
+	for i in 180:
+		var p := Vector2(rng.randf(), rng.randf()) * Island.CHUNK
+		var b := roundi(_land(p).b)
+		if b not in WET_WOODS and b not in [World3.SNOW, World3.PLAINS]: continue
+		var ground := _soil(p)
+		if ground.r < 0.09 or island.cliff(corner + p) != 0: continue
+		var kind := "fern"
+		if ground.b > 0.08 and b != World3.SNOW: kind = "lily"
+		elif ground.b > -0.15 or i > 79 and b in [World3.PLAINS, World3.SNOW]: continue
+		var patch := island.woods.get_noise_2dv((corner + p) * 4.8)
+		Understory.plant(stands, p, kind, b, ground.a, rng.randf_range(0.60, 1.16), 0.92, patch)
+	if not stands.is_empty(): out.append(["understory", stands])
 	return out
 
 func _shelter(t: Dictionary) -> void:

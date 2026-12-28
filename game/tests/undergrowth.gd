@@ -25,7 +25,9 @@ func meadow() -> void:
 		for child: Node in main.scenery.shown[chunk].get_children():
 			if child is MultiMeshInstance2D: drawn += child.multimesh.instance_count
 	check("worker uploads the same number of plants", drawn == _count(first), drawn)
-	if DisplayServer.get_name() != "headless": await _bend()
+	if DisplayServer.get_name() != "headless":
+		await _bend(false)
+		await _bend(true)
 	get_tree().quit()
 
 func _count(batches: Array) -> int:
@@ -33,7 +35,7 @@ func _count(batches: Array) -> int:
 	for batch: Array in batches: n += batch[1].size() / 12
 	return n
 
-func _bend() -> void:
+func _bend(stand: bool) -> void:
 	var stage := SubViewport.new()
 	stage.size = Vector2i(256, 128)
 	stage.transparent_bg = true
@@ -43,19 +45,32 @@ func _bend() -> void:
 	field.fill(Color.BLACK)
 	field.fill_rect(Rect2i(0, 0, 128, 128), Color.RED)
 	var texture := ImageTexture.create_from_image(field)
-	var mat: ShaderMaterial = Thing.dressed("blades", 0).duplicate()
+	var source := Understory.dressed(0) if stand else Thing.dressed("blades", 0)
+	var mat: ShaderMaterial = source.duplicate()
 	mat.set_shader_parameter("fs_region", Vector4(0, 0, 256, 128))
 	mat.set_shader_parameter("fs_contact", texture)
 	var plants := MultiMesh.new()
 	plants.transform_format = MultiMesh.TRANSFORM_2D
-	plants.mesh = main.scenery.quad("blades0")
+	plants.use_custom_data = stand
+	plants.mesh = Understory.stand() if stand else main.scenery.quad("blades0")
 	plants.instance_count = 2
 	for i in 2:
-		plants.set_instance_transform_2d(i, Transform2D(0, Vector2(4, 4), 0, Vector2(64 + 128 * i, 68)))
+		var size := Vector2.ONE if stand else Vector2(4, 4)
+		plants.set_instance_transform_2d(i, Transform2D(0, size, 0, Vector2(64 + 128 * i, 68)))
+		if stand:
+			plants.set_instance_custom_data(i, Color(Understory.HORSETAIL + 0.025, Understory.QUILLWORT, 84.0, 1.0))
 	var bed := MultiMeshInstance2D.new()
 	bed.multimesh = plants
 	bed.material = mat
-	bed.texture = Art.picture("blades0")
+	if stand:
+		var cover := CanvasTexture.new()
+		cover.diffuse_texture = load("res://art/understory.png")
+		cover.normal_texture = load("res://art/understory_n.png")
+		cover.specular_texture = main.scenery.blank
+		bed.texture = cover
+		bed.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	else:
+		bed.texture = Art.picture("blades0")
 	stage.add_child(bed)
 	for foot in 2:
 		for i in 3: await RenderingServer.frame_post_draw
@@ -64,6 +79,8 @@ func _bend() -> void:
 		for x in 256:
 			for y in 128:
 				if image.get_pixel(x, y).a > 0.05: cover[x / 128] += 1
-		check("only the stepped-on grass bends", cover[foot] > 0 and cover[foot] * 2 < cover[1 - foot], cover)
+		var kind := "understory" if stand else "grass"
+		check("only the stepped-on %s bends" % kind, cover[foot] > 0 and cover[foot] * 2 < cover[1 - foot], cover)
 		field.flip_x()
 		texture.update(field)
+	stage.queue_free()

@@ -78,6 +78,7 @@ func _finish(c: Vector2i) -> void:
 	var facts := ImageTexture.create_from_image(r.facts)
 	var set_up := {"facts": facts, "kinds": ImageTexture.create_from_image(r.kinds), "glow": ImageTexture.create_from_image(r.glow), "deep": 1.0 if r.deep else 0.0, "flood": flood,
 		"noise": load("res://art/noise.png")}
+	var stone := {"strata": load("res://art/strata.png"), "strata_n": load("res://art/strata_n.png")}
 	for k: String in ["sand", "grass", "litter"]: set_up[k] = load("res://art/ground_%s.webp" % k)
 	for name: String in ["cave_floor", "cave_glow"]:
 		var s := Sprite2D.new()
@@ -91,6 +92,8 @@ func _finish(c: Vector2i) -> void:
 		var m := ShaderMaterial.new()
 		m.shader = load("res://art/%s.gdshader" % name)
 		for k: String in set_up: m.set_shader_parameter(k, set_up[k])
+		if name == "cave_floor":
+			for k: String in stone: m.set_shader_parameter(k, stone[k])
 		s.material = m
 		if name == "cave_glow": s.light_mask = 0
 		n.add_child(s)
@@ -105,13 +108,16 @@ func _finish(c: Vector2i) -> void:
 		if not Rect2(n.position, Vector2.ONE * Island.CHUNK).has_point(mid): continue
 		var wall := Sprite2D.new()
 		wall.texture = load("res://art/ground_sand.webp")      # any but the noise: one picture cannot repeat and not repeat at once
-		var high: float = e.high * 11.0
-		wall.scale = Vector2(e.right - e.left + 36.0, high) / wall.texture.get_size()
+		var high: float = e.high * Climb.TALL
+		# Leave room for the sunken foot and the worn rim outside the collision strip.
+		wall.scale = Vector2(e.right - e.left + 36.0, high + 20.0) / wall.texture.get_size()
 		wall.position = mid - n.position - Vector2(0, high * 0.5)
 		wall.z_index = -8
 		wall.material = ShaderMaterial.new()
 		wall.material.shader = load("res://art/cave_ledge.gdshader")
 		wall.material.set_shader_parameter("noise", load("res://art/noise.png"))
+		wall.material.set_shader_parameter("drop", high)
+		for k: String in stone: wall.material.set_shader_parameter(k, stone[k])
 		n.add_child(wall)
 
 func set_flood(n: float) -> void:

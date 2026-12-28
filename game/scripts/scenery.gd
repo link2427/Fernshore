@@ -13,6 +13,7 @@ var done := {}
 var lock := Mutex.new()
 var waiting: Array[int] = []          # things that still need to be put on screen
 var quads := {}
+var stand := Understory.stand()
 var tired: Array[int] = []            # things that have to change their looks, because the season did
 var fine := ShaderMaterial.new()      # the ground of World3
 var blank: ImageTexture
@@ -23,6 +24,7 @@ func _init(m: Node2D) -> void:
 	fine.shader = load("res://art/ground3.gdshader")
 	for m2: ShaderMaterial in [look, fine]:
 		for k: String in ["grass", "litter", "sand", "rock"]: m2.set_shader_parameter(k, load("res://art/ground_%s.webp" % k))
+		for k: String in ["strata", "strata_n"]: m2.set_shader_parameter(k, load("res://art/%s.png" % k))
 		m2.set_shader_parameter("noise", load("res://art/noise.png"))
 	fine.set_shader_parameter("cells", load("res://art/ground_cells.png"))
 	var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
@@ -128,23 +130,35 @@ func _finish(c: Vector2i) -> void:
 	s.z_index = -10
 	s.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	n.add_child(s)
-	var green: Array = r.get("decor", [])
-	if r.has("green"):
-		for k in 6: green.append([["blades%d", "fern%d"][k / 3] % (k % 3), r.green[k]])
+	var ground_cover: CanvasTexture
 	var cold: int = Thing.cover(main.island.climate(n.position + Vector2.ONE * Island.CHUNK * 0.5))
-	for d: Array in green:
+	for d: Array in r.get("decor", []):
 		if d[1].is_empty(): continue
+		var plants: bool = d[0] == "understory"
 		var many := MultiMesh.new()
 		many.transform_format = MultiMesh.TRANSFORM_2D
-		many.use_colors = true
-		many.mesh = quad(d[0])
-		many.instance_count = d[1].size() / 12
+		many.use_colors = not plants
+		many.use_custom_data = plants
+		many.mesh = stand if plants else quad(d[0])
+		many.instance_count = d[1].size() / Understory.STRIDE
 		many.buffer = d[1]
 		var g := MultiMeshInstance2D.new()
 		g.multimesh = many
-		g.texture = Art.picture(d[0])
-		g.material = Thing.dressed(Art.family(d[0]), cold)
-		g.set_meta("family", Art.family(d[0]))
+		if plants:
+			if not ground_cover:
+				ground_cover = CanvasTexture.new()
+				ground_cover.diffuse_texture = load("res://art/understory.png")
+				ground_cover.normal_texture = load("res://art/understory_n.png")
+				ground_cover.specular_texture = s.texture.specular_texture if r.has("more") else blank
+				s.set_meta("cover", ground_cover)
+			g.texture = ground_cover
+			g.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			g.material = Understory.dressed(cold)
+			g.set_meta("family", "understory")
+		else:
+			g.texture = Art.picture(d[0])
+			g.material = Thing.dressed(Art.family(d[0]), cold)
+			g.set_meta("family", Art.family(d[0]))
 		g.z_index = -6
 		n.add_child(g)
 	for m: Dictionary in r.get("marks", []): _landmark(m)
@@ -180,7 +194,9 @@ func restyle() -> void:
 	for c: Vector2i in shown:
 		var cold: int = Thing.cover(main.island.climate((Vector2(c) + Vector2(0.5, 0.5)) * Island.CHUNK))
 		for g in shown[c].get_children():
-			if g is MultiMeshInstance2D: g.material = Thing.dressed(g.get_meta("family"), cold)
+			if g is MultiMeshInstance2D:
+				var family: String = g.get_meta("family")
+				g.material = Understory.dressed(cold) if family == "understory" else Thing.dressed(family, cold)
 
 func _place(id: int) -> void:
 	var t: Dictionary = main.island.things.get(id, {})

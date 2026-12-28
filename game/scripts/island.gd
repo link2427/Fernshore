@@ -263,10 +263,10 @@ func work(c: Vector2i) -> Dictionary:
 			i += 4
 	var img := Image.create_from_data(SAMPLES, SAMPLES, false, Image.FORMAT_RGBAF, data.to_byte_array())
 	img.convert(Image.FORMAT_RGBAH)
-	# Short grass and ferns that are only there to look at. Twelve numbers each: where, how big, how light
+	# Older islands keep their original distribution of low plants and ferns.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(c.x, c.y, 11))
-	var green: Array[PackedFloat32Array] = []
+	var decor := []
 	for kind in 6:
 		var spots: Array[Vector2] = []
 		for k in 235 if kind < 3 else 42:
@@ -281,7 +281,6 @@ func work(c: Vector2i) -> Dictionary:
 		for p in spots:
 			var size := rng.randf_range(0.65, 1.15)
 			var light := 1.0 - rng.randf() * 0.22
-			var dry := smoothstep(-0.12, -0.40, climate(p))
-			list.append_array([size, 0.0, 0.0, p.x - corner.x, 0.0, size, 0.0, p.y - corner.y, light * (1.0 + 0.5 * dry), light, light * (1.0 - 0.3 * dry), 1.0])
-		green.append(list)
-	return {"image": img, "green": green, "things": things_of(c)}
+			Understory.plant(list, p - corner, "blades" if kind < 3 else "fern", -1, climate(p), size, light, woods.get_noise_2dv(p * 4.8))
+		if not list.is_empty(): decor.append(["understory", list])
+	return {"image": img, "decor": decor, "things": things_of(c)}

@@ -254,12 +254,13 @@ func _shaders(light: Color, dt: float) -> void:
 	all["dusting"] = fallen
 	all["fallen"] = Vector3(0.80, 0.86, 0.94) if ash < 0.05 else Vector3(0.30, 0.29, 0.29)
 	for k: String in all: g.set_shader_parameter(k, all[k])
-	main.scenery.look.set_shader_parameter("chill", Thing.chill)
+	for k: String in ["chill", "rain"]: main.scenery.look.set_shader_parameter(k, all[k])
 	for m: ShaderMaterial in Thing.looks.values():
 		m.set_shader_parameter("wind", wind)
 		m.set_shader_parameter("rainfall", rain)
 		m.set_shader_parameter("autumn", all.autumn)
 		m.set_shader_parameter("spring", all.spring)
+		m.set_shader_parameter("viewer", main.me.position)
 	var a: ShaderMaterial = air.material
 	var size: Vector2 = main.get_viewport_rect().size / main.camera.zoom
 	for k: String in ["rain", "snow", "fog", "dust", "ash", "wind", "storm"]: a.set_shader_parameter(k, get(k))
