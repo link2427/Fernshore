@@ -197,8 +197,8 @@ func arrive() -> void:
 
 # ------------------------------------------------------------ every frame
 func step(dt: float) -> void:
-	if cave() == null: return
 	_travel(dt)
+	if cave() == null: return
 	var here: Vector2 = main.me.position
 	view.step(here)
 	view.set_flood(lerpf(view.flood, flood, minf(1.0, dt * 2.0)))

@@ -5,16 +5,15 @@ const INK := Color(0.95, 0.93, 0.86)
 const PAPER := Color(0.09, 0.12, 0.12, 0.84)
 
 var main: Node2D
-var menu := CenterContainer.new()
+var menu: GameMenu             # the start menu (ui/menu.gd)
 var game := Control.new()
 var craft := PanelContainer.new()
 var body := PanelContainer.new()
 var body_text := Label.new()
 var body_news := Label.new()
-var pause := CenterContainer.new()
-var name_box := LineEdit.new()
-var address := LineEdit.new()
-var status := Label.new()
+var pause: GameMenu            # the same, over the game
+var status: Label
+var name_box: LineEdit
 var where := Label.new()
 var time := Label.new()
 var tip := Label.new()
@@ -25,9 +24,6 @@ var bag := HBoxContainer.new()
 var bars := {}
 var recipes := {}
 var shown := ""
-var kept := VBoxContainer.new()
-var pause_note := Label.new()
-var settings := ConfigFile.new()
 
 func _ready() -> void:
 	var theme := Theme.new()
@@ -36,14 +32,18 @@ func _ready() -> void:
 	theme.set_stylebox("panel", "PanelContainer", box(PAPER, 14))
 	for s: Array in [["normal", Color(0.23, 0.36, 0.33)], ["hover", Color(0.30, 0.47, 0.42)], ["pressed", Color(0.17, 0.28, 0.26)], ["disabled", Color(0.16, 0.19, 0.19, 0.8)]]:
 		theme.set_stylebox(s[0], "Button", box(s[1], 8))
+	Prefs.load_all()
+	Prefs.apply()
+	menu = GameMenu.new(main)
+	pause = GameMenu.new(main, true)
+	status = menu.status
+	name_box = menu.name_box
 	for c: Control in [menu, game, pause]:
-		c.theme = theme
+		if c == game: c.theme = theme
 		c.set_anchors_preset(Control.PRESET_FULL_RECT)
 		add_child(c)
 	game.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_build_menu()
 	_build_game()
-	_build_pause()
 	show_menu()
 
 func box(c: Color, pad: int) -> StyleBoxFlat:
@@ -68,95 +68,8 @@ func button(text: String, act: Callable, to: Node) -> Button:
 	to.add_child(b)
 	return b
 
-func _build_menu() -> void:
-	var p := PanelContainer.new()
-	p.custom_minimum_size.x = 400
-	menu.add_child(p)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	p.add_child(v)
-	words("Fernshore", 40, v)
-	words("Your name", 14, v)
-	name_box.max_length = 16
-	name_box.text = "Player"
-	v.add_child(name_box)
-	settings.load(Saves.dir + "/settings.cfg")      # nothing there the first time, and that is fine
-	name_box.text = settings.get_value("player", "name", "Player")
-	address.text = settings.get_value("player", "address", "")
-	var scroll := ScrollContainer.new()
-	scroll.name = "Kept"
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	v.add_child(scroll)
-	kept.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(kept)
-	button("Host a new island", func() -> void: _host(0), v)
-	words("Or type the address your friend sees in their game", 14, v)
-	address.placeholder_text = "192.168.1.20"
-	v.add_child(address)
-	address.text_submitted.connect(func(_t: String) -> void: _join())
-	button("Join a friend", _join, v)
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(status)
-
-func _host(saved: int) -> void:
-	status.text = "Making the island..." if saved == 0 else "Going back to island %d..." % saved
-	remember()
-	await get_tree().process_frame
-	await get_tree().process_frame
-	main.host_game(who(), 0, saved)
-
-## Keeps the name and address for next time. A friend's things are found again by their name.
-func remember() -> void:
-	settings.set_value("player", "name", who())
-	settings.set_value("player", "address", address.text.strip_edges())
-	DirAccess.make_dir_recursive_absolute(Saves.dir)
-	settings.save(Saves.dir + "/settings.cfg")
-
-func ago(at: int) -> String:
-	var m := int(Time.get_unix_time_from_system() - at) / 60
-	if m < 1: return "just now"
-	if m < 60: return "%d min ago" % m
-	if m < 60 * 24: return "%d h ago" % (m / 60)
-	return "%d days ago" % (m / 1440) if m >= 2880 else "yesterday"
-
-func list_islands() -> void:
-	for n in kept.get_children():
-		kept.remove_child(n)
-		n.queue_free()
-	var all := Saves.all()
-	kept.get_parent().visible = not all.is_empty()
-	kept.get_parent().custom_minimum_size.y = minf(3.0, all.size()) * 46.0
-	for i in all:
-		var row := HBoxContainer.new()
-		kept.add_child(row)
-		var with := "" if i.friends.is_empty() else ", with " + ", ".join(PackedStringArray(i.friends))
-		var b := button("Island %d   day %d%s   %s" % [i.n, i.days, with, ago(i.at)], func() -> void: _host(i.n), row)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.clip_text = true
-		b.add_theme_stylebox_override("normal", box(Color(0.62, 0.42, 0.20), 8))
-		var x := Button.new()
-		x.text = "Delete"
-		x.focus_mode = Control.FOCUS_NONE
-		row.add_child(x)
-		x.pressed.connect(func() -> void:
-			if x.text == "Delete": x.text = "Sure?"
-			else:
-				Saves.erase(i.n)
-				list_islands())
-
-func who() -> String:
-	var n := name_box.text.strip_edges()
-	return n if n != "" else "Player"
-
-func _join() -> void:
-	var a := address.text.strip_edges()
-	if a == "":
-		status.text = "Type your friend's address first."
-		return
-	status.text = "Connecting..."
-	remember()
-	main.join_game(who(), a)
+func who() -> String: return menu.who()
+func say(words: String) -> void: menu.status.text = words
 
 func _build_game() -> void:
 	var left := PanelContainer.new()
@@ -195,7 +108,7 @@ func _build_game() -> void:
 		for k: String in Items.RECIPES[r]: need.append("%d %s" % [Items.RECIPES[r][k], Items.NAMES[k].to_lower()])
 		recipes[r] = button(r.capitalize() + "   " + ", ".join(need), func() -> void: main.ask("make", r), cv)
 		recipes[r].alignment = HORIZONTAL_ALIGNMENT_LEFT
-		words(Items.RECIPE_NOTE[r], 13, cv).modulate.a = 0.75
+		words(Items.RECIPE_NOTE.get(r, ""), 13, cv).modulate.a = 0.75
 	craft.hide()
 
 	body.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
@@ -246,27 +159,12 @@ func _build_game() -> void:
 	notes.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	game.add_child(notes)
 
-func _build_pause() -> void:
-	var p := PanelContainer.new()
-	pause.add_child(p)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	p.add_child(v)
-	words("Menu", 24, v)
-	pause_note.add_theme_font_size_override("font_size", 14)
-	v.add_child(pause_note)
-	button("Keep playing", toggle_pause, v)
-	button("Leave the island", func() -> void: main.stop(), v)
-	button("Quit", func() -> void:
-		main.save()
-		get_tree().quit(), v)
-
 func show_menu(why := "") -> void:
 	menu.show()
 	game.hide()
 	pause.hide()
+	menu.open("home")
 	status.text = why
-	list_islands()
 
 func show_game() -> void:
 	menu.hide()
@@ -277,12 +175,7 @@ func show_game() -> void:
 	game.show()
 	shown = ""
 	for n in notes.get_children(): n.queue_free()
-	var mine := PackedStringArray()
-	for a in IP.get_local_addresses():
-		if a.begins_with("192.168.") or a.begins_with("10.") or (a.begins_with("172.") and a.split(".").size() == 4 and int(a.split(".")[1]) in range(16, 32)): mine.append(a)
-	where.text = "Friend joins at: " + (" or ".join(mine) if not mine.is_empty() else "no network found") if main.hosting else ""
-	where.visible = main.hosting
-	pause_note.text = "The game keeps running while this is open.\n" + ("The island saves by itself every minute and when you leave." if main.hosting else "Your things are kept on the host's computer.")
+	where.hide()
 	refresh()
 
 func typing() -> bool:
@@ -350,7 +243,9 @@ func toggle_pause() -> void:
 	if (craft.visible or body.visible) and not pause.visible:
 		craft.hide()
 		body.hide()
-	else: pause.visible = not pause.visible
+	else:
+		pause.visible = not pause.visible
+		if pause.visible: pause.open("pause")
 
 func note(text: String) -> void:
 	var l := words(text, 16, notes)

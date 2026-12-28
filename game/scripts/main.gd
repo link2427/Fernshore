@@ -27,6 +27,7 @@ var spots := {}                # drawings of the things on the ground, by id
 var fires := {}
 var next_fire := 1
 var number := 0                # which saved island this is
+var island_name := ""
 var save_wait := SAVE_EVERY
 var left_behind := {}          # what a friend had when they left, by name
 var scenery: Scenery
@@ -77,7 +78,8 @@ func _ready() -> void:
 
 # ------------------------------------------------------------ starting and stopping
 ## Hosts a new island, or carries on with a saved one when given its number.
-func host_game(who: String, fixed_seed := 0, saved := 0) -> void:
+## how, for a new one: {"name", "mode" (see Rules.MODES), "set" (the sliders of "custom")}
+func host_game(who: String, fixed_seed := 0, saved := 0, how := {}) -> void:
 	var old := Saves.read(saved) if saved > 0 else {}
 	if saved > 0 and old.is_empty():
 		hud.show_menu("That island could not be read.")
@@ -93,6 +95,9 @@ func host_game(who: String, fixed_seed := 0, saved := 0) -> void:
 	days = 1
 	next_fire = 1
 	number = saved if saved > 0 else Saves.free_number()
+	island_name = old.get("name", "") if saved > 0 else how.get("name", "")
+	if island_name == "": island_name = "Island %d" % number
+	if saved == 0: mod.rules.choose(how.get("mode", "standard"), how.get("set", {}))
 	save_wait = SAVE_EVERY
 	build(old.seed if saved > 0 else fixed_seed if fixed_seed != 0 else randi_range(1, 999999999), old.get("world", 1) if saved > 0 else 2)
 	me = add_player(1, who)
@@ -145,7 +150,7 @@ func save() -> bool:
 	for k: String in mod:
 		var d: Variant = mod[k].save_world()
 		if d != null: mods[k] = d
-	var ok := Saves.write(number, {"mods": mods, "seed": world_seed, "world": 2 if island is World else 1, "clock": clock, "days": days, "things": things, "fires": burning,
+	var ok := Saves.write(number, {"mods": mods, "name": island_name, "mode": mod.rules.mode, "seed": world_seed, "world": 2 if island is World else 1, "clock": clock, "days": days, "things": things, "fires": burning,
 		"next_fire": next_fire, "animals": beasts, "host": pack_player(me), "friends": friends, "at": int(Time.get_unix_time_from_system())})
 	if not ok: hud.note("The island could not be saved. Is the disk full?")
 	return ok
@@ -173,6 +178,10 @@ func join_game(who: String, address: String) -> void:
 	if peer == null:
 		hud.show_menu("That address does not look right.")
 		return
+	join_with(who, peer)
+
+## Goes in through a connection that is being made: an address, or a friend on Steam (modules/net.gd)
+func join_with(who: String, peer: MultiplayerPeer) -> void:
 	multiplayer.multiplayer_peer = peer
 	my_name = who
 	joining = true
@@ -349,13 +358,14 @@ func _welcome(id: int, who: String, version: String) -> void:
 	for k: String in mod:
 		var d: Variant = mod[k].world_for(a)
 		if d != null: mods[k] = d
-	tell(id, "welcome", [world_seed, clock, days, a.position, changed, burning, who, 2 if island is World else 1, mods])
+	tell(id, "welcome", var_to_bytes([world_seed, clock, days, a.position, changed, burning, who, 2 if island is World else 1, mods, island_name]).compress(FileAccess.COMPRESSION_GZIP))      # Steam takes half a megabyte at most
 	tell_stats(a)
 	tell_all("note", who + " has joined.")
 
 ## Something the host says has happened.
 func _told(what: String, data: Variant) -> void:
-	if what != "welcome" and not playing: return
+	if what == "welcome": data = bytes_to_var(data.decompress_dynamic(1 << 27, FileAccess.COMPRESSION_GZIP))
+	elif not playing: return
 	for m: Module in mod.values():
 		if m.told(what, data): return
 	match what:
@@ -364,6 +374,7 @@ func _told(what: String, data: Variant) -> void:
 			clock = data[1]
 			days = data[2]
 			my_name = data[6]
+			island_name = data[9]
 			me = add_player(multiplayer.get_unique_id(), my_name)
 			me.local = true
 			me.position = data[3]

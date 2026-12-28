@@ -4,7 +4,7 @@ render_mode unshaded, blend_add;
 varying vec2 world;
 void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy; }
 void fragment() {
-	Rock r = cave(TEXTURE, UV, world, TIME);
+	Rock r = cave(UV, world, TIME);
 	vec4 g = texture(glow, (UV * 20.0 + 0.5) / 21.0);
 	float beat = 0.92 + 0.08 * sin(TIME * 0.8 + world.x * 0.004 + world.y * 0.003);
 	vec3 c = r.color * (1.0 - r.solid) * g.rgb * beat * mix(1.7, 0.55, deep) + r.shine;

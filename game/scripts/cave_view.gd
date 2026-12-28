@@ -76,7 +76,7 @@ func _finish(c: Vector2i) -> void:
 		n.add_child(p)
 		return
 	var facts := ImageTexture.create_from_image(r.facts)
-	var set_up := {"kinds": ImageTexture.create_from_image(r.kinds), "glow": ImageTexture.create_from_image(r.glow), "deep": 1.0 if r.deep else 0.0, "flood": flood,
+	var set_up := {"facts": facts, "kinds": ImageTexture.create_from_image(r.kinds), "glow": ImageTexture.create_from_image(r.glow), "deep": 1.0 if r.deep else 0.0, "flood": flood,
 		"noise": load("res://art/noise.png")}
 	for k: String in ["sand", "grass", "litter"]: set_up[k] = load("res://art/ground_%s.png" % k)
 	for name: String in ["cave_floor", "cave_glow"]:

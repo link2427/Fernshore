@@ -1,5 +1,6 @@
 // The inside of a cave in one picture, shared by what the lamps light up (cave_floor) and what shines by itself (cave_glow).
 // Rock walls stand up: looking north one sees their faces, everything else of the rock is dark.
+uniform sampler2D facts : filter_linear;         // room, how low, water, cracks
 uniform sampler2D kinds : filter_linear;         // crystal, fungus, ice, lava
 uniform sampler2D glow : filter_linear;          // light that is always there; a = bad air
 uniform sampler2D noise : repeat_enable, filter_linear;
@@ -12,25 +13,25 @@ const float SIDE = 105.0;
 const float FACE = 74.0;
 
 vec2 spot(vec2 u) { return ((u * 800.0 + 120.0) / 10.0 + 0.5) / SIDE; }
-float rough(sampler2D n, vec2 w) { return (texture(n, w / 26.0 * 0.075).r - 0.5) * 34.0 + (texture(n, w / 26.0 * 0.29).r - 0.5) * 13.0; }
-float room(sampler2D facts, sampler2D n, vec2 u, vec2 w) { return texture(facts, spot(u)).r * 100.0 + rough(n, w); }
+float rough(vec2 w) { return (texture(noise, w / 26.0 * 0.075).r - 0.5) * 34.0 + (texture(noise, w / 26.0 * 0.29).r - 0.5) * 13.0; }
+float room(vec2 u, vec2 w) { return texture(facts, spot(u)).r * 100.0 + rough(w); }
 
 struct Rock { vec3 color; vec3 shine; vec3 normal; float solid; };
 
-Rock cave(sampler2D facts, vec2 u, vec2 w, float time) {
+Rock cave(vec2 u, vec2 w, float time) {
 	Rock r; r.shine = vec3(0.0); r.normal = vec3(0.0, 0.0, 1.0); r.solid = 0.0;
 	vec2 m = w / 26.0;
-	float here = room(facts, noise, u, w);
+	float here = room(u, w);
 	float big = texture(noise, m * 0.017).r - 0.5, mid = texture(noise, m * 0.09).r - 0.5, small = texture(noise, m * 0.42).r - 0.5, grain = texture(noise, m * 1.7).r - 0.5;
 	vec4 k = texture(kinds, spot(u));
 	k = smoothstep(0.35, 0.65, k + mid * 0.5);
 	if (here < 0.0) {
 		float t = 0.0; bool face = false;
-		for (int i = 1; i < 15; i++) { t = float(i) * FACE / 14.0; if (room(facts, noise, u + vec2(0.0, t / 800.0), w + vec2(0.0, t)) > 0.0) { face = true; break; } }
+		for (int i = 1; i < 15; i++) { t = float(i) * FACE / 14.0; if (room(u + vec2(0.0, t / 800.0), w + vec2(0.0, t)) > 0.0) { face = true; break; } }
 		if (!face) {      // the top: nothing to see but the edge
 			r.color = vec3(0.030, 0.029, 0.030) * (1.0 + 2.0 * grain) * smoothstep(-90.0, 0.0, here) + vec3(0.004); r.solid = 1.0; return r;
 		}
-		float a = t - FACE / 14.0, b = t; for (int i = 0; i < 4; i++) { float c = (a + b) * 0.5; if (room(facts, noise, u + vec2(0.0, c / 800.0), w + vec2(0.0, c)) > 0.0) b = c; else a = c; }
+		float a = t - FACE / 14.0, b = t; for (int i = 0; i < 4; i++) { float c = (a + b) * 0.5; if (room(u + vec2(0.0, c / 800.0), w + vec2(0.0, c)) > 0.0) b = c; else a = c; }
 		float high = b / FACE;                                      // 0 at the floor, 1 at the top
 		vec2 q = vec2(m.x, high * 2.8);
 		float f1 = texture(noise, q * vec2(0.13, 0.07) + 0.3).r - 0.5, f2 = texture(noise, q * vec2(0.5, 0.16)).r - 0.5, f3 = texture(noise, q * vec2(1.1, 1.3)).r - 0.5;
@@ -65,7 +66,7 @@ Rock cave(sampler2D facts, vec2 u, vec2 w, float time) {
 	r.shine += vec3(0.10, 0.75, 0.60) * k.g * smoothstep(0.24, 0.36, texture(noise, vec2(m.x * 0.8 - m.y * 0.6, m.x * 0.6 + m.y * 0.8) * 0.77).r - 0.5 + mid * 0.5) * 0.35;
 	r.shine += vec3(0.6, 0.5, 1.0) * k.r * smoothstep(0.40, 0.46, grain + small * 0.3) * 0.7;
 	if (d.a > 0.0) { float s = abs(texture(noise, m * 0.19 + 0.7).r - 0.5); c *= mix(0.12, 1.0, smoothstep(0.0, 0.030 * min(1.0, d.a * 2.0), s)); }      // the rock is cracked: the roof may come down
-	r.normal = normalize(vec3(-slope * 0.35 - vec2(grain, texture(noise, m * 1.7 + 0.5).r - 0.5) * 0.28 - vec2(texture(noise, (m + vec2(0.3, 0.0)) * 0.21 + 0.4).r - texture(noise, m * 0.21 + 0.4).r, texture(noise, (m + vec2(0.0, 0.3)) * 0.21 + 0.4).r - texture(noise, m * 0.21 + 0.4).r) * 1.4, 1.0));
+	r.normal = normalize(vec3(-slope * 0.22 - vec2(grain, texture(noise, m * 1.7 + 0.5).r - 0.5) * 0.20 - vec2(texture(noise, (m + vec2(0.3, 0.0)) * 0.21 + 0.4).r - texture(noise, m * 0.21 + 0.4).r, texture(noise, (m + vec2(0.0, 0.3)) * 0.21 + 0.4).r - texture(noise, m * 0.21 + 0.4).r) * 0.35, 1.0));
 	// water, or lava
 	float rise = flood * 1.1 - d.g + mid * 0.05;
 	float pool = max(d.b + mid * 0.05, min(rise * 1.6, 0.8));

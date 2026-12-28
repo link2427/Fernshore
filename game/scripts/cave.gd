@@ -26,6 +26,7 @@ var streams := FastNoiseLite.new()
 var above: Callable            # height of the island at a spot
 var damp: Callable             # its water
 var cold: Callable             # its climate
+var stands: Callable           # can one stand there
 var start := Vector2.ZERO
 var first := Vector2i.ZERO     # the square under the first beach, which always has a way in
 var gates := []                # squares of level 2 with a shaft to the Deep
@@ -39,6 +40,7 @@ func _init(island: Island, world_seed: int) -> void:
 	damp = func(p: Vector2) -> float: return 0.0
 	if island is World: damp = island.river
 	cold = island.climate
+	stands = island.walkable
 	start = island.start
 	var i := 40
 	for n: Array in [[bend, 1.0 / 330.0, 3], [blobs, 1.0 / 210.0, 2], [sorts, 0.13, 1], [streams, 1.0 / 9000.0, 2]]:
@@ -161,7 +163,7 @@ func open(p: Vector2, shapes: Array) -> Array:
 			if n > room:
 				room = n
 				s = k
-	if hall > 90.0: hall = minf(hall, maxf((0.30 - blobs.get_noise_2dv(p)) * 420.0, 90.0 - hall))      # pillars, never in the way of a passage
+	if hall > 90.0 and hall < h[2] - 170.0: hall = minf(hall, maxf((0.30 - blobs.get_noise_2dv(p)) * 420.0, 90.0 - hall))      # pillars, never in the way of a passage
 	return [hall, h] if hall >= room else [room, s]
 
 ## Lakes and rivers, or lava: below 0 is dry
@@ -275,10 +277,10 @@ func landing(l: int, c: Vector2i, side: float) -> Vector2:
 	var sort := sort_of(l, c)
 	var m := middle(l, c)
 	var want := m + (Vector2(side * 0.5, 0.86) * radius(l, c, sort) * 0.72 if sort == LAKE else Vector2(side * 84.0, -30.0))
-	for i in 40:
-		var p := want + Vector2.from_angle(i * 2.4) * i * 9.0
+	for i in 90:
+		var p := want + Vector2.from_angle(i * 2.4) * i * 5.0
 		if room(p) > 30.0 and pools(p, l, c) < -0.05: return p
-	return want
+	return m
 
 func has_link(c: Vector2i) -> bool: return inside(1, c) and chance(1, c, 30) < 0.13 and c != first
 
@@ -292,7 +294,7 @@ func mouth(c: Vector2i) -> Vector2:
 		if c == first: p = start + Vector2.from_angle(chance(1, c, 40 + i) * TAU) * (800.0 + 70.0 * i)
 		var h: float = above.call(p)
 		if c == first and h > 0.15 and best != Vector2.INF: break      # the first one is simply the closest
-		if h <= top or damp.call(p) > -0.6: continue
+		if h <= top or damp.call(p) > -0.6 or not stands.call(p) or not stands.call(p + Vector2(0, 45)): continue
 		if [Vector2(90, 0), Vector2(-90, 0), Vector2(0, 90), Vector2(0, -90)].any(func(o: Vector2) -> bool: return above.call(p + o) < 0.1): continue
 		top = h
 		best = p
