@@ -1,0 +1,5 @@
+# Godot's own cache, made again when the project is opened
+.godot/
+# The engine (over GitHub's 100 MB file limit) and the ready-to-play zips
+/godot/
+*.zip
