@@ -811,6 +811,7 @@ func _ambush(a: Actor, t: float) -> void:
 			if b == a or b.dead or b.traits.get("alt", 0) > 0: continue
 			if b.kind == "player" and calm_player(b) or b.kind != "player" and not b.kind in s.hunts: continue
 			var n := notices(a, b)
+			if b.position.distance_to(a.position) < (70.0 if b.traits.get("crouch", false) else 160.0): n = maxf(n, 0.3)      # the water tells it
 			if n > best and b.position.distance_to(m.home) < 260.0:
 				best = n
 				prey = b

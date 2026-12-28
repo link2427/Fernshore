@@ -147,8 +147,17 @@ func think(a: Actor, t: float) -> bool:
 		animals.wake(a)
 		m.do = "go"
 		m.to = middle + Vector2.from_angle(a.id * 1.9) * (50.0 + s.wide)
+		m["best"] = minf(m.get("best", INF), d)
+		m["lost"] = 0.0 if d <= m.best + 1.0 else m.get("lost", 0.0) + t
+		if d > m.best + 200.0: m.best = d
+		if m.lost > 1.5:      # something is in the way: around it
+			m.to = a.position + (middle - a.position).normalized().rotated(1.5 if int(m.lost / 3.0) % 2 == 0 else -1.5) * 150.0
+			if m.lost > 7.0:
+				m.best = d
+				m.lost = 0.0
 		m.pace = s.run * 0.95 if d > 230.0 or owner_is.running else maxf(s.walk, 125.0 if owner_is.moving else s.walk)
 	elif m["for"] <= 0.0:
+		m["best"] = INF
 		m.do = "idle"
 		m["for"] = 3.0
 		animals.pose(a, 3 if s.eats == "plants" and rng_less(0.4) else 0)
