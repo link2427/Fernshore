@@ -1,4 +1,4 @@
-FERNSHORE  version 0.4
+FERNSHORE  version 0.5
 
 START      Open Fernshore.exe and click Install, then Play. It gets new versions by itself.
 
