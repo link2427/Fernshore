@@ -8,7 +8,8 @@ const WALK := 125.0
 const RUN := 200.0
 const USE_WAIT := 0.45
 const SAVE_EVERY := 60.0
-const ZOOM := 1.35
+const ZOOM := 2.3              # how close the camera starts; the wheel changes it
+const ZOOMS := [1.35, 4.2]
 const SEND := 1700.0          # how far away a friend is told about animals
 const MOST_PLAYERS := 8
 
@@ -35,6 +36,8 @@ var entities := Node2D.new()
 var faded := {}
 var tint := CanvasModulate.new()
 var camera := Camera2D.new()
+var zoom := ZOOM
+var zooming := false
 var hud: Hud
 var animals: Animals
 var send_wait := 0.0
@@ -753,6 +756,9 @@ func _my_step(dt: float) -> void:
 	if not can_move(me): way = Vector2.ZERO
 	walk(way, Input.is_physical_key_pressed(KEY_SHIFT), dt)
 	see_through(dt)
+	if zooming:
+		camera.zoom = camera.zoom.lerp(Vector2(zoom, zoom), 1.0 - exp(-9.0 * dt))
+		zooming = absf(camera.zoom.x - zoom) > 0.002
 	camera.position = camera.position.lerp(me.position + Vector2(0, -20), 1.0 - exp(-9.0 * dt))
 	var r := {} if me.dead else in_reach(me)
 	hint = r.get("say", "")
@@ -801,6 +807,10 @@ func swing_at(aim: Vector2) -> void:
 	me.face(aim)
 	if mod.hunt.swing(): ask("hit", aim)
 
+func zoom_by(k: float) -> void:
+	zoom = clampf(zoom * k, ZOOMS[0], ZOOMS[1])
+	zooming = true
+
 func next_tool() -> void:
 	var have := [""]
 	for t: String in Items.ORDER.filter(func(k: String) -> bool: return Items.TOOLS.has(k)):
@@ -820,11 +830,14 @@ func _unhandled_input(e: InputEvent) -> void:
 		if hud.press(e.physical_keycode): return
 		for m: Module in mod.values():
 			if m.press(e.physical_keycode): return
-	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+	if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: zoom_by(1.12 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.12)
+	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 		if not me.dead: swing_at(get_global_mouse_position() - me.position)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		match e.physical_keycode:
 			KEY_SPACE: if not me.dead: swing_at(me.ahead() * 30.0)
 			KEY_Q: next_tool()
+			KEY_EQUAL, KEY_KP_ADD: zoom_by(1.2)
+			KEY_MINUS, KEY_KP_SUBTRACT: zoom_by(1.0 / 1.2)
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9: hud.quick(e.physical_keycode - KEY_1)
 			KEY_ESCAPE: hud.toggle_pause()

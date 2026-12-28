@@ -340,7 +340,10 @@ func _feelings(dt: float) -> void:
 	if main.clock < 0.5: gain = gain.lerp(Vector3(1.02, 1.0, 1.0), low_sun * 0.5)      # mornings are cooler than evenings
 	look.set_shader_parameter("gain", gain)
 	look.set_shader_parameter("lift", Vector3(0.018, 0.012, 0.030) * low_sun + Vector3(0.020, 0.026, 0.034) * grey * (1.0 - main.dark()))
-	look.set_shader_parameter("saturation", 1.10 + 0.06 * low_sun - 0.26 * grey - 0.10 * main.dark())
+	look.set_shader_parameter("saturation", 0.90 + 0.06 * low_sun - 0.14 * grey - 0.10 * main.dark())
+	look.set_shader_parameter("middle", main.camera.get_screen_center_position())
+	look.set_shader_parameter("across", main.get_viewport_rect().size / main.camera.zoom)
+	look.set_shader_parameter("clouds", 0.0 if under else 0.9 * (1.0 - main.dark()) * (1.0 - grey))
 	look.set_shader_parameter("aspect", post.size.x / maxf(1.0, post.size.y))
 	over.visible = main.hud.settings.get_value("look", "effects", true)
 	if (is_felt.low > 0.25 or is_felt.fear > 0.35) and b < dt * rate and not a.dead: main.mod.sound.play("heart", Vector2.INF, 1.0, maxf(is_felt.low, is_felt.fear * 0.6))

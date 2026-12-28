@@ -58,6 +58,8 @@ static func dressed(family: String, snow: int) -> ShaderMaterial:
 		m.set_shader_parameter("sway", way[0])
 		m.set_shader_parameter("leaves", way[1])
 		m.set_shader_parameter("snow", snow / 3.0)
+		m.set_shader_parameter("noise", load("res://art/noise.png"))
+		m.set_shader_parameter("tremble", {"conifer": 0.0011, "redwood": 0.0008, "leafy": 0.0016, "bush": 0.0022, "acacia": 0.0016, "mangrove": 0.0016, "cypress": 0.0011}.get(family, 0.0))
 		looks[k] = m
 	return looks[k]
 
@@ -69,13 +71,14 @@ func _tree() -> String:
 		if climate > 0.36: sort = "conifer_snow"
 	if left <= 0:
 		match sort:
-			"leafy", "acacia", "mangrove", "cypress": return "leafy_bare"
+			"leafy": return "leafy_bare" if look / 100 % 3 == 1 else "leafy_stem"      # two of the three are tree ferns
+			"acacia", "mangrove", "cypress": return "leafy_bare"
 			"palm": return "palm_bare"
 			"bamboo_tall": return "bamboo_cut"
 			"cactus", "deadtree": return "deadtree2"
 			"redwood": return "redwood_bare"
 		return "conifer_bare"
-	if sort == "leafy" and bare: return "leafy_bare"
+	if sort == "leafy" and bare and look / 100 % 3 == 1: return "leafy_bare"
 	if sort == "bamboo_tall": return "bamboo_tall%d" % (look / 100 % 3)
 	return sort + str(look / 100 % (3 if sort in ["leafy", "conifer", "conifer_snow", "deadtree"] else 2))
 

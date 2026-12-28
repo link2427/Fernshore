@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cvhtlqiovxnbv"
-path="res://.godot/imported/ground_rock.png-00f0b80afe5c536a3f3dcd18681ccec0.ctex"
+uid="uid://ct47ito1asioj"
+path="res://.godot/imported/leafy_stem_n.png-41231a0980aa635134e7664cd6af83ea.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/ground_rock.png"
-dest_files=["res://.godot/imported/ground_rock.png-00f0b80afe5c536a3f3dcd18681ccec0.ctex"]
+source_file="res://art/leafy_stem_n.png"
+dest_files=["res://.godot/imported/leafy_stem_n.png-41231a0980aa635134e7664cd6af83ea.ctex"]
 
 [params]
 
@@ -24,7 +24,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5
@@ -40,4 +40,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0
