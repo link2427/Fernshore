@@ -226,18 +226,18 @@ func work(c: Vector2i) -> Dictionary:
 	var green: Array[PackedFloat32Array] = []
 	for kind in 6:
 		var spots: Array[Vector2] = []
-		for k in 235 if kind < 3 else 42:
+		for k in 1500 if kind < 3 else 110:
 			var p := corner + Vector2(rng.randf(), rng.randf()) * CHUNK
 			var dense := wood(p)
-			if climate(p) > 0.33 or height(p) < 0.10 or wet(p, pools) > -0.15: continue
+			if climate(p) > 0.33 or height(p) < 0.10 or ground_height(p) > 0.60 or wet(p, pools) > -0.15: continue
 			if kind >= 3 and (dense < 0.10 or climate(p) < -0.25): continue
 			if kind < 3 and dense > 0.12 and rng.randf() < 0.7: continue
 			spots.append(p)
 		spots.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.y < b.y)
 		var list := PackedFloat32Array()
 		for p in spots:
-			var size := rng.randf_range(0.65, 1.15)
-			var light := 1.0 - rng.randf() * 0.22
+			var size := rng.randf_range(0.55, 1.15) * (0.80 if kind < 3 else 1.0)
+			var light := (1.22 if kind < 3 else 1.0) - rng.randf() * 0.26
 			var dry := smoothstep(-0.12, -0.40, climate(p))
 			list.append_array([size, 0.0, 0.0, p.x - corner.x, 0.0, size, 0.0, p.y - corner.y, light * (1.0 + 0.5 * dry), light, light * (1.0 - 0.3 * dry), 1.0])
 		green.append(list)

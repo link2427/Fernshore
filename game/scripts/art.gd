@@ -30,7 +30,23 @@ static func dress(s: Sprite2D, name: String, shadow := false) -> void:
 	var px := s.texture.get_size()
 	s.scale = Vector2(m[0], m[1]) * wide * M / px
 	s.offset = Vector2(0, (0.5 - m[2]) * px.y)
+	if not shadow: s.material = wind(name)
 	if shadow: as_shadow(s)
+
+static var _wind := {}
+## Plants of a family share one wind; higher plants bend further
+static func wind(name: String) -> ShaderMaterial:
+	var f := family(name)
+	if f in ["rock", "campfire", ""]: return null
+	if not _wind.has(f):
+		var m := ShaderMaterial.new()
+		m.shader = load("res://art/wind.gdshader")
+		m.set_shader_parameter("noise", load("res://art/noise.png"))
+		m.set_shader_parameter("foot", SIZE[f][2])
+		m.set_shader_parameter("bend", {"conifer": 4.0, "leafy": 3.0, "bush": 1.3, "tuft": 3.4, "fern": 1.8, "blades": 2.4}[f])
+		m.set_shader_parameter("tremble", {"conifer": 0.0011, "leafy": 0.0016, "bush": 0.0022}.get(f, 0.0))
+		_wind[f] = m
+	return _wind[f]
 
 static func as_shadow(s: Sprite2D) -> void:
 	s.z_index = -5
@@ -61,8 +77,8 @@ static func glow(to: Node2D, size: float, tint: Color, at: Vector2) -> PointLigh
 static func flame(to: Node2D, wide: float, high: float) -> Sprite2D:
 	var s := Sprite2D.new()
 	s.texture = load("res://art/noise.png")
-	s.scale = Vector2(wide, high) / 256.0
-	s.offset = Vector2(0, -128)
+	s.scale = Vector2(wide, high) / s.texture.get_size()
+	s.offset = Vector2(0, -s.texture.get_height() * 0.5)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://art/flame.gdshader")
 	s.material = m

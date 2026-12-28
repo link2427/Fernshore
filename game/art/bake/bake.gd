@@ -35,19 +35,18 @@ func stones() -> void:
 		for l in 3:
 			var p := plain()
 			p.merge({"kind": 3, "cell": 2.2 * (1.5 if l == 2 else 1.0), "foot": 0.66, "seed": i * 1.37 + 0.6, "layer": l}, true)
-			var im := await take(Vector2i.ONE * (150 if l == 0 else 110), p)
+			var im := await take(Vector2i.ONE * (290 if l == 0 else 150), p)
 			im.save_png("res://art/rock%d%s.png" % [i, ["", "_n", "_shadow"][l]])
 	for l in 3:
 		var p := plain()
 		p.merge({"kind": 4, "cell": 1.6 * (1.3 if l == 2 else 1.0), "foot": 0.55, "layer": l}, true)
-		var im := await take(Vector2i.ONE * 120, p)
+		var im := await take(Vector2i.ONE * (210 if l == 0 else 120), p)
 		im.save_png("res://art/campfire%s.png" % ["", "_n", "_shadow"][l])
 	print("stones")
 
 func all() -> void:
 	await soils()
 	await plants()
-	await stones()
 
 # ------------------------------------------------------------ plants: thousands of small leaves, drawn from back to front
 const ELEV := 0.87
@@ -69,7 +68,7 @@ func ground_of(p: Vector3) -> Vector2:
 	return Vector2(g.x, g.z * sin(ELEV))
 
 ## leaves: {a, b (Vector3 ends), w (width), n (normal), c (colour), l (light 0..1)}; a and b equal means a ball
-func plant(file: String, leaves: Array, size_m: Vector2, foot: float, per_m := 55.0) -> void:
+func plant(file: String, leaves: Array, size_m: Vector2, foot: float, per_m := 100.0) -> void:
 	leaves.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return far(x.a) > far(y.a))
 	var sun := SUN.normalized()
 	for l in 3:
@@ -137,11 +136,13 @@ func limb(list: Array, a: Vector3, b: Vector3, ra: float, rb: float, c: Color) -
 	for k in 11:      # strips across the visible half, each with its own light
 		var t := (k - 5) / 5.0
 		var n := (side * t + out * sqrt(maxf(0.0, 1.0 - t * t))).normalized()
-		for s in 9:
-			var p := a.lerp(b, s / 9.0)
-			var q := a.lerp(b, (s + 1.08) / 9.0)
-			var r := lerpf(ra, rb, s / 9.0)
-			list.append(leaf(p + n * r, q + n * r, maxf(0.02, r * 0.30), n, c, 0.95 * rng.randf_range(0.62, 1.12)))
+		var dark := rng.randf_range(0.70, 1.10)
+		for s in 24:
+			dark = clampf(dark + rng.randf_range(-0.10, 0.10), 0.62, 1.12)
+			var p := a.lerp(b, s / 24.0)
+			var q := a.lerp(b, (s + 1.15) / 24.0)
+			var r := lerpf(ra, rb, s / 24.0)
+			list.append(leaf(p + n * r, q + n * r, maxf(0.02, r * 0.30), n, c, 0.95 * dark))
 
 func conifer(s: int, bare: bool, snow := false) -> Array:
 	rng.seed = 100 + s
@@ -168,7 +169,7 @@ func conifer(s: int, bare: bool, snow := false) -> Array:
 				limb(list, root, tip * Vector3(0.8, 1, 0.8), 0.03, 0.008, bark.darkened(0.1))
 				continue
 			var side := way.cross(Vector3.UP)
-			for k in int(16 + 26 * l):
+			for k in int(34 + 58 * l):
 				var t := pow(rng.randf(), 0.6)
 				var p := root.lerp(tip, t) + Vector3(0, 0.10 * sin(t * PI) * l, 0)
 				var spread := (1.0 - t * 0.7) * 0.26 * l + 0.05
@@ -178,7 +179,7 @@ func conifer(s: int, bare: bool, snow := false) -> Array:
 				var c := Color(0.24, 0.36, 0.17).lerp(Color(0.38, 0.48, 0.22), rng.randf() * t)
 				if rng.randf() < 0.03: c = Color(0.45, 0.36, 0.20)
 				if snow and rng.randf() < clampf(n.normalized().y * 1.5 - 0.42, 0.0, 0.85) * (0.35 + 0.65 * t): c = Color(0.80, 0.85, 0.93)
-				list.append(leaf(p, p + d * rng.randf_range(0.09, 0.19), 0.028, n, c, (0.30 + 0.70 * t * t) * rng.randf_range(0.75, 1.15) * (0.75 + 0.3 * part)))
+				list.append(leaf(p, p + d * rng.randf_range(0.07, 0.17), 0.017, n, c, (0.30 + 0.70 * t * t) * rng.randf_range(0.75, 1.15) * (0.75 + 0.3 * part)))
 		y += 0.21 if part < 0.75 else 0.15
 	return list
 
@@ -200,7 +201,7 @@ func broadleaf(s: int, bare: bool) -> Array:
 			for t in 5: limb(list, c, c + around() * Vector3(0.6, 0.4, 0.6), 0.018, 0.006, bark)
 	if bare: return list
 	for b: Array in blobs:
-		for k in 1500:
+		for k in 3600:
 			var n := around()
 			if n.y < -0.35: continue
 			var p: Vector3 = b[0] + n * b[1] * rng.randf_range(0.80, 1.04) * Vector3(1, 0.78, 1)
@@ -210,7 +211,7 @@ func broadleaf(s: int, bare: bool) -> Array:
 			if hid > 0.75: continue
 			var d := (around() + Vector3(0, -0.4, 0)).normalized()
 			var c := Color(0.28, 0.40, 0.14).lerp(Color(0.46, 0.53, 0.20), rng.randf() * clampf(n.y + 0.4, 0.0, 1.0))
-			list.append(leaf(p, p + d * rng.randf_range(0.05, 0.10), 0.062, n * 0.8 + Vector3(p.x, p.y - 3.2, p.z).normalized() * 0.4 + around() * 0.25, c, clampf(0.52 + 0.42 * n.y - hid * 0.9 + (p.y - 3.2) * 0.12, 0.16, 1.05) * rng.randf_range(0.72, 1.18)))
+			list.append(leaf(p, p + d * rng.randf_range(0.035, 0.075), 0.040, n * 0.8 + Vector3(p.x, p.y - 3.2, p.z).normalized() * 0.4 + around() * 0.25, c, clampf(0.52 + 0.42 * n.y - hid * 0.9 + (p.y - 3.2) * 0.12, 0.16, 1.05) * rng.randf_range(0.72, 1.18)))
 	return list
 
 func bush(s: int, berries: int) -> Array:
@@ -220,7 +221,7 @@ func bush(s: int, berries: int) -> Array:
 	for k in 8: blobs.append([Vector3(cos(k * 2.4 + s) * 0.34, rng.randf_range(0.30, 0.48), sin(k * 2.4 + s) * 0.30), rng.randf_range(0.26, 0.36)])
 	blobs.append([Vector3(0, 0.55, 0), 0.36])
 	for b: Array in blobs:
-		for k in 330:
+		for k in 820:
 			var n := around()
 			if n.y < -0.5: continue
 			var p: Vector3 = b[0] + n * b[1] * rng.randf_range(0.75, 1.08)
@@ -229,7 +230,7 @@ func bush(s: int, berries: int) -> Array:
 				if o != b: hid += clampf(1.0 - (p - o[0]).length() / o[1], 0.0, 0.5)
 			if hid > 0.4 or p.y < 0.02: continue
 			var c := Color(0.22, 0.36, 0.13).lerp(Color(0.40, 0.50, 0.20), rng.randf())
-			list.append(leaf(p, p + (around() + n * 0.7).normalized() * rng.randf_range(0.05, 0.10), 0.036, n + around() * 0.4, c, clampf(0.45 + 0.5 * n.y - hid + p.y * 0.35, 0.16, 1.1) * rng.randf_range(0.7, 1.2)))
+			list.append(leaf(p, p + (around() + n * 0.7).normalized() * rng.randf_range(0.035, 0.075), 0.024, n + around() * 0.4, c, clampf(0.45 + 0.5 * n.y - hid + p.y * 0.35, 0.16, 1.1) * rng.randf_range(0.7, 1.2)))
 	rng.seed = 900 + s
 	for k in berries * 13:
 		var b: Array = blobs[rng.randi() % blobs.size()]
@@ -243,7 +244,7 @@ func bush(s: int, berries: int) -> Array:
 func grass(s: int, cut: bool, green: bool) -> Array:
 	rng.seed = 700 + s
 	var list := []
-	for k in 190 if not green else 60:
+	for k in 330 if not green else 100:
 		var a := rng.randf() * TAU
 		var way := Vector3(cos(a), 0, sin(a))
 		var root := way * rng.randf() * 0.12
@@ -254,7 +255,7 @@ func grass(s: int, cut: bool, green: bool) -> Array:
 		for t in range(1, 6):
 			var f := t / 5.0
 			var p := root + way * lean * f * f + Vector3(0, tall * (f - 0.30 * f * f), 0)
-			list.append(leaf(was, p, 0.026 * (1.12 - f), way * 0.4 + Vector3(0, 0.8, 0.3), c, 0.42 + 0.62 * f))
+			list.append(leaf(was, p, 0.016 * (1.12 - f), way * 0.4 + Vector3(0, 0.8, 0.3), c, 0.42 + 0.62 * f))
 			was = p
 	return list
 
@@ -267,71 +268,201 @@ func fern(s: int) -> Array:
 		var side := way.cross(Vector3.UP)
 		var l := rng.randf_range(0.5, 0.78)
 		var c := Color(0.24, 0.40, 0.13).lerp(Color(0.38, 0.50, 0.18), rng.randf())
-		for t in 24:
-			var f := t / 24.0
+		for t in 38:
+			var f := t / 38.0
 			var p := way * l * f + Vector3(0, 0.42 * sin(f * 2.3) * l, 0)
 			var w := 0.17 * l * sin(minf(1.0, f * 1.25 + 0.16) * PI * 0.92) + 0.01
 			for sd: float in [-1.0, 1.0]:
-				list.append(leaf(p, p + side * sd * w + way * w * 0.45 + Vector3(0, -w * 0.25, 0), 0.026, Vector3(0, 1, 0) + way * 0.4 + side * sd * 0.35, c, (0.5 + 0.55 * f) * rng.randf_range(0.8, 1.12)))
+				list.append(leaf(p, p + side * sd * w + way * w * 0.45 + Vector3(0, -w * 0.25, 0), 0.018, Vector3(0, 1, 0) + way * 0.4 + side * sd * 0.35, c, (0.5 + 0.55 * f) * rng.randf_range(0.8, 1.12)))
+	return list
+
+## One long leaf of a tree fern, cycad or fern: leaflets on both sides of an arching stalk
+func frond(list: Array, root: Vector3, way: Vector3, l: float, rise: float, droop: float, wide: float, many: int, fine: bool, c: Color) -> void:
+	var side := way.cross(Vector3.UP).normalized()
+	var was := root
+	for t in range(1, many + 1):
+		var f := t / float(many)
+		var p := root + way * l * (f - 0.12 * f * f) + Vector3(0, rise * f - droop * f * f, 0)
+		var on := (p - was).normalized()
+		list.append(leaf(was, p, 0.020 * (1.15 - f), Vector3.UP + way * 0.2, Color(0.34, 0.34, 0.15), 0.65))
+		var w := wide * sin(minf(1.0, f * 1.02 + 0.14) * PI * 0.90) + 0.015
+		var n := on.cross(side) * (1.0 if on.cross(side).y > 0.0 else -1.0)
+		for sd: float in [-1.0, 1.0]:
+			var d := (side * sd + on * 0.42 + Vector3(0, -0.22, 0)).normalized()
+			var light := (0.42 + 0.55 * f) * rng.randf_range(0.80, 1.14)
+			if not fine: list.append(leaf(p, p + d * w, 0.017, n + side * sd * 0.35, c, light))
+			else:
+				list.append(leaf(p, p + d * w, 0.012, n + side * sd * 0.3, c.darkened(0.12), light))
+				for k in 7:
+					var u := (k + 0.6) / 7.0
+					var o := p + d * w * u
+					for s2: float in [-1.0, 1.0]: list.append(leaf(o, o + (on * s2 + d * 0.5).normalized() * 0.050 * (1.15 - u), 0.017, n + side * sd * 0.3 + around() * 0.2, c, light * rng.randf_range(0.85, 1.12)))
+		was = p
+
+func tree_fern(s: int, bare: bool) -> Array:
+	rng.seed = 1100 + s
+	var list := []
+	var bark := Color(0.27, 0.20, 0.14)
+	var top := Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(2.5, 3.0), 0)
+	limb(list, Vector3.ZERO, top, 0.19, 0.12, bark)
+	for k in 520:      # shaggy with old leaf bases
+		var f := rng.randf()
+		var a := rng.randf() * TAU
+		var o := Vector3(cos(a), 0, sin(a))
+		var p := Vector3.ZERO.lerp(top, f) + o * lerpf(0.19, 0.12, f)
+		list.append(leaf(p, p + o * 0.04 + Vector3(0, rng.randf_range(-0.13, 0.03), 0), 0.018, o + Vector3(0, 0.3, 0), bark.lightened(rng.randf() * 0.15), rng.randf_range(0.5, 1.1)))
+	if bare: return list
+	for ring in 3:
+		var many: int = [9, 8, 5][ring]
+		for k in many:
+			var a := k * TAU / many + ring * 0.4 + rng.randf_range(-0.15, 0.15)
+			var c := Color(0.21, 0.35, 0.12).lerp(Color(0.40, 0.50, 0.19), rng.randf() * 0.6 + ring * 0.2)
+			if ring == 0 and k % 5 == s % 5: c = Color(0.42, 0.33, 0.17)      # an old brown one
+			frond(list, top, Vector3(cos(a), 0, sin(a)), [2.0, 1.75, 1.0][ring] * rng.randf_range(0.9, 1.08), [0.55, 1.15, 1.1][ring], [1.25, 1.25, 0.6][ring], [0.36, 0.33, 0.18][ring], 34, true, c)
+	return list
+
+func cycad(s: int) -> Array:
+	rng.seed = 1200 + s
+	var list := []
+	limb(list, Vector3.ZERO, Vector3(0, 0.22, 0), 0.12, 0.10, Color(0.30, 0.23, 0.16))
+	for ring in 3:
+		for k in 9 - ring * 2:
+			var a: float = k * TAU / (9 - ring * 2) + ring * 0.35 + rng.randf_range(-0.12, 0.12)
+			var c := Color(0.22, 0.37, 0.16).lerp(Color(0.38, 0.49, 0.21), rng.randf() * 0.6 + ring * 0.2)
+			frond(list, Vector3(0, 0.22, 0), Vector3(cos(a), 0, sin(a)), [0.84, 0.70, 0.42][ring], [0.16, 0.44, 0.55][ring], [0.34, 0.42, 0.25][ring], 0.13, 30, false, c)
+	list.append(leaf(Vector3(0, 0.32, 0.02), Vector3(0, 0.32, 0.02), 0.085, Vector3(0, 0.7, 0.7), Color(0.38, 0.30, 0.15), 0.75))      # its cone
+	return list
+
+func horsetail(s: int) -> Array:
+	rng.seed = 1300 + s
+	var list := []
+	for k in 13:
+		var a := rng.randf() * TAU
+		var o := Vector3(cos(a), 0, sin(a)) * sqrt(rng.randf()) * 0.34
+		var tall := rng.randf_range(0.55, 1.05)
+		var lean := o * 0.25
+		var c := Color(0.33, 0.47, 0.20).lerp(Color(0.50, 0.57, 0.26), rng.randf())
+		var rings := int(tall / 0.055)
+		for t in rings:
+			var f := t / float(rings)
+			var p := o + lean * f + Vector3(0, tall * f, 0)
+			list.append(leaf(p, p + Vector3(0, 0.058, 0), 0.020 * (1.1 - 0.6 * f), Vector3(0, 0.3, 1), c.darkened(0.1 if t % 2 == 0 else 0.35), 0.55 + 0.45 * f))
+			if f < 0.12: continue
+			for b in 11:
+				var g := b * TAU / 11.0 + t
+				var w := Vector3(cos(g), 0.75, sin(g)).normalized()
+				list.append(leaf(p, p + w * 0.17 * (1.05 - f), 0.009, Vector3(cos(g), 0.8, sin(g)), c, (0.45 + 0.5 * f) * rng.randf_range(0.8, 1.15)))
+	return list
+
+## A monkey puzzle: a tall bare trunk under a wide crown of scaly ropes
+func araucaria(s: int) -> Array:
+	rng.seed = 1400 + s
+	var list := []
+	var tall := 6.6
+	var bark := Color(0.36, 0.29, 0.23)
+	limb(list, Vector3.ZERO, Vector3(0, tall * 0.55, 0), 0.21, 0.14, bark)
+	limb(list, Vector3(0, tall * 0.55, 0), Vector3(0, tall, 0), 0.14, 0.03, bark)
+	for k in 5: limb(list, Vector3(0, 0.15, 0), Vector3(cos(k * 1.26 + s) * 0.40, -0.02, sin(k * 1.26 + s) * 0.40), 0.10, 0.02, bark)
+	for k in 420:      # the top of the trunk is covered as well
+		var p := Vector3(0, rng.randf_range(4.6, tall + 0.12), 0) + around() * Vector3(0.13, 0.05, 0.13)
+		var n := (around() + Vector3(0, 0.6, 0.3)).normalized()
+		list.append(leaf(p, p + n * 0.09, 0.024, n, Color(0.26, 0.38, 0.18).lerp(Color(0.46, 0.54, 0.26), rng.randf()), clampf(0.6 + 0.4 * n.y, 0.2, 1.0) * rng.randf_range(0.8, 1.15)))
+	for ring in 9:
+		var f := ring / 8.0
+		var y := lerpf(3.1, tall, f)
+		var reach := lerpf(1.85, 0.55, pow(f, 1.6)) * rng.randf_range(0.9, 1.05)
+		var many := 8 if ring < 7 else 6
+		for b in many:
+			var a := b * TAU / many + ring * 0.7 + rng.randf_range(-0.2, 0.2)
+			var way := Vector3(cos(a), 0, sin(a))
+			var l := reach * rng.randf_range(0.82, 1.08)
+			var root := Vector3(0, y, 0)
+			limb(list, root, root + way * l * 0.5 + Vector3(0, -0.10 * l, 0), 0.030, 0.018, bark.darkened(0.2))
+			var twigs := [[way, 0.12, 1.0]]
+			for t in 6: twigs.append([(way + way.cross(Vector3.UP) * (0.75 if t % 2 == 0 else -0.75)).normalized(), 0.35 + t * 0.09, 0.42 * (1.1 - t * 0.09)])
+			for w: Array in twigs:
+				var from: Vector3 = root + way * l * w[1] + Vector3(0, -0.20 * l * w[1], 0)
+				var len: float = l * ((1.0 - w[1]) if w[2] == 1.0 else w[2])
+				for k in int(150 * len):
+					var t := rng.randf()
+					var p: Vector3 = from + w[0] * len * t + Vector3(0, 0.30 * len * t * t, 0)
+					var n := (around() + Vector3(0, 0.35, 0)).normalized()
+					p += n * 0.075 * (1.05 - t * 0.4)
+					var c := Color(0.23, 0.36, 0.17).lerp(Color(0.44, 0.52, 0.25), rng.randf() * (0.4 + 0.6 * t))
+					list.append(leaf(p, p + (w[0] * 0.9 + n * 0.8).normalized() * 0.072, 0.024, n, c, clampf(0.50 + 0.45 * n.y, 0.15, 1.0) * rng.randf_range(0.75, 1.15) * (0.70 + 0.35 * f)))
 	return list
 
 func plants() -> void:
+	await conifers()
+	await leafies()
+	await small()
+
+func conifers() -> void:
+	await plant("conifer2", araucaria(2), Vector2(4.4, 6.6), 0.86)
 	for s in 3:
-		await plant("conifer%d" % s, conifer(s, false), Vector2(4.4, 6.6), 0.86)
+		if s < 2: await plant("conifer%d" % s, conifer(s, false), Vector2(4.4, 6.6), 0.86)
 		await plant("conifer_snow%d" % s, conifer(s, false, true), Vector2(4.4, 6.6), 0.86)
-		await plant("leafy%d" % s, broadleaf(s, false), Vector2(5.2, 5.2), 0.78)
 	await plant("conifer_bare", conifer(1, true), Vector2(4.4, 6.6), 0.86)
+
+func leafies() -> void:
+	await plant("leafy0", tree_fern(0, false), Vector2(5.2, 5.2), 0.78)
+	await plant("leafy1", broadleaf(1, false), Vector2(5.2, 5.2), 0.78)
+	await plant("leafy2", tree_fern(2, false), Vector2(5.2, 5.2), 0.78)
+	await plant("leafy_stem", tree_fern(0, true), Vector2(5.2, 5.2), 0.78)
 	await plant("leafy_bare", broadleaf(1, true), Vector2(5.2, 5.2), 0.78)
+
+func small() -> void:
 	for s in 2:
 		for b in 4: await plant("bush%d_%d" % [s, b], bush(s, b), Vector2(1.9, 1.7), 0.72)
 	for s in 3:
 		await plant("tuft%d" % s, grass(s, false, false), Vector2(1.7, 1.6), 0.70)
-		await plant("fern%d" % s, fern(s), Vector2(1.9, 1.7), 0.60)
+		await plant("fern%d" % s, [fern(0), cycad(1), horsetail(2)][s], Vector2(1.9, 1.7), 0.60)
 		await plant("blades%d" % s, grass(s + 10, false, true), Vector2(1.0, 0.9), 0.66)
 	await plant("tuft_cut", grass(1, true, false), Vector2(1.7, 1.6), 0.70)
+	await stones()
 
 ## Ground seen from above, made so that the edges meet
 func soils() -> void:
-	const S := 1024
+	const S := 2048
 	for kind: String in ["grass", "litter", "sand"]:
 		rng.seed = 40 + kind.length()
 		var art := Strokes.new()
 		var spots: Array[Vector3] = []
 		for k in 60: spots.append(Vector3(rng.randf() * S, rng.randf() * S, rng.randf_range(-1, 1)))
-		var many: int = {"grass": 62000, "litter": 26000, "sand": 42000}[kind]
+		var many: int = {"grass": 260000, "litter": 120000, "sand": 230000}[kind]
 		for k in many:
 			var p := Vector2(rng.randf(), rng.randf()) * S
 			var v := 0.0                      # lighter and darker patches
 			for q in spots:
 				var d := Vector2(absf(p.x - q.x), absf(p.y - q.y))
 				d = Vector2(minf(d.x, S - d.x), minf(d.y, S - d.y))
-				if d.length() < 150.0: v += q.z * (1.0 - d.length() / 150.0)
+				if d.length() < 300.0: v += q.z * (1.0 - d.length() / 300.0)
 			v = clampf(v, -1.0, 1.0)
 			var up := float(k) / many             # later strokes lie on top and catch more light
 			var to := Vector2.ZERO
 			var w := 1.5
 			var c: Color
 			if kind == "grass":
-				to = Vector2(rng.randf_range(-9, 9), -rng.randf_range(5, 17))
+				to = Vector2(rng.randf_range(-16, 16), -rng.randf_range(8, 30))
 				c = Color(0.235, 0.29, 0.125).lerp(Color(0.45, 0.48, 0.21), up * rng.randf_range(0.35, 1.0) + v * 0.13)
 				if rng.randf() < 0.07: c = Color(0.52, 0.47, 0.27).lerp(c, 0.4)
-				w = rng.randf_range(1.2, 2.4)
+				w = rng.randf_range(1.6, 3.4)
 			elif kind == "litter":
 				var a := rng.randf() * TAU
-				to = Vector2(cos(a), sin(a) * 0.76) * rng.randf_range(4, 15)
+				to = Vector2(cos(a), sin(a) * 0.76) * rng.randf_range(6, 25)
 				c = [Color(0.25, 0.19, 0.12), Color(0.33, 0.25, 0.15), Color(0.21, 0.23, 0.11), Color(0.29, 0.31, 0.15), Color(0.40, 0.29, 0.16)][rng.randi() % 5]
 				c = c.darkened(0.55 * (1.0 - up)).lightened(maxf(0.0, v) * 0.06)
-				w = rng.randf_range(1.2, 5.0)
+				w = rng.randf_range(1.6, 7.5)
 			else:
 				c = Color(0.71, 0.61, 0.44).lerp(Color(0.80, 0.71, 0.54), rng.randf() + v * 0.3)
 				if rng.randf() < 0.10: c = Color(0.52, 0.44, 0.33)
 				if rng.randf() < 0.012: c = Color(0.88, 0.85, 0.78)
 				to = Vector2(rng.randf_range(-2, 2), rng.randf_range(-1, 1))
-				w = rng.randf_range(1.5, 4.0)
+				w = rng.randf_range(1.5, 4.5)
 			for ox: float in [-S, 0, S]:
 				for oy: float in [-S, 0, S]:
 					var o := p + Vector2(ox, oy)
-					if o.x > -20 and o.x < S + 20 and o.y > -20 and o.y < S + 20: art.list.append([o, o + to, w, c])
+					if o.x > -34 and o.x < S + 34 and o.y > -34 and o.y < S + 34: art.list.append([o, o + to, w, c])
 		rect.hide()
 		view.size = Vector2i(S, S)
 		var back := ColorRect.new()
@@ -343,15 +474,51 @@ func soils() -> void:
 		await RenderingServer.frame_post_draw
 		var im := view.get_texture().get_image()
 		im.convert(Image.FORMAT_RGB8)
-		im.resize(512, 512, Image.INTERPOLATE_BILINEAR)
+		im.resize(1024, 1024, Image.INTERPOLATE_BILINEAR)
 		im.save_png("res://art/ground_%s.png" % kind)
 		back.queue_free()
 		art.queue_free()
 		rect.show()
+	rock()
+
+## Weathered rock, lit from the upper left like everything else, and the noise the shaders use
+func rock() -> void:
+	const S := 1024
+	var layers := []
+	for k: Array in [[0.004, 5, FastNoiseLite.FRACTAL_RIDGED, FastNoiseLite.TYPE_SIMPLEX_SMOOTH], [0.011, 6, FastNoiseLite.FRACTAL_FBM, FastNoiseLite.TYPE_SIMPLEX_SMOOTH], [0.007, 2, FastNoiseLite.FRACTAL_NONE, FastNoiseLite.TYPE_CELLULAR]]:
+		var n := FastNoiseLite.new()
+		n.seed = 11
+		n.noise_type = k[3]
+		n.frequency = k[0]
+		n.fractal_octaves = k[1]
+		n.fractal_type = k[2]
+		n.domain_warp_enabled = true
+		n.domain_warp_amplitude = 40.0
+		n.domain_warp_frequency = 0.008
+		if k[3] == FastNoiseLite.TYPE_CELLULAR: n.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+		var im := n.get_seamless_image(S, S)
+		im.convert(Image.FORMAT_L8)
+		layers.append(im.get_data())
+	var h := PackedFloat32Array()
+	h.resize(S * S)
+	for i in S * S: h[i] = layers[0][i] / 255.0 * 0.45 + layers[1][i] / 255.0 * 0.75 + smoothstep(0.0, 0.10, layers[2][i] / 255.0) * 0.16
+	var out := PackedByteArray()
+	out.resize(S * S * 3)
+	for y in S:
+		for x in S:
+			var i := y * S + x
+			var dx := h[y * S + (x + 1) % S] - h[y * S + (x + S - 1) % S]
+			var dy := h[((y + 1) % S) * S + x] - h[((y + S - 1) % S) * S + x]
+			var lit := clampf(0.80 - (dx * -0.55 + dy * -0.50) * -9.0, 0.25, 1.45)
+			var c := Color(0.37, 0.355, 0.33).lerp(Color(0.52, 0.50, 0.465), clampf(h[i] * 1.4 - 0.45, 0.0, 1.0)) * lit
+			out[i * 3] = int(clampf(c.r, 0.0, 1.0) * 255.0)
+			out[i * 3 + 1] = int(clampf(c.g, 0.0, 1.0) * 255.0)
+			out[i * 3 + 2] = int(clampf(c.b, 0.0, 1.0) * 255.0)
+	Image.create_from_data(S, S, false, Image.FORMAT_RGB8, out).save_png("res://art/ground_rock.png")
 	var n := FastNoiseLite.new()
-	n.frequency = 0.02
-	n.fractal_octaves = 5
-	n.get_seamless_image(256, 256).save_png("res://art/noise.png")
+	n.frequency = 0.01
+	n.fractal_octaves = 7
+	n.get_seamless_image(512, 512).save_png("res://art/noise.png")
 
 ## Everything made so far, side by side
 func show_all() -> void:

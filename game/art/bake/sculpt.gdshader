@@ -73,9 +73,17 @@ vec2 person(vec3 p) {
 	t = smin(t, min(bone(p, sl, mix(sl, j[3], 0.42), arm + 0.030, arm + 0.028), bone(p, sr, mix(sr, j[5], 0.42), arm + 0.030, arm + 0.028)), 0.05);
 	vec3 q = p - pel; float ang = atan(q.x, q.z);
 	float sk = length(q.xz * vec2(1.0, 1.12)) - (0.190 + fat * 0.085 + clamp(-q.y, 0.0, 0.3) * 0.32 + 0.010 * sin(ang * 9.0 + 1.0) * smoothstep(0.02, -0.25, q.y));
-	sk = max(sk * 0.85, max(q.y - 0.09, -q.y - 0.27 + 0.02 * sin(ang * 13.0)));
+	sk = max(sk * 0.85, max(q.y - 0.09, -q.y - 0.27 + 0.022 * sin(ang * 5.0 + 0.7) + 0.022 * sin(ang * 11.0)));
 	t = smin(t, sk, 0.05) - 0.0035 * noise(p * 60.0);
 	r = pick(r, vec2(t, 2.0));
+	float round = atan(p.x - ch.x, p.z - ch.z);
+	float fur = max(t - 0.017 - 0.020 * noise(p * vec3(48.0, 17.0, 48.0)), (ch.y - 0.015 + 0.028 * sin(round * 3.0 + 1.0) + 0.018 * sin(round * 8.0)) - p.y);
+	r = pick(r, vec2(fur * 0.8, 7.0));
+	for (int i = -3; i < 4; i++) {
+		float u = float(i) / 3.0;
+		vec3 c = ch + vec3(u * 0.085, 0.085 + 0.055 * u * u, 0.150 + muscle * 0.02 + fat * 0.05 - 0.055 * u * u);
+		r = pick(r, vec2(bone(p, c, c + vec3(0.0, -0.036, 0.010), 0.0095, 0.003), 8.0));
+	}
 	float bl = max(abs(q.y - 0.055 - 0.01 * sin(ang * 2.0)) - 0.024, length(q.xz * vec2(1.0, 1.12)) - (0.178 + fat * 0.115));
 	r = pick(r, vec2(bl, 5.0));
 	// hair, tied at the back
@@ -294,11 +302,17 @@ vec3 local(vec3 p) { p.xz = rot(-yaw) * p.xz; if (lie > 0.0) { p.y -= lie; p.xy 
 vec3 paint(float m, vec3 p, vec3 n, out float gloss) {
 	gloss = 0.10; vec3 q = local(p); float f = fbm(q * 9.0);
 	if (m < 1.5) { vec3 c = mix(vec3(0.50, 0.29, 0.19), vec3(0.58, 0.36, 0.25), f); vec3 h = q - j[2]; c = mix(c, vec3(0.52, 0.19, 0.15), smoothstep(0.03, 0.0, length((h - vec3(0, -0.052, 0.09)) * vec3(0.7, 2.2, 1.0)))); gloss = 0.22; return c; }
-	if (m < 2.5) { float w = sin(q.x * 330.0) * sin(q.y * 330.0) * 0.06; return vec3(0.34) * (0.70 + 0.6 * f + w) * (1.0 - 0.35 * smoothstep(0.72, 0.62, q.y)); }
+	if (m < 2.5) {      // scraped hide: blotches, creases, sewn seams at the sides
+		float blot = smoothstep(0.40, 0.62, fbm(q * 5.0 + 4.0)), crease = noise(q * vec3(38.0, 9.0, 38.0));
+		float seam = smoothstep(0.012, 0.004, abs(q.z)) * step(0.10, abs(q.x)) * (0.5 + 0.5 * step(0.5, fract(q.y * 38.0)));
+		return vec3(0.34) * (0.52 + 0.55 * f + 0.22 * crease) * mix(1.0, 0.66, blot) * (1.0 - 0.45 * smoothstep(0.76, 0.60, q.y)) * (1.0 - 0.6 * seam);
+	}
 	if (m < 3.5) { gloss = 0.3; return mix(vec3(0.045, 0.027, 0.018), vec3(0.13, 0.075, 0.045), noise(q * vec3(90, 22, 90))); }
 	if (m < 4.5) return vec3(0.13, 0.082, 0.05) * (0.7 + 0.7 * f);
 	if (m < 5.5) return vec3(0.07, 0.042, 0.027) * (0.8 + 0.6 * f);
 	if (m < 6.5) { gloss = 1.0; return vec3(0.015); }
+	if (m < 7.5) { float h = noise(q * vec3(85.0, 26.0, 85.0)); return mix(vec3(0.050, 0.034, 0.022), vec3(0.235, 0.170, 0.110), h * h * 0.8 + 0.35 * fbm(q * 7.0)) ; }      // fur
+	if (m < 8.5) { gloss = 0.5; return vec3(0.50, 0.44, 0.33); }
 	if (m < 10.5) return mix(vec3(0.17, 0.10, 0.055), vec3(0.30, 0.19, 0.11), noise(q * vec3(70, 14, 70)));
 	if (m < 11.5) { gloss = 0.5; return mix(vec3(0.16, 0.165, 0.18), vec3(0.33, 0.34, 0.36), fbm(q * 26.0)); }
 	if (m < 12.5) return vec3(0.33, 0.26, 0.15);

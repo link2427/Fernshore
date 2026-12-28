@@ -81,7 +81,7 @@ static func rest(k: String) -> Dictionary:
 ## Draws with as many dots as the screen shows, so it is sharp at any window size
 func resolution(dots_per_unit: float) -> void:
 	var cell: float = CELL[kind][0]
-	var want := clampi(ceili(cell * Art.M * dots_per_unit * 1.15 / 16.0) * 16, 96, 640)
+	var want := clampi(ceili(cell * Art.M * dots_per_unit * 1.15 / 16.0) * 16, 96, 960)
 	if want == size: return
 	size = want
 	view.size = Vector2i(size * 2, size)

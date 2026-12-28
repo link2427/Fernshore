@@ -53,7 +53,7 @@ func _populate(least_f: float, least_d: float) -> void:
 				if visited.has(r) or p.distance_to(who.position) > NEAR: continue
 				visited[r] = true
 				var green: float = main.nature._facts(main.island.cell_of(p))[1]
-				if rng.randf() < 0.30 + 0.25 * green: herd("fernback", p, 0.0, 700.0, rng.randi_range(2, 5), least_f)
+				if r == mid or rng.randf() < 0.30 + 0.25 * green: herd("fernback", p, 0.0, 700.0, rng.randi_range(2, 5), least_f)
 				if rng.randf() < 0.30: herd("duskrunner", p, 0.0, 700.0, 1 if rng.randf() < 0.6 else 2, least_d)
 
 ## A few of a kind together
@@ -132,11 +132,12 @@ func _watch_borders() -> void:
 		for k: String in ["food", "water", "rest"]: a.mind[k] = rng.randf_range(50.0, 90.0)
 	_populate(700.0, 1000.0)
 	for k: String in coming:
-		if people.any(func(p: Actor) -> bool: return count(k, p.position) < (5 if k == "fernback" else 1)):
+		var lacking: Array = people.filter(func(p: Actor) -> bool: return count(k, p.position) < (5 if k == "fernback" else 1))
+		if not lacking.is_empty():
 			coming[k] -= 3.0
 			if coming[k] <= 0.0:
 				coming[k] = 200.0 if k == "fernback" else 700.0
-				herd(k, people.pick_random().position, 1400.0, 2300.0, 3 if k == "fernback" else 2, 1100.0)
+				herd(k, lacking.pick_random().position, 1400.0, 2300.0, 3 if k == "fernback" else 2, 1100.0)
 		else: coming[k] = maxf(coming[k], 150.0 if k == "fernback" else 600.0)
 
 # ------------------------------------------------------------ harm

@@ -400,7 +400,7 @@ func _build_pause() -> void:
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 5)
 	v.add_child(grid)
-	for k: Array in [["WASD", "walk"], ["Shift", "run"], ["E", "use what is ringed"], ["F", "the other choice"], ["Click", "use it, or hit"], ["Space", "hit"], ["1 to 6", "tools and food"], ["Q", "next tool"], ["C", "craft"], ["B", "your body"]]:
+	for k: Array in [["WASD", "walk"], ["Shift", "run"], ["E", "use what is ringed"], ["F", "the other choice"], ["Click", "use it, or hit"], ["Space", "hit"], ["1 to 6", "tools and food"], ["Wheel", "closer or further"], ["C", "craft"], ["B", "your body"]]:
 		var row := HBoxContainer.new()
 		row.add_child(Keycap.make(k[0], 24.0))
 		grid.add_child(row)
@@ -585,8 +585,9 @@ func _show_prompt() -> void:
 		rows[i][3].text = "click to go there" if away else l.note
 	prompt.reset_size()
 	var at: Vector2 = main.get_viewport().get_canvas_transform() * c.pos
-	var left: bool = c.pos.x < main.me.position.x - 2.0 and c.do != "drink"
 	var gap: float = 34.0 * main.camera.zoom.x
+	var left: bool = c.pos.x < main.me.position.x - 2.0 and c.do != "drink"
+	if at.x + gap + prompt.size.x > (craft.position.x if craft.visible else game.size.x) - 8.0: left = true      # keep clear of the open panel
 	var p := at + Vector2(-gap - prompt.size.x if left else gap, -prompt.size.y * 0.5 - 10.0)
 	prompt.position = p.clamp(Vector2(8, 8), game.size - prompt.size - Vector2(8, 90))
 

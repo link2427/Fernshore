@@ -38,10 +38,10 @@ func change(n: int) -> void:
 	var name := kind
 	match kind:
 		"tree":
-			var sort := "leafy" if look % 100 < clampf(34.0 - climate * 260.0, 0.0, 92.0) else "conifer"
+			var sort := "leafy" if look % 100 < clampf(48.0 - climate * 260.0, 0.0, 92.0) else "conifer"
 			if climate > 0.36: sort = "conifer_snow"
 			if left <= 0: sort = sort.trim_suffix("_snow")
-			name = sort + ("_bare" if left <= 0 else str(look % 3))
+			name = sort + (str(look % 3) if left > 0 else "_stem" if sort == "leafy" and look % 3 != 1 else "_bare")
 		"bush": name = "bush%d_%d" % [look % 2, clampi(left, 0, 3)]
 		"tuft": name = "tuft%d" % (look % 3) if left > 0 else "tuft_cut"
 		"rock": name = "rock%d" % (look % 4)

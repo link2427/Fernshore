@@ -9,7 +9,8 @@ const RUN := 104.0
 const GRIP := 210.0            # how quickly players start, stop and change direction
 const USE_WAIT := 0.45
 const SAVE_EVERY := 60.0
-const ZOOM := 1.35
+const ZOOM := 2.3             # how close the camera starts; the wheel changes it
+const ZOOMS := [1.35, 4.2]
 const SEND := 1700.0          # how far away a friend is told about animals
 
 var port := 24555
@@ -40,6 +41,9 @@ var nature: Nature
 var rain := 0.0
 var ground_near := []          # a friend is sent the soil around them
 var soil_wait := 0.0
+var lens := ColorRect.new()    # makes the finished picture look like a photograph
+var zoom := ZOOM
+var zooming := false
 var wet := ColorRect.new()     # the rain on the screen
 var send_wait := 0.0
 var stat_wait := 0.0
@@ -72,6 +76,13 @@ func _ready() -> void:
 	var sky := CanvasLayer.new()
 	sky.layer = 0
 	add_child(sky)
+	lens.set_anchors_preset(Control.PRESET_FULL_RECT)
+	lens.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lens.material = ShaderMaterial.new()
+	lens.material.shader = load("res://art/lens.gdshader")
+	lens.material.set_shader_parameter("noise", load("res://art/noise.png"))
+	lens.hide()
+	sky.add_child(lens)
 	wet.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wet.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wet.material = ShaderMaterial.new()
@@ -202,6 +213,7 @@ func begin() -> void:
 	scenery.fill(me.position)
 	camera.make_current()
 	camera.reset_smoothing()
+	lens.show()
 	hud.show_game()
 
 func stop(why := "") -> void:
@@ -222,6 +234,7 @@ func stop(why := "") -> void:
 	nature = null
 	rain = 0.0
 	wet.hide()
+	lens.hide()
 	ground_near = []
 	me = null
 	target = {}
@@ -242,7 +255,7 @@ func add_actor(id: int, kind: String, at: Vector2) -> Actor:
 	var a := Actor.new()
 	a.id = id
 	a.kind = kind
-	if kind == "player" and id != 1: a.coat = Color(0.30, 0.42, 0.55)
+	if kind == "player" and id != 1: a.coat = Color(0.62, 0.60, 0.56)
 	a.position = at
 	a.goal = at
 	a.hp = Actor.FULL[kind]
@@ -297,8 +310,11 @@ func moved(at: Vector2, turn: float, moving: bool, running: bool) -> void:
 	a.running = running and moving
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func snapshot(time: float, day: int, list: Array, how_wet: float) -> void:
-	if not playing: return
+func snapshot(time: float, day: int, size: int, packed: PackedByteArray, how_wet: float) -> void:
+	if not playing or size <= 0 or size > 500000: return
+	var got: Variant = bytes_to_var(packed.decompress(size, FileAccess.COMPRESSION_ZSTD))
+	if not got is Array: return
+	var list: Array = got
 	rain = how_wet
 	clock = time
 	days = day
@@ -616,6 +632,12 @@ func _process(dt: float) -> void:
 	tint.color = Color.WHITE.lerp(Color(1.0, 0.78, 0.60), 4.0 * d * (1.0 - d) * 0.8).lerp(Color(0.17, 0.21, 0.36), d)
 	if hosting: _host_step(dt)
 	_colour_plants()
+	var l: ShaderMaterial = lens.material
+	l.set_shader_parameter("middle", camera.get_screen_center_position())
+	l.set_shader_parameter("across", get_viewport_rect().size / camera.zoom)
+	l.set_shader_parameter("night", d)
+	l.set_shader_parameter("rain", rain)
+	l.set_shader_parameter("low_sun", clampf(1.0 - absf(-cos(clock * TAU) - 0.12) / 0.45, 0.0, 1.0))
 	wet.visible = rain > 0.01
 	if wet.visible:
 		wet.material.set_shader_parameter("rain", rain)
@@ -636,7 +658,8 @@ func _send_snapshot() -> void:
 		for a: Actor in actors.values():
 			if a.kind != "player" and a.position.distance_to(to.goal) > SEND: continue
 			list.append([a.id, a.kind, a.position.snappedf(0.1), a.turn, a.moving, a.dead, a.hold, a.hp, a.title, a.body.fat if a.body else a.doing, a.body.muscle if a.body else int(a.size * 200.0), needs_of(a)])
-		snapshot.rpc_id(to.id, clock, days, list, rain)
+		var raw := var_to_bytes(list)      # squeezed, so that it fits in one parcel even with a crowd around
+		snapshot.rpc_id(to.id, clock, days, raw.size(), raw.compress(FileAccess.COMPRESSION_ZSTD), rain)
 
 func needs_of(a: Actor) -> PackedByteArray:
 	if a.kind == "player" or not hosting: return a.needs
@@ -728,6 +751,9 @@ func _my_step(dt: float) -> void:
 	elif not errand.is_empty(): way = _errand(dt)
 	walk(way, Input.is_physical_key_pressed(KEY_SHIFT), dt)
 	see_through(dt)
+	if zooming:
+		camera.zoom = camera.zoom.lerp(Vector2(zoom, zoom), 1.0 - exp(-9.0 * dt))
+		zooming = absf(camera.zoom.x - zoom) > 0.002
 	camera.position = camera.position.lerp(me.position + Vector2(0, -20), 1.0 - exp(-6.0 * dt))
 
 func same(a: Dictionary, b: Dictionary) -> bool:
@@ -856,6 +882,10 @@ func hold(what: String) -> void:
 	me.hold = what
 	ask("hold", what)
 
+func zoom_by(k: float) -> void:
+	zoom = clampf(zoom * k, ZOOMS[0], ZOOMS[1])
+	zooming = true
+
 ## Eats a food, or takes a tool in hand or puts it away
 func use_item(k: String) -> void:
 	if me.dead: return
@@ -880,8 +910,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed:
 		match e.button_index:
 			MOUSE_BUTTON_LEFT: clicked(get_canvas_transform().affine_inverse() * e.position)
-			MOUSE_BUTTON_WHEEL_DOWN: next_tool(1)
-			MOUSE_BUTTON_WHEEL_UP: next_tool(-1)
+			MOUSE_BUTTON_WHEEL_DOWN: zoom_by(1.0 / 1.12)
+			MOUSE_BUTTON_WHEEL_UP: zoom_by(1.12)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		if e.physical_keycode >= KEY_1 and e.physical_keycode < KEY_1 + Hud.SLOTS.size():
 			use_item(Hud.SLOTS[e.physical_keycode - KEY_1])
@@ -889,6 +919,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.physical_keycode:
 			KEY_SPACE: if not me.dead: swing_at(me.ahead() * 30.0)
 			KEY_Q: next_tool()
+			KEY_EQUAL, KEY_KP_ADD: zoom_by(1.2)
+			KEY_MINUS, KEY_KP_SUBTRACT: zoom_by(1.0 / 1.2)
 			KEY_C, KEY_TAB: hud.toggle_craft()
 			KEY_B: hud.toggle_body()
 			KEY_ESCAPE: hud.toggle_pause()
