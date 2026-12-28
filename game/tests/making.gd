@@ -251,6 +251,7 @@ func home() -> void:
 	await ask("build_put", ["hut", m, 0, {}])
 	check("all pieces of the hut", main.mod.objects.of("wall").size() == 6 and main.mod.objects.of("window").size() == 1 and main.mod.objects.of("roof").size() == 4 and main.mod.objects.of("door").size() == 1 and main.mod.objects.of("floor").size() == 4, main.mod.objects.all.size())
 	for o: Dictionary in main.mod.objects.all.values():
+		if not o.data.has("done"): continue      # not something to build
 		for i in 30:
 			if o.data.done: break
 			for k: String in o.data.left: give({k if not k.begins_with("#") else Items.with_tag(k.substr(1))[0]: 3})

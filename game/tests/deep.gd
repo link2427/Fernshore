@@ -311,6 +311,7 @@ func writings() -> void:
 			await wait(0.4)
 			await arrive()
 		else: await stand(o.pos + Vector2(0, 80))
+		for t in main.island.near(main.me.position, 90.0): main._set_left(t, 0)      # nothing else to take beside it
 		check("can be read", main.in_reach(main.me).get("say") in ["Read", "Look"], main.in_reach(main.me))
 		main.ask("use")
 		await wait(0.6)
@@ -328,9 +329,8 @@ func writings() -> void:
 	for m: Module in main.mod.values(): if f.dead and not s.done.has("king"): m.hurt_animal(f, 1.0, main.me, {}); m.died(f)
 	check("the Old King is a goal", s.done.has("king"), s.done)
 	s.year = 0.999
-	main.mod.sky.year_part = 0.5
 	await wait(1.1)
-	main.mod.sky.year_part = 0.52
+	main.days += 1      # the seasons go by the days
 	check("so is a year", await until(func() -> bool: return s.done.has("year"), 3.0), s.year)
 	for x in range(-5, 5): for y in range(-5, 5): if s._is_land(Vector2i(x, y)) and s.seen_land() < Story.ENOUGH: s.regions[Vector2i(x, y)] = true
 	s.regions.erase(Vector2i((main.island.start / Story.REGION).floor()))

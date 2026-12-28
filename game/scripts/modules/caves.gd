@@ -40,6 +40,12 @@ func _ready() -> void:
 	Items.RECIPE_NOTE["ember"] = ""
 	for k: String in ORES:
 		var pic: String = "cave_" + ORES[k]
+		if Items.THINGS.get(k, {}).has("biomes"):      # it lies on the island too (world3kinds.gd): there it stays as it is, only below it looks like ours
+			var above: Callable = Items.THINGS[k].picture
+			Items.THINGS[k].picture = func(t: Thing) -> String:
+				if Island.cave == null or not Island.cave.zone(t.position): return above.call(t)
+				return pic + str(t.look % 2) if t.left > 0 else "cave_spent"
+			continue
 		Items.THINGS[k] = {"left": 5, "gives": k, "back": 5000.0, "solid": 18.0, "say": "Mine " + Items.NAMES[k].to_lower() if k.ends_with("_ore") else "Take " + k, "picture": func(t: Thing) -> String: return pic + str(t.look % 2) if t.left > 0 else "cave_spent"}
 	for e: Array in [["crystal", 4, "crystal", 9000.0, 14.0, "Break crystal", 3, "cave_spent"], ["glowcap", 3, "glowcap", 700.0, 0.0, "Pick glowcaps", 3, "cave_stub"], ["giantcap", 4, "cap_flesh", 1400.0, 13.0, "Cut cap flesh", 3, "cave_stub"],
 		["icespike", 3, "ice", 900.0, 14.0, "Break ice", 2, "cave_stub"], ["bones", 3, "bone", 9000.0, 0.0, "Take bone", 3, "cave_spent"], ["stalagmite", 3, "stone", 9000.0, 15.0, "Break off stone", 3, "cave_spent"]]:

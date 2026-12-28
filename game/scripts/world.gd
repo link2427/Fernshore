@@ -13,7 +13,8 @@ var rivers := FastNoiseLite.new()
 var regions := FastNoiseLite.new()
 var weather := FastNoiseLite.new()
 var number := 0
-var pools := {}               # ponds looked up so far; only for the game itself, not for work()
+var pools := {}               # ponds looked up so far, by several threads: only with pools_lock
+var pools_lock := Mutex.new()
 var known := {}
 
 func make(world_seed: int) -> void:
@@ -66,8 +67,15 @@ func ponds_of(c: Vector2i) -> Array[Vector3]: return _pool(Vector2i((Vector2(c) 
 
 func in_pond(p: Vector2, margin: float) -> bool:
 	var c := Vector2i((p / POOL).floor())
-	if not pools.has(c): pools[c] = _pool(c)
-	for q: Vector3 in pools[c]:
+	pools_lock.lock()
+	var here: Variant = pools.get(c)
+	pools_lock.unlock()
+	if here == null:
+		here = _pool(c)
+		pools_lock.lock()
+		pools[c] = here
+		pools_lock.unlock()
+	for q: Vector3 in here:
 		var d := p - Vector2(q.x, q.y)
 		if d.length() < q.z * (1.0 + 0.14 * sin(d.angle() * 3.0 + q.x)) + margin: return true
 	return false

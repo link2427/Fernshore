@@ -120,10 +120,13 @@ func place() -> void:
 		if at != Vector2.INF: main.mod.objects.add("lore", at, {"n": i})
 
 func _dry(rng: RandomNumberGenerator, least: float, most: float) -> Vector2:
-	for i in 30:
+	var next_best := Vector2.INF
+	for i in 300:
 		var p: Vector2 = main.island.land_near(rng, main.island.start, least, most)
-		if p != Vector2.INF and main.island.height(p) > 0.1 and main.island.near(p, 100.0).is_empty(): return p
-	return main.island.land_near(rng, main.island.start, least, most)
+		if p == Vector2.INF or not main.island.walkable(p): continue
+		if main.island.height(p) > 0.1 and main.island.near(p, 100.0).is_empty(): return p
+		if next_best == Vector2.INF: next_best = p
+	return next_best
 
 ## A beach some way from the first one
 func shore(rng: RandomNumberGenerator, least: float, most: float) -> Vector2:
