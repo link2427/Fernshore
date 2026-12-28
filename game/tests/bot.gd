@@ -77,8 +77,11 @@ func host() -> void:
 	check("campfire burning", main.fires.values().any(func(f: Thing) -> bool: return f.fuel > 100.0))
 	check("friend made one too", await until(func() -> bool: return main.fires.size() == 2, 20.0), main.fires.size())
 	check("friend's axe is seen", await until(func() -> bool: return main.players()[1].hold == "axe", 20.0))
-	# hunting: a fernback right next to us
-	var a: Actor = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "fernback")[0]
+	# hunting: the fernback nearest to the friend, who only sees what is near
+	var herd: Array = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "fernback")
+	var by: Vector2 = main.players()[1].position
+	herd.sort_custom(func(x: Actor, y: Actor) -> bool: return x.position.distance_to(by) < y.position.distance_to(by))
+	var a: Actor = herd[0]
 	main.hold("spear")
 	await wait(0.6)
 	for i in 12:
