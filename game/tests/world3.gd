@@ -1,5 +1,5 @@
 extends "res://tests/bot.gd"
-# parts: lands, saves, year, boats, atlas, meet1+meet2, fires
+# parts: lands, hook, saves, year, boats, atlas, meet1+meet2, fires
 
 func new_world(s: int) -> World3: return World3.new(s)
 
@@ -97,6 +97,7 @@ func shots() -> void:
 		go(p)
 		await wait(0.5)
 		await shot("w_" + k)
+		print("  frames a second ", Engine.get_frames_per_second())
 	for m in w.marks:
 		if not only.is_empty() and m.kind not in only[0].trim_prefix("--only=").split(","): continue
 		if m.kind in ["isle", "springs", "tar"]: continue
@@ -610,4 +611,39 @@ func hitch() -> void:
 			sum[p[0]] = sum.get(p[0], 0) + t
 		await get_tree().process_frame
 	for k: String in most: print(k, "  worst ", most[k] / 1000.0, " ms, usual ", sum[k] / 600000.0)
+	done()
+
+## Stands in for the caves, to try the place where they plug in
+class FakeCave extends RefCounted:
+	func zone(p: Vector2) -> bool: return p.x > 200000.0 and p.x < 400000.0
+	func deep(p: Vector2) -> float: return sin(p.x * 0.006) + sin(p.y * 0.008 + p.x * 0.002) + 0.7
+	func ground_height(_p: Vector2) -> float: return 0.5
+	func wood(_p: Vector2) -> float: return -1.0
+	func wet(p: Vector2) -> float: return 1.0 - p.distance_to(Vector2(300420, 180)) / 120.0
+	func climate(_p: Vector2) -> float: return 0.0
+	func walkable(p: Vector2) -> bool: return deep(p) > 0.0
+	func biome(p: Vector2) -> String:
+		if deep(p) <= 0.0: return "cave_wall"
+		if p.distance_to(Vector2(299700, 200)) < 110.0: return "cave_lava"
+		return "cave_crystal" if p.y < -60.0 else "cave_moss" if p.x > 300200.0 else "cave_floor"
+	func things_of(c: Vector2i) -> Array: return [[World3.thing_id(c, 3), {"kind": "rock", "pos": (Vector2(c) + Vector2(0.5, 0.5)) * 800.0, "left": 4, "climate": 0.0}]]
+
+func hook() -> void:
+	bare_world(4242)
+	var w: World3 = main.island
+	var p := Vector2(300000, 0)
+	Island.cave = null
+	check("no caves yet: only sea there", w.biome(p) == "sea" and not w.walkable(p) and w.things_of(w.chunk_of(p)).is_empty())
+	Island.cave = FakeCave.new()
+	check("caves answer in their zone", w.biome(p).begins_with("cave") and w.level(w.start) == 0)
+	go(p)
+	check("their things are known by one id", w.near(Vector2(300400, 400), 60.0).size() == 1)
+	check("no weather down there", main.mod.sky.weather_at(p).rain == 0.0)
+	if DisplayServer.get_name() != "headless":
+		main.hud.game.hide()
+		main.clock = 0.99
+		await wait(1.0)
+		await shot("cave_look")
+	Island.cave = null
+	main.scenery.clear()
 	done()

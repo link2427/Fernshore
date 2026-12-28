@@ -79,7 +79,7 @@ func step(dt: float) -> void:
 	if id != 0 and main.mod.objects.all.has(id):
 		if int(me.traits["boat"][1]) == 0: _steer(me, main.mod.objects.all[id], minf(dt, 0.05))
 	elif swims(me):
-		me.wind = maxf(0.0, me.wind - dt * (19.0 if me.running else 12.5))
+		me.wind = maxf(0.0, me.wind - dt * (5.0 if me.running else 13.0 if me.moving else 17.0))      # walk() gives breath back; this is more
 		var drift: Vector2 = main.island.current(me.position) * dt if main.island is World3 else Vector2.ZERO
 		if water(me.position + drift): me.position += drift
 		me.goal = me.position
