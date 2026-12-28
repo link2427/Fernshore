@@ -8,6 +8,12 @@ static var SIZE := {      # metres wide and high, and how far down the picture t
 }
 static var SHADOW_WIDER := {"rock": 1.5, "campfire": 1.3}
 static var kept := {}
+static var there := {}
+
+## Whether there is a picture with this name
+static func has(name: String) -> bool:
+	if not there.has(name): there[name] = ResourceLoader.exists("res://art/%s.png" % name)
+	return there[name]
 
 static func picture(name: String) -> Texture2D:
 	if not kept.has(name):
@@ -65,6 +71,7 @@ static func flame(to: Node2D, wide: float, high: float) -> Sprite2D:
 	s.offset = Vector2(0, -128)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://art/flame.gdshader")
+	m.set_shader_parameter("noise", s.texture)
 	s.material = m
 	to.add_child(s)
 	return s

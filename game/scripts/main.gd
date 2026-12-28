@@ -720,6 +720,7 @@ func _my_step(dt: float) -> void:
 	camera.position = camera.position.lerp(me.position + Vector2(0, -20), 1.0 - exp(-9.0 * dt))
 	var r := {} if me.dead else in_reach(me)
 	hint = r.get("say", "")
+	hud.target = r
 
 ## Trees between you and the camera turn see-through, so you never lose yourself behind one
 func see_through(dt: float) -> void:
@@ -789,8 +790,5 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.physical_keycode:
 			KEY_SPACE: if not me.dead: swing_at(me.ahead() * 30.0)
 			KEY_Q: next_tool()
-			KEY_C, KEY_TAB: hud.toggle_craft()
-			KEY_1: ask("eat", "berries")
-			KEY_2: ask("eat", "cooked_meat")
-			KEY_3: ask("eat", "raw_meat")
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9: hud.quick(e.physical_keycode - KEY_1)
 			KEY_ESCAPE: hud.toggle_pause()

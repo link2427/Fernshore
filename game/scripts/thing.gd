@@ -120,3 +120,7 @@ func _process(dt: float) -> void:
 	var m: ShaderMaterial = fire.material
 	m.set_shader_parameter("strength", 0.35 + 0.65 * big)
 	m.set_shader_parameter("night", night)
+
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_PREDELETE: return
+	for s: Node in [art, shadow]: if is_instance_valid(s) and s.get_parent() == null: s.free()
