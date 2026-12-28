@@ -48,7 +48,7 @@ static func all() -> Array[Dictionary]:
 		var n := file.trim_prefix("island_").get_slice(".", 0).to_int()
 		if n <= 0 or found.any(func(o: Dictionary) -> bool: return o.n == n): continue
 		var d := read(n)
-		if not d.is_empty(): found.append({"n": n, "days": d.days, "at": d.at, "friends": d.friends.keys()})
+		if not d.is_empty(): found.append({"n": n, "name": d.get("name", "Island %d" % n), "mode": d.get("mode", "standard"), "days": d.days, "at": d.at, "friends": d.friends.keys()})
 	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.at > b.at if a.at != b.at else a.n > b.n)
 	return found
 

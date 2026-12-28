@@ -13,10 +13,12 @@ var rivers := FastNoiseLite.new()
 var regions := FastNoiseLite.new()
 var weather := FastNoiseLite.new()
 var number := 0
-var pools := {}               # ponds looked up so far; only for the game itself, not for work()
+var pools := {}               # ponds looked up so far, by several threads: only with pools_lock
+var pools_lock := Mutex.new()
 var known := {}
 
 func make(world_seed: int) -> void:
+	sort = 2
 	number = world_seed
 	edge = REACH * 1.2
 	var i := 0
@@ -31,17 +33,19 @@ func make(world_seed: int) -> void:
 func inland(p: Vector2) -> float: return REACH * (0.80 + 0.32 * coast.get_noise_2dv(p)) - p.length()
 
 func height(p: Vector2) -> float:
+	if cave and cave.zone(p): return cave.ground_height(p)
 	return clampf(inland(p) / 3500.0, -1.0, 1.0) * 0.45 - smoothstep(0.34, 0.50, lakes.get_noise_2dv(p)) * 0.95 + land.get_noise_2dv(p) * 0.55
 
 func ground_height(p: Vector2) -> float: return height(p)
-func wood(p: Vector2) -> float: return woods.get_noise_2dv(p) + regions.get_noise_2dv(p) * 0.75 - 0.04
-func climate(p: Vector2) -> float: return weather.get_noise_2dv(p) * 0.8 - p.y / REACH * 0.75
+func wood(p: Vector2) -> float: return cave.wood(p) if cave and cave.zone(p) else woods.get_noise_2dv(p) + regions.get_noise_2dv(p) * 0.75 - 0.04
+func climate(p: Vector2) -> float: return cave.climate(p) if cave and cave.zone(p) else weather.get_noise_2dv(p) * 0.8 - p.y / REACH * 0.75
 
 func river(p: Vector2) -> float: return clampf(1.0 - absf(rivers.get_noise_2dv(p)) / 0.010, -1.0, 0.35)
 
-func wet(p: Vector2, near_ponds: Array[Vector3]) -> float: return maxf(river(p), super(p, near_ponds))
+func wet(p: Vector2, near_ponds: Array[Vector3]) -> float: return cave.wet(p) if cave and cave.zone(p) else maxf(river(p), super(p, near_ponds))
 
 func ground(p: Vector2) -> int:
+	if cave and cave.zone(p): return RIVER if cave.wet(p) > 0.0 else GRASS if cave.ground_height(p) > 0.09 else SAND
 	var h := height(p)
 	if h < -0.1: return DEEP
 	if h < 0.0: return SHALLOW
@@ -51,6 +55,7 @@ func ground(p: Vector2) -> int:
 	return FOREST if wood(p) > 0.08 else GRASS
 
 func _pool(c: Vector2i) -> Array[Vector3]:
+	if cave and cave.zone((Vector2(c) + Vector2(0.5, 0.5)) * POOL): return []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(c.x, c.y, number + 3))
 	var size := rng.randf_range(55.0, 130.0)
@@ -62,13 +67,21 @@ func ponds_of(c: Vector2i) -> Array[Vector3]: return _pool(Vector2i((Vector2(c) 
 
 func in_pond(p: Vector2, margin: float) -> bool:
 	var c := Vector2i((p / POOL).floor())
-	if not pools.has(c): pools[c] = _pool(c)
-	for q: Vector3 in pools[c]:
+	pools_lock.lock()
+	var here: Variant = pools.get(c)
+	pools_lock.unlock()
+	if here == null:
+		here = _pool(c)
+		pools_lock.lock()
+		pools[c] = here
+		pools_lock.unlock()
+	for q: Vector3 in here:
 		var d := p - Vector2(q.x, q.y)
 		if d.length() < q.z * (1.0 + 0.14 * sin(d.angle() * 3.0 + q.x)) + margin: return true
 	return false
 
 func can_drink(p: Vector2) -> bool:
+	if cave and cave.zone(p): return cave.wet(p) > -0.35
 	if in_pond(p, 26.0) or river(p) > -0.3: return true
 	return inland(p) > 9000.0 and height(p) < 0.02      # lakes are fresh, the sea is not
 
@@ -127,6 +140,7 @@ func _could(x: int, y: int, near_ponds: Array[Vector3], rng: RandomNumberGenerat
 
 ## Of two that stand too close, the one with the stronger hold stays. That needs no order, so chunks fit together.
 func things_of(c: Vector2i) -> Array:
+	if cave and cave.zone((Vector2(c) + Vector2(0.5, 0.5)) * CHUNK): return cave.things_of(c)
 	var near_ponds := ponds_of(c)
 	var rng := RandomNumberGenerator.new()
 	var could := {}

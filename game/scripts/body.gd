@@ -22,6 +22,8 @@ var work := 0.0                   # exercise the muscles have not grown from yet
 var full := 0.0                   # how full the stomach is, 0 to 100
 var gut_cal := 0.0
 var gut_protein := 0.0
+var hunger := 1.0                 # how fast it all goes, from the rules; set by the nutrition module
+var uses := 1.0                   # how much of the food the body can use, 0 to 1; the same
 
 func weight() -> float: return 34.0 + fat + muscle
 func strength() -> float: return clampf(1.0 + (muscle - 28.0) * 0.03, 0.6, 1.5)
@@ -46,13 +48,14 @@ func step(dt: float, moving: bool, running: bool) -> void:
 	# digesting
 	if full > 0.0:
 		var part := minf(1.0, 0.33 * dt / full)
-		energy += gut_cal * part
+		energy += gut_cal * part * uses
 		protein = minf(PROTEIN_MAX, protein + gut_protein * part)
 		gut_cal -= gut_cal * part
 		gut_protein -= gut_protein * part
 		full = maxf(0.0, full - 0.33 * dt)
 	# burning: a heavier body needs more
 	var burn := REST * weight() / 71.0 + (2.4 if running else 0.7 if moving else 0.0)
+	burn *= hunger
 	if energy < HUNGRY and fat > LEAN:      # fat covers most of what is missing, not all
 		var from_fat := burn * 0.85 * dt
 		fat = maxf(LEAN, fat - from_fat / FAT_CAL)
@@ -63,9 +66,9 @@ func step(dt: float, moving: bool, running: bool) -> void:
 		energy -= spare
 		fat = minf(45.0, fat + spare / FAT_CAL)
 	energy = minf(energy, ENERGY_MAX)
-	water = maxf(0.0, water - dt * (0.185 + (0.16 if running else 0.0)))
+	water = maxf(0.0, water - dt * hunger * (0.185 + (0.16 if running else 0.0)))
 	# muscles
-	protein = maxf(0.0, protein - 45.0 / DAY * dt)
+	protein = maxf(0.0, protein - 45.0 / DAY * hunger * dt)
 	if running: work = minf(100.0, work + 0.10 * dt)
 	if growing():
 		work = maxf(0.0, work - 0.12 * dt)
@@ -78,6 +81,13 @@ func step(dt: float, moving: bool, running: bool) -> void:
 
 func growing() -> bool:
 	return work > 0.0 and protein > 15.0 and energy > HUNGRY and water > 20.0
+
+## The build others see, with advantages of its own (Nutrition.TYPES)
+func type() -> String:
+	if fat <= LEAN + 1.0 and muscle < 22.0: return "starved"
+	if fat > 17.0: return "heavy"
+	if muscle > 34.0: return "strong"
+	return "lean" if muscle < 23.5 else "fit"
 
 ## What is happening to the body, in words
 func news() -> PackedStringArray:

@@ -44,15 +44,48 @@ static func add(item: String, name: String, more := {}) -> void:
 	if more.has("fuel"): FUEL[item] = more.fuel
 	var d: Dictionary = DATA.get_or_add(item, {})
 	d.merge(more, true)
+	tagged.clear()
 
-## Adds a recipe. need: {item: how many}. rule may have "at" (workstation), "skill" [name, least], "makes" (how many), "group" (heading in the crafting screen)
+## Adds a recipe. need: {item: how many}; "#blade" stands for any item with the tag "blade", and which one is used changes the result.
+## rule may have "at" (workstation), "skill" [name, least], "makes" (how many), "group" (heading in the crafting screen),
+## "time" (seconds in a workstation), "keep" [items that are needed but not used up], "by" "sea" or "water"
 static var RULES := {}
 static func recipe(makes: String, need: Dictionary, rule := {}) -> void:
 	RECIPES[makes] = need
 	RULES[makes] = rule
+	RECIPE_NOTE.get_or_add(makes, "")
+
+## Every item with a tag, plainest first
+static var tagged := {}
+static func with_tag(tag: String) -> Array:
+	if not tagged.has(tag): tagged[tag] = ORDER.filter(func(k: String) -> bool: return tag in DATA.get(k, {}).get("tags", []))
+	return tagged[tag]
+
+static func has_tag(item: String, tag: String) -> bool: return tag in DATA.get(item, {}).get("tags", [])
+static func weight(item: String) -> float: return DATA.get(item, {}).get("weight", 0.3)
+static func bulk(item: String) -> float: return DATA.get(item, {}).get("bulk", weight(item) * 1.5)
+
+## What would be used for each need: {need: item}, or {"": why} when something is missing. choice: {need: the item somebody picked}
+static func pick(need: Dictionary, bag: Dictionary, choice := {}) -> Dictionary:
+	var left := bag.duplicate()
+	var used := {}
+	for k: String in need:
+		if k.begins_with("#"): continue
+		if left.get(k, 0) < need[k]: return {"": k}
+		left[k] -= need[k]
+		used[k] = k
+	for k: String in need:
+		if not k.begins_with("#"): continue
+		var can: Array = with_tag(k.substr(1)).filter(func(i: String) -> bool: return left.get(i, 0) >= need[k])
+		if can.is_empty(): return {"": k}
+		used[k] = choice[k] if choice.get(k) is String and choice[k] in can else can[0]
+		left[used[k]] -= need[k]
+	return used
 
 static func can_make(what: String, bag: Dictionary) -> bool:
-	if TOOLS.has(what) and bag.get(what, 0) > 0: return false
-	for k: String in RECIPES[what]:
-		if bag.get(k, 0) < RECIPES[what][k]: return false
-	return true
+	if one_only(what) and bag.get(what, 0) > 0: return false
+	if RULES.get(what, {}).get("keep", []).any(func(k: String) -> bool: return bag.get(k, 0) <= 0): return false
+	return not pick(RECIPES[what], bag).has("")
+
+## Nobody carries two of a tool, except those that are thrown
+static func one_only(what: String) -> bool: return TOOLS.has(what) and not DATA.get(what, {}).get("thrown", false)

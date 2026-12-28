@@ -4,17 +4,24 @@ class_name Art extends RefCounted
 const M := 26.0
 static var SIZE := {      # metres wide and high, and how far down the picture the ground point is
 	"conifer": [4.4, 6.6, 0.86], "leafy": [5.2, 5.2, 0.78], "bush": [1.9, 1.7, 0.72], "tuft": [1.7, 1.6, 0.70],
-	"fern": [1.9, 1.7, 0.60], "blades": [1.0, 0.9, 0.66], "rock": [2.2, 2.2, 0.66], "campfire": [1.6, 1.6, 0.55],
+	"fern": [1.9, 1.7, 0.60], "blades": [1.0, 0.9, 0.66], "rock": [2.2, 2.2, 0.66], "herb": [1.3, 1.3, 0.72], "campfire": [1.6, 1.6, 0.55],
 }
 static var SHADOW_WIDER := {"rock": 1.5, "campfire": 1.3}
 static var kept := {}
+static var there := {}
+
+## Whether there is a picture with this name
+static func has(name: String) -> bool:
+	if not there.has(name): there[name] = ResourceLoader.exists("res://art/%s.png" % name)
+	return there[name]
 
 static func picture(name: String) -> Texture2D:
 	if not kept.has(name):
-		if name.begins_with("tool_") and not ResourceLoader.exists("res://art/%s.png" % name): return picture("tool_spear")      # an item without a picture in the hand
+		var file := name
+		if name.begins_with("tool_") and not ResourceLoader.exists("res://art/%s.png" % name): file = "tool_" + Items.DATA.get(name.trim_prefix("tool_"), {}).get("held", "spear")      # tools without a picture of their own in the hand
 		var t := CanvasTexture.new()
-		t.diffuse_texture = load("res://art/%s.png" % name)
-		if ResourceLoader.exists("res://art/%s_n.png" % name): t.normal_texture = load("res://art/%s_n.png" % name)
+		t.diffuse_texture = load("res://art/%s.png" % file)
+		if ResourceLoader.exists("res://art/%s_n.png" % file): t.normal_texture = load("res://art/%s_n.png" % file)
 		kept[name] = t
 	return kept[name]
 
@@ -66,6 +73,7 @@ static func flame(to: Node2D, wide: float, high: float) -> Sprite2D:
 	s.offset = Vector2(0, -128)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://art/flame.gdshader")
+	m.set_shader_parameter("noise", s.texture)
 	s.material = m
 	to.add_child(s)
 	return s

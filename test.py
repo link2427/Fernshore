@@ -4,7 +4,7 @@ A test is a function in game/tests/*.gd without arguments whose name is listed i
   # parts: wounds, illness, host+join, save1>save2      (+ runs both at once and lets them meet, > one after the other)
 """
 import os, pathlib, re, subprocess, sys, tempfile, time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 root = pathlib.Path(__file__).resolve().parent
 common = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True, text=True).stdout.strip()
 godot = next(p for p in [root / "godot", pathlib.Path(common).parent / "godot"] if p.exists()) / "Godot_v4.8-stable_win64_console.exe"
@@ -37,10 +37,16 @@ for f in sorted((root / "game/tests").glob("*.gd")):
         if not want or f.stem in want or f"{f.stem}:{spec}" in want: jobs.append((f.stem, spec, base + len(jobs)))
 if True:
     subprocess.run([str(godot), "--headless", "--path", str(root / "game"), "--import"], capture_output=True)
+ALONE = ["bot:travel"]      # measures time, so nothing may run beside it
+def told(done):
+    name, ok, n, s, text = done
+    print(f"{'ok  ' if ok else 'FAIL'} {name}  {n} checks  {s:.0f}s" + ("\n" + text if text else ""), flush=True)
+    return not ok
+jobs.sort(key=lambda j: -(j[1].count(">") * 2 + j[1].count("+")))      # the long ones first
 fails = 0
-with ThreadPoolExecutor(5) as pool:
-    for name, ok, n, s, text in pool.map(run, jobs):
-        fails += not ok
-        print(f"{'ok  ' if ok else 'FAIL'} {name}  {n} checks  {s:.0f}s" + ("\n" + text if text else ""), flush=True)
+with ThreadPoolExecutor(7) as pool:
+    for done in as_completed([pool.submit(run, j) for j in jobs if f"{j[0]}:{j[1]}" not in ALONE]): fails += told(done.result())
+for j in jobs:
+    if f"{j[0]}:{j[1]}" in ALONE: fails += told(run(j))
 print("everything works" if not fails else f"{fails} of {len(jobs)} did not work")
 sys.exit(bool(fails))
