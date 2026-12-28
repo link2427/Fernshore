@@ -432,6 +432,29 @@ vec2 beast(vec3 p) {
 	r = pick(r, vec2(ball(side(p - hd, 0.0), vec3(0.056, 0.022, 0.050), 0.019), EYE));
 	return r;
 }
+#elif KIND == 13      // a nest with `show` eggs; 10: only an egg; 11: a tied bundle
+vec2 beast(vec3 p) {
+	vec2 r = vec2(1e3, 0.0);
+	if (show > 10.5) {
+		float d = egg(p, vec3(0, 0.24, 0), vec3(0.42, 0.27, 0.34)) - 0.05 * fbm(p * 7.0);
+		d = smin(d, egg(p, vec3(0.05, 0.50, 0.02), vec3(0.12, 0.11, 0.12)), 0.05);
+		r = pick(r, vec2(d, SOFT));
+		return pick(r, vec2(length(vec2(length(p.xz - vec2(0.05, 0.02)) - 0.10, p.y - 0.44)) - 0.028, DECO));
+	}
+	if (show < 9.5) {
+		for (int i = 0; i < 26; i++) {
+			float a = float(i) * 2.399, k = fract(sin(float(i) * 7.3) * 91.0), l = 0.34 + 0.12 * k; vec3 c = vec3(cos(a), 0, sin(a)) * (0.60 + 0.07 * k) + vec3(0, 0.05 + 0.17 * fract(k * 7.0), 0), t = normalize(vec3(-sin(a) + 0.5 * (k - 0.5), 0.25 * (fract(k * 13.0) - 0.5), cos(a)));
+			r = pick(r, vec2(bone(p, c - t * l, c + t * l, 0.036, 0.022) - 0.008 * noise(p * 30.0), DECO));
+		}
+		r = pick(r, vec2(egg(p, vec3(0, 0.0, 0), vec3(0.62, 0.10, 0.62)) - 0.03 * fbm(p * 14.0), SOFT));
+	}
+	for (int i = 0; i < 3; i++) {
+		if (show < 9.5 && float(i) + 0.5 > show || show > 9.5 && i > 0) break;
+		float a = float(i) * 2.1 + 0.5; vec3 c = show > 9.5 ? vec3(0, 0.24, 0) : vec3(cos(a) * 0.22, 0.22, sin(a) * 0.20), q = p - c; q.xy = rot(0.9 + a) * q.xy; float w = 0.20 - 0.10 * q.y;
+		r = pick(r, vec2(egg(q, vec3(0), vec3(w, 0.265, w)) * 0.8, HORN));
+	}
+	return r;
+}
 #else      // old king: nearly all head and chest, a crown of horns, ridges, old scars
 vec2 beast(vec3 p) {
 	vec3 b = j[0], n = j[1], hd = j[2];
@@ -553,6 +576,10 @@ vec3 paint(float m, vec3 q, vec3 n, out float gloss) {
 	vec3 c = mix(vec3(0.25, 0.20, 0.155), vec3(0.09, 0.082, 0.078), smoothstep(-0.15, 0.15, y)) * (0.5 + 1.0 * noise(vec3(q.x * 40.0, q.y * 40.0, q.z * 14.0)));
 	float sore = smoothstep(0.60, 0.65, fbm(q * 5.5 + 7.0)); gloss = 0.1 + 0.4 * sore;
 	return mix(c, mix(vec3(0.48, 0.13, 0.09), vec3(0.52, 0.47, 0.20), smoothstep(0.66, 0.72, fbm(q * 5.5 + 7.0))), sore * 0.9);
+#elif KIND == 13
+	if (m == HORN) { gloss = 0.35; return mix(vec3(0.62, 0.58, 0.44), vec3(0.28, 0.22, 0.13), smoothstep(0.52, 0.62, noise(q * 19.0))); }
+	if (m == DECO) return mix(vec3(0.15, 0.095, 0.05), vec3(0.36, 0.26, 0.15), noise(q * 24.0));
+	return show > 10.5 ? mix(vec3(0.24, 0.14, 0.075), vec3(0.38, 0.25, 0.14), f) : mix(vec3(0.12, 0.10, 0.05), vec3(0.33, 0.30, 0.13), noise(q * 30.0));
 #elif KIND == 11
 	if (m == HORN) { gloss = 0.4; return vec3(0.12, 0.10, 0.10); }
 	if (m == DECO) return mix(vec3(0.75, 0.16, 0.015), vec3(1.0, 0.48, 0.05), noise(q * vec3(30, 30, 10)));

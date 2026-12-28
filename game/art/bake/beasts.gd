@@ -11,7 +11,7 @@ const ALL := {
 	"thornwall": [1, 256, 4.5, 0.62], "longshade": [2, 448, 5.6, 0.68], "tidejaw": [3, 256, 4.5, 0.58], "palecrest": [4, 208, 3.7, 0.66],
 	"gloomfang": [5, 200, 3.3, 0.64], "skyrake": [6, 224, 4.0, 0.62], "nestrobber": [7, 128, 3.0, 0.68], "mirehorn": [8, 256, 4.2, 0.62],
 	"bellower": [9, 256, 4.3, 0.64], "rotback": [10, 208, 3.4, 0.64], "ashstrider": [11, 224, 3.7, 0.72], "old_king": [12, 384, 4.0, 0.66],
-	"fernback": [0, 208, 3.9, 0.62], "duskrunner": [0, 208, 3.7, 0.66],
+	"nest": [13], "fernback": [0, 208, 3.9, 0.62], "duskrunner": [0, 208, 3.7, 0.66],
 }
 const WIDER := 1.6
 var kind_now := -1
@@ -25,12 +25,23 @@ func _ready() -> void:
 	view.add_child(rect)
 	add_child(view)
 	var a := OS.get_cmdline_user_args()
-	var names: Array = [a[1]] if a.size() > 1 else ALL.keys()
+	var names: Array = ALL.keys() if a.size() < 2 else [a[1]] if ALL[a[1]].size() > 1 and a[1] != "nest" else []
 	for n: String in names:
+		if n == "nest": continue
 		await use(n)
 		if a[0] == "bake": await bake(n)
 		else: await look(n)
+	if a[0] == "bake" and (a.size() == 1 or a[1] == "nest"): await nests()
 	get_tree().quit()
+
+func nests() -> void:
+	await use("nest")
+	for k: Array in [["nest0", 0.0], ["nest1", 1.0], ["nest2", 2.0], ["nest3", 3.0], ["nest_egg", 10.0], ["nest_bundle", 11.0]]:
+		for l in 3:
+			var p := {"open": 0.0, "show": k[1], "lie": 0.0, "yaw": 0.4, "layer": l, "cell": 2.1 * (WIDER if l == 2 else 1.0), "foot": 0.62}
+			var im := await take(Vector2i.ONE * [128, 64, 72][l], p)
+			im.save_png("res://art/%s%s.png" % [k[0], ["", "_n", "_shadow"][l]])
+	print("nests")
 
 func use(n: String) -> void:
 	var k: int = ALL[n][0]

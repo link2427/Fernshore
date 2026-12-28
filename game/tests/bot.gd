@@ -51,7 +51,7 @@ func gather(kind: String, item: String, n: int) -> void:
 
 func calm() -> void:      # no predators while other things are being tested
 	for a: Actor in main.actors.values():
-		if a.kind == "duskrunner": main.drop_actor(a.id)
+		if a.kind not in ["player", "fernback"]: main.drop_actor(a.id)
 	main.animals.refill = 9999.0
 
 func common() -> void:

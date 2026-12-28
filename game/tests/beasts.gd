@@ -1,0 +1,666 @@
+extends "res://tests/bot.gd"
+# parts: kinds, senses, herds, pack, warn, wounds, shooting, bodies, named, traps, thieves, water, tracks, tame, life, king, keep1>keep2, see1+see2, many
+## How the animals behave. --bot=beasts:gallery (in a window) puts all of them in a row for a picture.
+
+var spot := Vector2.ZERO
+var start_day := 5
+
+## An island without animals, by day, on open ground, with a player who cannot be starved
+func open(n := 4242) -> void:
+	main.host_game("Hosty", n)
+	main.days = start_day
+	main.clock = 0.45
+	empty()
+	main.animals.refill = 99999.0
+	main.mod.hunt.king = {"at": Vector2(9e6, 9e6), "to": Vector2(9e6, 9e6), "hp": 900.0, "name": "Nobody", "roar": 99999.0, "mind": {}, "dead": 0.0}
+	spot = clearing()
+	await stand(spot)
+
+func empty() -> void:
+	for a: Actor in main.actors.values():
+		if a.kind != "player": main.drop_actor(a.id)
+	main.animals.stored.clear()
+
+func clearing() -> Vector2:
+	var best := Vector2.ZERO
+	var most := INF
+	for i in 700:
+		var p: Vector2 = main.island.land_near(main.animals.rng, main.island.start * 0.97, 100.0, 5000.0)
+		if p == Vector2.INF or main.island.ground(p) != Island.GRASS or main.island.can_drink(p): continue
+		var n := 0.0
+		for k in 8:
+			for far: float in [200.0, 420.0]:
+				var g: int = main.island.ground(p + Vector2.from_angle(k * TAU / 8.0) * far)
+				if g not in [Island.GRASS, Island.FOREST]: n += 60.0
+		n += main.island.near(p, 300.0).size()
+		if n < most:
+			most = n
+			best = p
+	return best
+
+func put(kind: String, at: Vector2, age := 5.0) -> Actor:
+	var a: Actor = main.animals.make(kind, spot + at, age)
+	a.mind.bold = 0.0
+	a.mind.male = false
+	main.animals._count_all()
+	return a
+
+func watch(test: Callable, limit := 10.0) -> bool:
+	return await until(test, limit)
+
+func done() -> void:
+	main.stop()
+	Saves.erase(main.number)
+	print("[%s] failures: " % part, fails)
+	get_tree().quit()
+
+func kinds() -> void:
+	await open()
+	check("all kinds are registered", Species.ORDER.all(func(k: String) -> bool: return Actor.FULL.has(k) and Actor.PICTURE.has(k) and Actor.STEPS.has(k)))
+	check("all have pictures", Species.ORDER.all(func(k: String) -> bool: return ["", "_n", "_shadow", "_more", "_more_n", "_more_shadow"].all(func(e: String) -> bool: return ResourceLoader.exists("res://art/%s%s.png" % [k, e]))))
+	check("everything they give is an item", Species.ORDER.all(func(k: String) -> bool: return Species.ALL[k].loot.keys().all(func(i: String) -> bool: return Items.NAMES.has(i))))
+	var i := 0
+	for k: String in Species.ORDER:
+		put(k, Vector2.from_angle(i * TAU / 14.0) * 380.0)
+		i += 1
+	main.me.hp = 100.0
+	for t in 40:
+		main.me.hp = 100.0
+		main.me.dead = false
+		await wait(0.1)
+	check("fourteen live side by side", main.actors.values().filter(func(a: Actor) -> bool: return a.kind != "player").size() >= 13)
+	main.mod.rules.mode = "peaceful"
+	empty()
+	put("duskrunner", Vector2(90, 0))
+	put("mirehorn", Vector2(-120, 0))
+	main.me.hp = 100.0
+	main.clock = 0.98
+	await wait(5.0)
+	check("peaceful means peaceful", main.me.hp >= 99.0, main.me.hp)
+	await done()
+
+func senses() -> void:
+	await open()
+	var animals: Animals = main.animals
+	var a := put("fernback", Vector2(180, 0))
+	a.mind.wait = 99.0
+	a.turn = 4
+	main.mod.sky.wind = Vector2.ZERO
+	main.me.moving = true
+	var plain: float = animals.notices(a, main.me)
+	main.me.traits["crouch"] = true
+	var low: float = animals.notices(a, main.me)
+	check("crouching hides", plain > 0.2 and low < plain * 0.5, [plain, low])
+	a.turn = 0
+	main.me.traits.erase("crouch")
+	main.me.moving = false
+	var behind: float = animals.notices(a, main.me)
+	check("not seen from behind", behind < 0.1, behind)
+	main.mod.sky.wind = Vector2(1, 0)
+	var smelled: float = animals.notices(a, main.me)
+	check("the wind carries your smell", smelled > behind + 0.2, smelled)
+	main.me.traits["mud"] = true
+	check("mud covers it", animals.notices(a, main.me) < 0.05)
+	main.me.traits.erase("mud")
+	main.mod.sky.wind = Vector2.ZERO
+	var g := put("gloomfang", Vector2(0, 220))
+	g.mind.wait = 99.0
+	main.me.moving = false
+	main.me.running = false
+	var quiet: float = animals.notices(g, main.me)
+	main.me.moving = true
+	main.me.running = true
+	check("the blind one hears you run, not stand", quiet <= 0.0 and animals.notices(g, main.me) > 0.4, animals.notices(g, main.me))
+	a.mind.eyes = 2      # left eye gone
+	a.turn = 0
+	main.me.moving = true
+	main.me.running = false
+	main.me.position = a.position + Vector2(90, -110)
+	var blind: float = animals.notices(a, main.me)
+	main.me.position = a.position + Vector2(90, 110)
+	check("a lost eye is a blind side", animals.notices(a, main.me) > blind + 0.1, [blind, animals.notices(a, main.me)])
+	check("danger is felt", main.mod.hunt.danger_near(g.position + Vector2(50, 0)) > 0.6 and main.mod.hunt.danger_near(g.position + Vector2(5000, 0)) == 0.0)
+	await done()
+
+func herds() -> void:
+	await open()
+	var all := []
+	for i in 5:
+		var a := put("fernback", Vector2(330 + i * 35, (i % 3) * 40 - 40))
+		a.mind.herd = 77
+		all.append(a)
+	var far: Array = all.map(func(a: Actor) -> float: return a.position.distance_to(spot))
+	await wait(1.0)
+	check("one keeps watch", all.filter(func(a: Actor) -> bool: return main.animals._sentry(a)).size() == 1)
+	main.me.running = true
+	main.me.moving = true
+	await stand(all[0].position - Vector2(70, 0))
+	check("the whole herd runs", await watch(func() -> bool: return all.all(func(a: Actor) -> bool: return a.mind.panic > 0.0), 4.0))
+	await wait(2.5)
+	check("away from me", range(5).filter(func(i: int) -> bool: return all[i].position.distance_to(main.me.position) > 200.0).size() >= 4)
+	empty()
+	main.mod.sky.season = Weather.SPRING
+	await stand(spot + Vector2(0, -900))
+	var b := put("fernback", Vector2(0, 0))
+	var c := put("fernback", Vector2(90, 0))
+	for x: Actor in [b, c]:
+		x.mind.male = true
+		x.mind.herd = 5
+	main.animals._duel(b, c)
+	await wait(1.0)
+	check("bulls fight in spring", b.mind.do == "fight" and c.mind.do == "fight")
+	check("and one gives up", await watch(func() -> bool: return b.mind.do == "flee" or c.mind.do == "flee", 14.0))
+	empty()
+	var bell := put("bellower", Vector2(300, 0))
+	var asleep := put("thornwall", Vector2(900, 300))
+	asleep.mind.do = "sleep"
+	asleep.mind.sleepy = 99.0
+	main.animals._count_all()
+	main.animals._alarm(bell, main.me)
+	check("the alarm wakes everything", asleep.mind.do != "sleep")
+	await done()
+
+func pack() -> void:
+	await open()
+	main.clock = 0.98
+	main.me.hp = 100.0
+	var all := []
+	for i in 3:
+		var a := put("duskrunner", Vector2(-300, i * 50 - 50))
+		a.mind.herd = 9
+		a.turn = 0
+		all.append(a)
+	var ring := [false]
+	var hurt_me := await watch(func() -> bool:
+		var way: Array = all.map(func(a: Actor) -> float: return (a.position - main.me.position).angle())
+		if absf(angle_difference(way[0], way[1])) > 1.2 and absf(angle_difference(way[1], way[2])) > 1.2: ring[0] = true
+		return main.me.hp < 70.0, 22.0)
+	check("the pack comes", hurt_me, main.me.hp)
+	check("from several sides", ring[0])
+	# a fire holds them off, less and less as it dies
+	main.me.hp = 100.0
+	await stand(spot)
+	main._set_fire(900, spot + Vector2(20, 0), 300.0)
+	main.animals._count_all()
+	for a: Actor in all: a.position = spot + Vector2.from_angle(a.id) * 260.0
+	await wait(3.0)
+	main.me.hp = 100.0
+	var close := INF
+	for i in 40:
+		for a: Actor in all: close = minf(close, a.position.distance_to(spot + Vector2(20, 0)))
+		await wait(0.1)
+	check("fire keeps them out", close > 105.0 and main.me.hp > 95.0, close)
+	main.fires[900].fuel = 12.0
+	await wait(3.0)
+	var near_by := INF
+	for i in 30:
+		for a: Actor in all: near_by = minf(near_by, a.position.distance_to(spot + Vector2(20, 0)))
+		await wait(0.1)
+	check("a dying one lets them closer", near_by < close, near_by)
+	await done()
+
+func warn() -> void:
+	await open()
+	var a := put("mirehorn", Vector2(-108, 0))
+	a.turn = 0
+	check("it warns first", await watch(func() -> bool: return a.mind.do == "threat" or a.traits.get("pose", 0) == 2, 4.0))
+	check("then charges", await watch(func() -> bool: return a.mind.do == "charge", 9.0), [a.mind.do, a.mind.mad, a.mind.tired, a.position.distance_to(main.me.position)])
+	main.me.bag["spear"] = 1
+	main.me.hold = "spear"
+	a.mind.do = "idle"
+	a.mind.mad = 20.0
+	a.mind.bluffed = true
+	a.mind.tired = 0.0
+	a.position = spot + Vector2(-200, 0)
+	await stand(spot)
+	main.me.hp = 100.0
+	main.ask("hunt_brace", [true, PI])
+	var hp := a.hp
+	check("a braced spear stops it", await watch(func() -> bool: return a.hp < hp - 40.0, 8.0), a.hp)
+	check("and I am whole", main.me.hp > 90.0, main.me.hp)
+	main.ask("hunt_brace", [false, 0.0])
+	# rolling aside
+	main.ask("hunt_dodge")
+	var h: float = main.me.hp
+	main.animals._land(a, main.me, true)
+	check("a roll gets me out of the way", main.me.hp == h)
+	await wait(0.6)
+	a.position = main.me.position + Vector2(-40, 0)
+	main.animals._land(a, main.me, true)
+	check("standing still does not", main.me.hp < h, main.me.hp)
+	await done()
+
+func wounds() -> void:
+	await open()
+	var animals: Animals = main.animals
+	var a := put("bellower", Vector2(60, 0))
+	a.mind.wait = 99.0
+	a.turn = 0
+	check("parts", animals.part_at(a, Vector2(48, 0)) in ["head", "eye"] and animals.part_at(a, Vector2(-50, 0)) == "tail" and animals.part_at(a, Vector2(2, 0)) == "body", [animals.part_at(a, Vector2(48, 0)), animals.part_at(a, Vector2(-50, 0)), animals.part_at(a, Vector2(2, 0))])
+	animals.hurt(a, 25.0, main.me, {"part": "leg"})
+	check("a hit leg limps", a.traits.get("limp", 0.0) > 0.1 and a.mind.blood > 0.05, a.traits)
+	animals.hurt(a, 15.0, main.me, {"part": "eye"})
+	check("a hit eye is gone", a.traits.get("eyes", 3) in [1, 2])
+	var t := put("thornwall", Vector2(0, 100))
+	t.mind.wait = 99.0
+	animals.hurt(t, 20.0, main.me, {"part": "body"})
+	check("armour holds", t.hp > 210.0, t.hp)
+	var hp := a.hp
+	a.mind.wait = 0.0
+	await wait(3.0)
+	check("it bleeds", a.hp < hp, a.hp)
+	# a blow with a tool lands on the part aimed at
+	empty()
+	var f := put("fernback", Vector2(40, 0))
+	f.turn = 0
+	f.mind.stuck = 9.0
+	main.me.bag["spear"] = 1
+	main.me.hold = "spear"
+	await stand(spot)
+	f.position = main.me.position + Vector2(20, 0)
+	main.me.wind = 100.0
+	main.swing_at(Vector2(60, 0))
+	await wait(0.2)
+	check("a spear to the head", f.hp < 45.0 - 28.0, f.hp)
+	check("costs breath", main.me.wind < 99.0)
+	await done()
+
+func shooting() -> void:
+	await open()
+	var guns := {"bow": "arrow", "sling": "stone", "atlatl": "dart", "bola": "bola", "blowgun": "poison_dart"}
+	check("they exist", guns.keys().all(func(k: String) -> bool: return Items.DATA.get(k, {}).has("ranged") and Items.TOOLS.has(k) or k == "bola"), Items.DATA.get("bola"))
+	for g: String in guns:
+		empty()
+		var a := put("bellower", Vector2(150, 0))
+		a.turn = 0
+		a.mind.wait = 999.0
+		a.mind.stuck = 0.0
+		var ammo: String = Items.DATA[g].ranged.ammo
+		main.me.bag = {g: 1}
+		main.me.bag[ammo] = 6
+		main.me.hold = g
+		main.me.busy = 0.0
+		for i in 5:
+			if a.hp < 120.0 and (g != "bola" or a.mind.stuck > 0.0): break
+			a.position = spot + Vector2(150, 0)
+			main.mod.hunt.shoot(Vector2(150, 0), 1.0, true)
+			await wait(0.65)
+		check(g + " hits", a.hp < 120.0, a.hp)
+		if g == "bola": check("and ties its legs", a.mind.stuck > 1.0)
+		if g == "blowgun": check("and poisons", a.mind.poison > 1.0)
+		check(g + " uses what it shoots", main.me.bag.get(ammo, 0) < 6)
+	check("nothing left in the air", await watch(func() -> bool: return main.mod.hunt.shots.is_empty(), 3.0))
+	await done()
+
+func bodies() -> void:
+	await open()
+	var a := put("thornwall", Vector2(20, 0))
+	main.animals.hurt(a, 9999.0, main.me, {"kind": "poison"})
+	check("dead", a.dead)
+	main.me.bag = {}
+	main.me.hold = ""
+	for i in 12:
+		main.ask("use")
+		await wait(0.45)
+	check("bare hands get the meat", have("raw_meat") == 6 and have("bone") == 0, main.me.bag)
+	check("the rest needs a blade", main.in_reach(main.me).get("say", "") == "Needs a blade", main.in_reach(main.me))
+	main.me.bag["axe"] = 1
+	main.me.hold = "axe"
+	var id := a.id
+	for i in 18:
+		if not main.actors.has(id): break
+		main.ask("use")
+		await wait(0.45)
+	check("a blade gets everything", have("bone") > 0 and have("sinew") > 0 and have("animal_fat") > 0 and not main.actors.has(id), main.me.bag)
+	# others eat too
+	var b := put("fernback", Vector2(500, 0))
+	main.animals.hurt(b, 999.0, main.me)
+	var r := put("rotback", Vector2(700, 0))
+	r.mind.full = -10.0
+	var left := b.meat
+	check("a rotback finds the body", await watch(func() -> bool: return r.mind.do == "eat", 12.0), r.mind.do)
+	check("and eats", await watch(func() -> bool: return b.meat < left, 14.0))
+	await done()
+
+func named() -> void:
+	await open()
+	var a := put("duskrunner", Vector2(60, 0))
+	main.animals.hurt(a, 52.0, main.me, {"part": "body"})
+	check("it runs", a.mind.do == "flee", a.hp)
+	a.mind.blood = 0.0
+	a.mind.fled = 1.0
+	a.position = spot + Vector2(900, 0)
+	check("and gets a name", await watch(func() -> bool: return a.mind.name != "", 6.0), a.mind.name)
+	check("scars and a memory", a.mind.scars == 1 and a.mind.known.has("Hosty") and a.traits.has("name"), a.mind.known)
+	var p: Array = main.animals.pack(a)
+	main.drop_actor(a.id)
+	main.animals.put_back(p)
+	var b: Actor = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "duskrunner")[0]
+	check("kept", b.mind.name == p[7].name and b.mind.known.has("Hosty") and b.traits.name == b.mind.name)
+	await done()
+
+func traps() -> void:
+	await open()
+	for k: String in ["snare", "pit", "deadfall", "spikes"]:
+		empty()
+		var had := Objects.KINDS.has(k)
+		if not had: Objects.KINDS[k] = {}
+		var a := put("fernback", Vector2(300, 0))
+		a.mind.wait = 99.0
+		var hp := a.hp
+		main.mod.objects.add(k, a.position)
+		check(k + " works", await watch(func() -> bool: return a.mind.stuck > 0.0 or a.dead, 3.0), a.mind.stuck)
+		if k != "snare": check("and hurts", a.hp < hp, a.hp)
+	await done()
+
+func thieves() -> void:
+	await open()
+	main.me.bag = {"raw_meat": 3, "berries": 5}
+	main.clock = 0.02
+	var a := put("nestrobber", Vector2(-170, 0))
+	a.mind.full = -30.0
+	main.me.turn = 0
+	check("it steals", await watch(func() -> bool: return a.mind.carry != "", 10.0), [a.mind.do, main.me.bag])
+	check("something of mine", have("raw_meat") + have("berries") == 7, main.me.bag)
+	var before: int = main.mod.objects.of("laid").size()
+	main.animals.hurt(a, 5.0, main.me)
+	check("a hit makes it drop that", a.mind.carry == "" and main.mod.objects.of("laid").size() == before + 1)
+	main.clock = 0.45
+	empty()
+	var s := put("skyrake", Vector2(250, 0))
+	s.mind.full = -30.0
+	check("a skyrake flies", await watch(func() -> bool: return s.traits.get("alt", 0) == 1, 4.0))
+	check("and takes meat", await watch(func() -> bool: return s.mind.carry == "raw_meat", 16.0), s.mind.do)
+	await done()
+
+func water() -> void:
+	await open()
+	var q: Vector3 = main.island.pond_near(spot)
+	var mid := Vector2(q.x, q.y)
+	spot = mid
+	await stand(mid + Vector2(0, q.z + 700.0))
+	var a := put("tidejaw", Vector2.ZERO)
+	a.mind.full = 0.0
+	await wait(2.0)
+	check("it waits under water", a.traits.has("hid"), a.mind.do)
+	var edge := mid
+	for i in 80:
+		edge = mid + Vector2(0, i * 5.0)
+		if main.island.walkable(edge): break
+	main.me.hp = 100.0
+	main.me.position = edge + Vector2(0, 8)
+	check("and takes who comes to drink", await watch(func() -> bool: return main.me.hp < 90.0, 9.0), [main.me.hp, a.mind.do])
+	main.me.position = edge + Vector2(0, 700)
+	await wait(6.0)
+	check("but stays near the water", a.position.distance_to(mid) < 330.0)
+	await done()
+
+func tracks() -> void:
+	await open()
+	var a := put("mirehorn", Vector2(500, 0))
+	a.mind.do = "walk"
+	a.mind.way = Vector2.RIGHT
+	a.mind.pace = 60.0
+	a.mind.wait = 99.0
+	a.mind.blood = 0.5
+	await wait(5.0)
+	var t: Tracks = main.mod.tracks
+	check("footprints stay", t.all.values().filter(func(p: Array) -> bool: return p[0] == "mirehorn").size() >= 3, t.all.size())
+	main.drop_actor(a.id)
+	var clear: Array = t.all.values().filter(func(x: Array) -> bool: return x[0] == "mirehorn" and main.island.near(x[1], 75.0).is_empty())
+	check("one away from the bushes", not clear.is_empty())
+	var p: Array = clear[0] if not clear.is_empty() else t.all.values()[0]
+	await stand(p[1])
+	main.ask("hunt_crouch", true)
+	await wait(0.2)
+	check("they can be read", main.in_reach(main.me).get("do", "") == "track", main.in_reach(main.me))
+	main.ask("use")
+	await wait(0.3)
+	check("a card says what", t.card != null and t.follow == p[8])
+	main.ask("hunt_crouch", false)
+	await done()
+
+func tame() -> void:
+	await open()
+	var a := put("bellower", Vector2(70, 0))
+	main.me.bag = {"berries": 40, "stone": 5}
+	main.ask("hunt_crouch", true)
+	a.mind.trust = {"Hosty": 0.4}      # it has been fed before
+	for i in 12:
+		if not a.mind.tame.is_empty(): break
+		main.me.position = a.position + Vector2(-50, 0)
+		main.me.goal = main.me.position
+		main.ask("use")
+		await wait(0.5)
+	check("fed until it trusts me", a.mind.tame.get("owner", "") == "Hosty" and a.traits.get("tame", "") == "Hosty", [a.mind.trust, a.mind.do])
+	main.ask("hunt_crouch", false)
+	a.mind.tame.points = 9
+	main.ask("taming_train", [a.id, "ride"])
+	main.ask("taming_train", [a.id, "carry"])
+	main.ask("taming_train", [a.id, "hunt"])
+	check("learns what it can", a.mind.tame.learnt == ["ride", "carry"], a.mind.tame.learnt)
+	main.ask("taming_load", [a.id, "stone", 3])
+	check("carries", a.mind.tame.load.get("stone", 0) == 3 and have("stone") == 2)
+	main.ask("taming_load", [a.id, "stone", 99])
+	main.ask("taming_load", [a.id, "stone", -99])
+	check("and gives back", have("stone") == 5 and a.mind.tame.load.is_empty(), main.me.bag)
+	await stand(spot + Vector2(-500, 0))
+	check("follows", await watch(func() -> bool: return a.position.distance_to(main.me.position) < 160.0, 10.0), a.position.distance_to(main.me.position))
+	main.ask("taming_ride", [a.id])
+	await wait(0.3)
+	check("I ride it", main.me.traits.get("ride", 0) == a.id and main.mod.taming.speed(main.me) > 1.1)
+	main.me.position += Vector2(200, 0)
+	await wait(0.4)
+	check("it is under me", a.position.distance_to(main.me.position) < 5.0)
+	main.hud.toggle_screen("animals")
+	await wait(0.7)
+	check("the list shows it", main.mod.taming.mine.size() == 1 and main.hud.open == "animals")
+	main.hud.close_screen()
+	main.ask("taming_ride", [a.id])
+	main.ask("taming_order", [a.id, "stay"])
+	await stand(spot + Vector2(900, 0))
+	await wait(2.0)
+	check("stays when told", a.position.distance_to(main.me.position) > 700.0)
+	main.animals.hurt(a, 999.0, null)
+	# from an egg
+	main.me.bag = {"egg_duskrunner": 1}
+	main._set_fire(901, main.me.position + Vector2(30, 0), 300.0)
+	main.ask("taming_warm", ["egg_duskrunner"])
+	await wait(0.2)
+	check("egg by the fire", main.mod.objects.of("nest").size() == 1 and have("egg_duskrunner") == 0)
+	main.mod.objects.of("nest")[0].data.left = 1.0
+	check("it hatches, mine", await watch(func() -> bool: return main.actors.values().any(func(x: Actor) -> bool: return x.kind == "duskrunner" and x.mind.tame.get("owner", "") == "Hosty" and x.traits.size < 0.5), 9.0))
+	var d: Array = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "duskrunner")
+	if not d.is_empty():
+		d[0].mind.age = 3.0
+		d[0].mind.tame.learnt = ["guard"]
+		var foe := put("duskrunner", Vector2(900, 140))
+		foe.mind.herd = 0
+		check("it guards me", await watch(func() -> bool: return foe.hp < 70.0, 12.0), [d[0].mind.do, foe.mind.do])
+	await done()
+
+func life() -> void:
+	await open()
+	var a := put("fernback", Vector2(420, 0))
+	var b := put("fernback", Vector2(470, 0))
+	b.mind.male = true
+	main.mod.objects.add("nest", spot + Vector2(420, 60), {"kind": "fernback", "eggs": 2, "left": 2.0, "herd": 3, "mother": a.id})
+	check("eggs hatch", await watch(func() -> bool: return main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "fernback" and x.mind.age < 1.0).size() == 2, 9.0))
+	var y: Actor = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "fernback" and x.mind.age < 1.0)[0]
+	var small: float = y.traits.size
+	y.mind.age = 1.99
+	await wait(1.5)
+	check("and grow", y.traits.get("size", 1.0) > small + 0.3, y.traits.get("size", 1.0))
+	for i in 9: main.animals.hurt(put("fernback", Vector2(300, i * 10)), 999.0, main.me)
+	check("hunting leaves fewer", main.animals.people_of("fernback", spot) < 0.3 and main.animals.hunger_of(spot) > 0.4, main.animals.people_of("fernback", spot))
+	main.animals.recover(main.DAY * 3.0)
+	check("which grows back slowly", main.animals.people_of("fernback", spot) > 0.3 and main.animals.people_of("fernback", spot) < 0.6)
+	var c := put("ashstrider", Vector2(-400, 0))
+	c.mind.wait = 99.0
+	main.mod.objects.add("nest", spot + Vector2(10, 0), {"kind": "ashstrider", "eggs": 3, "left": 900.0})
+	await stand(spot)
+	main.ask("use")
+	await wait(0.3)
+	check("an egg taken", have("egg_ashstrider") == 1, main.me.bag)
+	await done()
+
+func king() -> void:
+	main.host_game("Hosty", 4242)
+	main.days = 5
+	var h: Hunt = main.mod.hunt
+	check("there is one king", h.king.has("name") and h.king.at.distance_to(main.island.start) > 5000.0, h.king)
+	empty()
+	main.animals.refill = 9999.0
+	var from: Vector2 = h.king.at
+	await wait(3.0)
+	check("he walks his land unseen", h.king.at.distance_to(from) > 20.0)
+	main.me.position = main.animals.spot("old_king", h.king.at, 1400.0, 1900.0)
+	main.me.goal = main.me.position
+	check("and is there when you come", await until(func() -> bool: return h.king.has("id") and main.actors.has(h.king.id), 8.0))
+	var a: Actor = main.actors.get(h.king.get("id", 0))
+	if a:
+		main.animals.hurt(a, 100.0, null)
+		main.me.position += Vector2(9000, 0)
+		main.animals.refill = 0.0
+		check("he goes on without you", await until(func() -> bool: return not h.king.has("id"), 5.0))
+		check("and stays hurt", h.king.hp < 1090.0, h.king.hp)
+	await done()
+
+func keep1() -> void:
+	for i in Saves.all(): Saves.erase(i.n)
+	await open(777)
+	var a := put("thornwall", Vector2(500, 0))
+	main.mod.taming.own(a, "Hosty")
+	a.mind.name = "Moss"
+	a.mind.tame.learnt = ["carry"]
+	a.mind.tame.load = {"stone": 4}
+	a.mind.tame.order = "stay"
+	var b := put("duskrunner", Vector2(900, 0))
+	b.mind.name = "Ashjaw"
+	b.mind.known = {"Hosty": 1.0}
+	b.mind.scars = 2
+	main.animals.fewer("fernback", spot, 0.7)
+	main.mod.objects.add("nest", spot + Vector2(0, 300), {"kind": "bellower", "eggs": 2, "left": 400.0})
+	main.mod.hunt.king.name = "Coldtooth"
+	main.me.position = spot + Vector2(20000, 0)      # everybody goes to wait
+	main.animals.refill = 0.0
+	await wait(0.5)
+	check("they wait where they were", main.animals.stored.values().any(func(l: Array) -> bool: return not l.is_empty()))
+	main.me.position = spot
+	main.stop()
+	print("[keep1] failures: ", fails)
+	get_tree().quit()
+
+func keep2() -> void:
+	main.host_game("Hosty", 0, Saves.all()[0].n)
+	main.animals.refill = 0.0
+	var by := func(n: String) -> Array: return main.actors.values().filter(func(a: Actor) -> bool: return a.mind.get("name", "") == n)
+	check("my animal is there", await until(func() -> bool: return by.call("Moss").size() == 1, 8.0))
+	if fails == 0:
+		var a: Actor = by.call("Moss")[0]
+		check("with its load and lessons", a.mind.tame.load == {"stone": 4} and a.mind.tame.learnt == ["carry"] and a.mind.tame.owner == "Hosty", a.mind.tame)
+	check("so is the one that got away", by.call("Ashjaw").size() == 1 and by.call("Ashjaw")[0].mind.scars == 2)
+	check("the land remembers", main.animals.people_of("fernback", main.me.position) < 0.4)
+	check("the nest", main.mod.objects.of("nest").size() >= 1)
+	check("the king", main.mod.hunt.king.name == "Coldtooth")
+	await done()
+
+func see1() -> void:
+	await open(4242)
+	check("friend joined", await until(func() -> bool: return main.players().size() == 2, 20.0))
+	var f: Actor = main.players()[1]
+	await wait(1.0)
+	spot = f.position
+	var a := put("longshade", Vector2(400, 0), 1.0)
+	a.mind.name = "Longneck"
+	main.animals.ready(a)
+	var s := put("skyrake", Vector2(-300, 0))
+	var t := put("bellower", Vector2(200, 100))
+	main.mod.taming.own(t, f.title)
+	t.mind.tame.learnt = ["ride"]
+	main.give(f, "sling", 1)
+	main.give(f, "stone", 3)
+	main.tell_stats(f)
+	check("friend rides", await until(func() -> bool: return f.traits.has("ride"), 15.0))
+	check("friend shoots", await until(func() -> bool: return main.mod.hunt.next_shot > 1, 15.0))
+	check("friend left", await until(func() -> bool: return main.players().size() == 1, 25.0))
+	check("nobody is left riding", await until(func() -> bool: return not t.mind.tame.has("rider"), 3.0))
+	await done()
+
+func see2() -> void:
+	await wait(3.0)
+	main.join_game("Buddy", "127.0.0.1")
+	check("in the world", await until(func() -> bool: return main.playing, 15.0))
+	var find := func(k: String) -> Actor:
+		for a: Actor in main.actors.values():
+			if a.kind == k: return a
+		return null
+	check("sees the giant", await until(func() -> bool: return find.call("longshade") != null and find.call("longshade").traits.has("name"), 15.0))
+	var g: Actor = find.call("longshade")
+	if g: check("young, so smaller", g.traits.get("size", 1.0) < 0.9 and g.scale.x < 0.9, g.traits)
+	check("sees it fly", await until(func() -> bool: return find.call("skyrake") != null and find.call("skyrake").get_meta("alt", 0.0) > 50.0, 10.0))
+	check("sees footprints", await until(func() -> bool: return not main.mod.tracks.all.is_empty(), 15.0))
+	check("knows it is mine", await until(func() -> bool: return main.mod.taming.mine.size() == 1, 5.0), main.mod.taming.mine)
+	var b: Actor = find.call("bellower")
+	if b:
+		await stand(b.position + Vector2(0, 20))
+		main.ask("taming_ride", [b.id])
+		check("rides", await until(func() -> bool: return main.me.traits.has("ride"), 4.0))
+		await wait(0.3)
+		check("on top of it", b.position.distance_to(main.me.position) < 4.0)
+		main.ask("taming_ride", [b.id])
+	await wait(0.5)
+	main.ask("hunt_shoot", [Vector2(100, 0), 1.0, false])
+	await wait(0.5)
+	check("no shot with an empty hand", main.mod.hunt.shots.is_empty())
+	check("got a sling", await until(func() -> bool: return have("sling") == 1, 4.0))
+	main.ask("hold", "sling")
+	await wait(0.3)
+	main.ask("hunt_shoot", [Vector2(100, 0), 1.0, false])
+	check("sees the stone fly", await until(func() -> bool: return not main.mod.hunt.shots.is_empty(), 3.0))
+	print("[see2] failures: ", fails)
+	main.ask("hunt_shoot", [Vector2.INF, 1.0, false])
+	await wait(1.0)
+	main.stop()
+	get_tree().quit()
+
+## Two hundred animals at once
+func many() -> void:
+	await open()
+	for i in 200: put(Species.ORDER[i % 13], Vector2.from_angle(i * 2.4) * (300.0 + i * 11.0))
+	main.me.hp = 100.0
+	var worst := 0
+	var sum := 0
+	for i in 200:
+		var t := Time.get_ticks_usec()
+		main.animals.step(0.016)
+		var n := Time.get_ticks_usec() - t
+		main.me.hp = 100.0
+		main.me.dead = false
+		worst = maxi(worst, n)
+		sum += n
+		if i % 10 == 0: await get_tree().process_frame
+	check("thinks fast enough", sum / 200 < 6000, "average %.2f ms, worst %.1f ms" % [sum / 200000.0, worst / 1000.0])
+	await done()
+
+## All of them in a row, to look at
+func gallery() -> void:
+	await open()
+	main.mod.rules.mode = "peaceful"
+	main.hud.hide()
+	main.camera.zoom = Vector2.ONE * 1.0
+	for page in 3:
+		empty()
+		var list: Array = [["fernback", "duskrunner", "nestrobber", "palecrest", "rotback", "gloomfang", "ashstrider"], ["thornwall", "mirehorn", "bellower", "tidejaw", "skyrake"], ["longshade", "old_king"]][page]
+		for i in list.size():
+			for r in 2:
+				var wide: float = [150.0, 220.0, 420.0][page]
+				var a := put(list[i], Vector2((i - (list.size() - 1) / 2.0) * wide, (r - 0.5) * [170.0, 210.0, 300.0][page]))
+				a.mind.wait = 999.0
+				a.turn = [1, 3][r] if i % 2 == 0 else [5, 0][r]
+				if r == 1: main.animals.pose(a, 1 + i % 3)
+		main.me.position = spot + Vector2(0, 60)
+		await wait(1.2)
+		await shot("gallery%d" % page)
+	main.clock = 0.0
+	await done()

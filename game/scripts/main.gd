@@ -37,6 +37,7 @@ var camera := Camera2D.new()
 var hud: Hud
 var animals: Animals
 var send_wait := 0.0
+var sent := 0
 var stat_wait := 0.0
 var use_wait := 0.0
 var hint := ""
@@ -137,7 +138,7 @@ func save() -> bool:
 	for f: int in fires: burning.append([f, fires[f].position, fires[f].fuel, fires[f].get_meta("cold", 0.0)])
 	var beasts := []
 	for a: Actor in actors.values():
-		if a.kind != "player": beasts.append([a.kind, a.position, a.hp, a.dead, a.meat, a.back, a.mind.full])
+		if a.kind != "player": beasts.append(animals.pack(a))
 	var friends := left_behind.duplicate(true)
 	for a: Actor in players():
 		if a != me: friends[a.title] = pack_player(a)
@@ -281,7 +282,7 @@ func moved(at: Vector2, turn: int, moving: bool, running: bool) -> void:
 	a.running = running and moving
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func snapshot(time: float, day: int, list: Array) -> void:
+func snapshot(time: float, day: int, list: Array, herd := PackedInt32Array(), whole := true) -> void:
 	if not playing: return
 	clock = time
 	days = day
@@ -301,8 +302,22 @@ func snapshot(time: float, day: int, list: Array) -> void:
 		if a.body and not a.local:
 			a.body.fat = e[9]
 			a.body.muscle = e[10]
+	for i in range(0, herd.size(), 5):      # animals: id, x, y, flags and kind, health
+		var id := herd[i]
+		seen[id] = true
+		var f := herd[i + 3]
+		var a: Actor = actors.get(id)
+		if a == null or a.kind != Species.ORDER[f >> 8]:
+			if a: drop_actor(id)
+			a = add_actor(id, Species.ORDER[f >> 8], Vector2(herd[i + 1], herd[i + 2]))
+		a.goal = Vector2(herd[i + 1], herd[i + 2])
+		a.turn = f & 7
+		a.moving = f & 8 != 0
+		a.dead = f & 16 != 0
+		a.running = f & 32 != 0
+		a.hp = herd[i + 4]
 	for id: int in actors.keys():
-		if not seen.has(id) and actors[id] != me: drop_actor(id)
+		if not seen.has(id) and actors[id] != me and (whole or actors[id].kind == "player"): drop_actor(id)
 
 ## The host handles what a player wants to do. Nothing in `data` is trusted.
 func _asked(from: int, what: String, data: Variant) -> void:
@@ -540,11 +555,11 @@ func _hit(a: Actor, aim: Vector2) -> void:
 	var near: float = tool[1]
 	for b: Actor in actors.values():
 		if b.kind == "player" or b.dead: continue
-		var d := b.position - a.position
+		var d := (b.position - a.position).limit_length(maxf(1.0, b.position.distance_to(a.position) - animals.wide(b) * 0.8))      # up to its side, not its middle
 		if d.length() < near and (d.length() < 24.0 or absf(aim.angle_to(d)) < 1.1):
 			near = d.length()
 			best = b
-	if best: animals.hurt(best, tool[0] * strength(a), a)
+	if best: animals.hurt(best, tool[0] * strength(a), a, {"aim": a.position + aim.limit_length(tool[1] + 20.0) - best.position})
 	else:
 		for o: Dictionary in mod.objects.near(a.position, tool[1]):
 			if Objects.KINDS.get(o.kind, {}).has("hurt") and absf(aim.angle_to(o.pos - a.position)) < 1.1:
@@ -664,13 +679,19 @@ func _process(dt: float) -> void:
 
 func _send_snapshot() -> void:
 	if multiplayer.get_peers().is_empty(): return
+	sent += 1
 	for to: Actor in players():
 		if to.id == 1: continue
 		var list := []      # all players, but only the animals close enough to matter to this one
+		var whole := (sent + to.id) % 5 == 0
+		var herd := PackedInt32Array()
 		for a: Actor in actors.values():
-			if a.kind != "player" and a.position.distance_to(to.goal) > SEND: continue
+			if a.kind != "player":
+				if a.position.distance_to(to.goal) < (SEND if whole else 800.0):
+					herd.append_array([a.id, roundi(a.position.x), roundi(a.position.y), a.turn | int(a.moving) << 3 | int(a.dead) << 4 | int(a.running) << 5 | Species.ORDER.find(a.kind) << 8, ceili(a.hp)])
+				continue
 			list.append([a.id, a.kind, a.position.round(), a.turn, a.moving, a.dead, a.hold, a.hp, a.title, a.body.fat if a.body else 0.0, a.body.muscle if a.body else 0.0])
-		snapshot.rpc_id(to.id, clock, days, list)
+		snapshot.rpc_id(to.id, clock, days, list, herd, whole)
 
 func _host_step(dt: float) -> void:
 	stat_wait -= dt
@@ -765,7 +786,7 @@ func walk(way: Vector2, run: bool, dt: float) -> void:
 
 func swing_at(aim: Vector2) -> void:
 	me.face(aim)
-	ask("hit", aim)
+	if mod.hunt.swing(): ask("hit", aim)
 
 func next_tool() -> void:
 	var have := [""]
