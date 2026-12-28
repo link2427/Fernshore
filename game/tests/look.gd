@@ -342,6 +342,7 @@ func dress2() -> void:
 	check("the host's look arrives", await until(func() -> bool:
 		h = main.actors.get(1)
 		return h != null and h.traits.get("look", {}).get("skin", -1) == 4), h.traits if h else "")
+	h = main.actors.get(1)      # what the test above found does not come out of it
 	check("and the coat", await until(func() -> bool: return h.layers.has("coat") and h.layers.coat.visible, 4.0))
 	await wait(2.0)      # so that the host gets to look too
 	get_tree().quit()
