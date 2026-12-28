@@ -1,0 +1,93 @@
+name: Release
+
+# A tag like v0.5 builds and publishes that version. A push to main only checks that it still builds,
+# and leaves Godot in the cache for the next tag.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  GODOT: 4.8-stable
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0      # the launcher's version counts commits
+
+      - name: Find Godot in the cache
+        id: godot
+        uses: actions/cache@v6
+        with:
+          path: godot
+          key: godot-${{ env.GODOT }}-windows
+
+      - name: Download Godot
+        if: steps.godot.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $from = "https://github.com/godotengine/godot/releases/download/$env:GODOT"
+          $tmp = New-Item -ItemType Directory "$env:RUNNER_TEMP\godot"
+          $editor = "Godot_v${env:GODOT}_win64.exe.zip"
+          $templates = "Godot_v${env:GODOT}_export_templates.tpz"
+          foreach ($f in 'SHA512-SUMS.txt', $editor, $templates) { curl.exe -fsSL --retry 3 -o "$tmp\$f" "$from/$f" }
+          foreach ($f in $editor, $templates) {
+            $want = (Select-String "$tmp\SHA512-SUMS.txt" -Pattern ([regex]::Escape($f) + '$')).Line.Split(' ')[0]
+            if ((Get-FileHash "$tmp\$f" -Algorithm SHA512).Hash -ne $want) { throw "$f does not match its checksum" }
+          }
+          New-Item -ItemType Directory -Force godot | Out-Null
+          7z e "$tmp\$editor" -ogodot "Godot_v${env:GODOT}_win64.exe" -y
+          7z e "$tmp\$templates" -ogodot templates/windows_release_x86_64.exe -y
+
+      - name: Put the export template where Godot looks
+        shell: pwsh
+        run: |
+          $to = "$env:APPDATA\Godot\export_templates\$($env:GODOT.Replace('-', '.'))"
+          New-Item -ItemType Directory -Force $to | Out-Null
+          Copy-Item godot\windows_release_x86_64.exe $to
+
+      - name: Build
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: ./build.ps1 -Godot "godot\Godot_v${env:GODOT}_win64.exe" -Tag $env:TAG
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Fernshore
+          path: dist
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Fernshore
+          path: dist
+
+      # A draft until every file is there, so launchers never see half a release.
+      - name: Publish
+        run: |
+          cd dist
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --verify-tag --title "Fernshore ${TAG#v}" --notes-file notes.md
+          gh release upload "$TAG" --clobber Fernshore.exe Fernshore-*-windows.zip latest.json
+          gh release edit "$TAG" --draft=false --latest

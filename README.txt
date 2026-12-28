@@ -1,10 +1,11 @@
 FERNSHORE  version 0.4
 
-START      Double-click "Play Fernshore.bat". Nothing needs installing.
+START      Open Fernshore.exe and click Install, then Play. It gets new versions by itself.
 
 TOGETHER   1. One player clicks "Host a new island". The address is shown at the top left.
            2. The other types that address and clicks "Join a friend".
-           Both players must be on the same home network and have the same version.
+           Both players must be on the same home network and have the same version. Opening
+           Fernshore.exe on both PCs before playing makes sure of that.
            If Windows asks about the network on the host's PC, joining only works if
            the game is allowed on private networks.
 
