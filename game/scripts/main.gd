@@ -3,7 +3,7 @@ extends Node2D
 ## Messages: a player asks the host with ask(), the host answers with tell() or tell_all().
 
 const VERSION := "0.5"
-const DAY := 480.0             # seconds in a full day and night
+const DAY := 900.0             # seconds in a full day and night
 const WALK := 125.0
 const RUN := 200.0
 const USE_WAIT := 0.45
@@ -725,7 +725,7 @@ func _host_step(dt: float) -> void:
 		_send_traits()
 		for t: int in island.changed.keys():
 			var e: Array = island.changed[t]
-			if e[0] > 0: continue
+			if e[0] > 0 or mod.nature.tends(t): continue
 			e[1] -= 0.5
 			if e[1] <= 0.0: tell_all("left", [t, Items.THINGS[e[2]].left])
 		for f: int in fires.keys():

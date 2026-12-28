@@ -3,7 +3,7 @@ class_name Body extends RefCounted
 ## Food goes to the stomach, is digested into energy and protein, and what is left over or
 ## missing slowly changes the body. All rates are per second; a full day is 480 seconds.
 
-const DAY := 480.0
+const DAY := 900.0
 const REST := 900.0 / DAY         # calories burned doing nothing
 const FAT_CAL := 900.0            # calories in a kilo of fat (far less than in real life, so you see it change)
 const ENERGY_MAX := 1500.0

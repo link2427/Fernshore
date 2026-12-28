@@ -42,7 +42,7 @@ func host_step(_dt: float) -> void:
 		had[a.id] = [a.body.energy, a.body.water, a.body.protein]
 
 func host_tick() -> void:
-	for t: int in main.island.changed: if main.island.changed[t][0] <= 0: main.island.changed[t][1] -= 0.5 * (set_to.growth - 1.0)
+	for t: int in main.island.changed: if main.island.changed[t][0] <= 0 and not main.mod.nature.tends(t): main.island.changed[t][1] -= 0.5 * (set_to.growth - 1.0)
 
 func save_world() -> Variant: return [mode, set_to]
 func load_world(d: Variant) -> void:

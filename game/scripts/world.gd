@@ -169,6 +169,10 @@ func learn(c: Vector2i, list: Array) -> void:
 	if known.has(c): return
 	known[c] = true
 	for t: Array in list: remember(t[0], t[1])
+	for id: int in sown:
+		if chunk_of(sown[id][1]) == c: sow(id, sown[id][0], sown[id][1], sown[id][2], sown[id][3])
+
+func is_known(c: Vector2i) -> bool: return known.has(c)
 
 func forget(people: Array) -> void:
 	for c: Vector2i in known.keys():

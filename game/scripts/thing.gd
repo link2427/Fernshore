@@ -22,6 +22,9 @@ var look := 0
 var climate := 0.0             # below 0 is warm and dry, above 0 is cold
 var biome := -1                # a number from World3.NAMES, -1 on the older islands
 var fuel := 0.0
+var sown := false              # came up later, so it is small until it is full-grown
+var dry := 0.0                 # short of water, 0 to 1: see nature.gd
+var own_colour := Color.WHITE
 var flick := 0.0
 var art := Sprite2D.new()
 var shadow := Sprite2D.new()
@@ -107,12 +110,17 @@ func change(n: int) -> void:
 			var b: float = burnt.call(position)
 			if b > 0.05: art.modulate = art.modulate.lerp(Color(0.16, 0.14, 0.14), b * 0.9)
 		art.material = dressed(Art.family(name), cover(climate))
+		own_colour = art.modulate
+		tint()
 	var size := 1.0
 	if kind == "tree": size = (0.82 + (look % 37) / 100.0) * (0.62 if biome == World3.ALPINE else 1.0)
 	elif kind == "rock": size = (0.62 + 0.095 * left) * (0.9 + (look % 23) / 100.0) * (1.35 if biome in [World3.BADLANDS, World3.VOLCANO, World3.GLACIER] and look % 5 == 0 else 1.0)
 	elif kind != "campfire": size = 0.9 + (look % 29) / 100.0
+	if sown and Items.THINGS.has(kind): size *= 0.42 + 0.58 * left / Items.THINGS[kind].left
 	art.scale *= size
 	shadow.scale *= size
+
+func tint() -> void: if dry > 0.0 or art.modulate != own_colour: art.modulate = own_colour * Color.WHITE.lerp(Color(1.25, 0.92, 0.55), dry * (0.4 if kind == "tree" else 0.85))
 
 func _process(dt: float) -> void:
 	flick += dt

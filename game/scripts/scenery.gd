@@ -182,6 +182,7 @@ func _place(id: int) -> void:
 	var t: Dictionary = main.island.things.get(id, {})
 	if t.is_empty() or main.spots.has(id): return
 	var n := Thing.new()
+	n.sown = t.has("sown")
 	n.setup(t.kind, t.pos, t.left, id, t.climate, t.get("biome", -1), t.get("look", -1))
 	main.entities.add_child(n)
 	main.spots[id] = n

@@ -591,6 +591,7 @@ func see1() -> void:
 	var t := put("bellower", Vector2(200, 100))
 	main.mod.taming.own(t, f.title)
 	t.mind.tame.learnt = ["ride"]
+	t.mind.full = 170.0      # a hungry one is fed first
 	main.give(f, "sling", 1)
 	main.give(f, "stone", 3)
 	main.tell_stats(f)

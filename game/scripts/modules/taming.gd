@@ -73,7 +73,7 @@ func think(a: Actor, t: float) -> bool:
 			lose(a)
 			return false
 	if m.panic > 0.0 and m.do == "flee": return true
-	if s.eats == "plants" and m.full < 30.0 and rng_less(0.05): m.full += 60.0      # it finds its own grass
+	if s.eats == "plants" and m.full < 60.0 and not a.moving: animals.bite(a, t)      # it finds its own grass
 	var order: String = m.tame.order
 	var middle: Vector2 = owner_is.position if owner_is and order in ["follow", "hunt", "track"] else m.home
 	# whatever comes too close
