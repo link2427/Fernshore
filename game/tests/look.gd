@@ -349,9 +349,11 @@ func walk() -> void:
 	calm()
 	main.clock = 0.40
 	var at: Vector2 = main.me.position
-	for i in 3000:
-		var p: Vector2 = main.island.land_near(main.animals.rng, main.island.start, 0.0, 5000.0)
-		if range(24).all(func(k: int) -> bool: return main.mod.fx.soil(p + Vector2(k * 12.5, sin(k * 0.3) * 20.0)) == "sand"): at = p
+	for i in 40000:
+		var p: Vector2 = main.island.start + Vector2(main.animals.rng.randf_range(-1, 1), main.animals.rng.randf_range(-1, 1)) * 7000.0
+		if main.mod.fx.soil(p) == "sand" and range(24).all(func(k: int) -> bool: return main.mod.fx.soil(p + Vector2(k * 12.5, sin(k * 0.3) * 20.0)) == "sand"):
+			at = p
+			break
 	main.camera.zoom = Vector2(2.4, 2.4)
 	main.me.position = at
 	main.camera.position = at
