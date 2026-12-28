@@ -15,9 +15,9 @@ class_name World3 extends World
 ##   * optional: ground(p) -> int, temperature(p) -> float, decor(chunk) -> Array (see decor_of)
 
 const NAMES := ["beach", "plains", "forest", "redwood", "snow", "alpine", "glacier", "swamp", "mangrove", "badlands", "salt", "tar", "bamboo",
-	"volcano", "hot_springs", "coral", "sea", "lava", "cave_floor", "cave_wall", "cave_lava", "cave_crystal", "cave_moss", "cave_water"]
+	"volcano", "hot_springs", "coral", "sea", "lava", "cave_floor", "cave_wall", "cave_lava", "cave_crystal", "cave_moss", "cave_water", "lake"]
 enum { BEACH, PLAINS, WOODS, REDWOOD, SNOW, ALPINE, GLACIER, SWAMP, MANGROVE, BADLANDS, SALT, TAR, BAMBOO, VOLCANO, SPRINGS, CORAL, SEA, LAVA,
-	CAVE_FLOOR, CAVE_WALL, CAVE_LAVA, CAVE_CRYSTAL, CAVE_MOSS, CAVE_WATER }
+	CAVE_FLOOR, CAVE_WALL, CAVE_LAVA, CAVE_CRYSTAL, CAVE_MOSS, CAVE_WATER, LAKE }
 const ALIAS := {"redwoods": "redwood", "meadow": "alpine", "alpine_meadow": "alpine", "mountain": "alpine", "mountains": "alpine", "salt_flats": "salt", "tar_pits": "tar",
 	"hot_spring": "hot_springs", "springs": "hot_springs", "savanna": "plains", "grass": "plains", "grassland": "plains", "jungle": "bamboo", "coast": "beach", "marsh": "swamp",
 	"tundra": "snow", "desert": "badlands", "coral_shallows": "coral", "reef": "coral", "lake": "river", "shore": "river", "bank": "river"}
@@ -29,7 +29,7 @@ const ODDS := {
 	BAMBOO: [0.52, 0.08, 0.14, 0.04], VOLCANO: [0.045, 0.0, 0.02, 0.26], SPRINGS: [0.07, 0.06, 0.16, 0.10],
 }
 const MAIN := 98000.0         # from the middle of the main island to its coast, more or less
-const FACE := 62.0            # how much of the screen a cliff of one level takes
+const FACE := 84.0            # how much of the screen a cliff of one level takes
 const WAY_UP := 0.075         # where the noise `paths` is this close to 0, a cliff is a slope one can walk
 const FINE := 71              # relief, biomes and lava: samples along each side, RIM units past the chunk's edge
 const RIM := 160.0
@@ -51,7 +51,7 @@ var odds := FastNoiseLite.new()
 var bogs := FastNoiseLite.new()
 var isles := []               # [middle, size, climate, damp, odd, name]
 var marks: Array[Dictionary] = []      # landmarks: {"name", "kind", "pos", "size", "turn"}
-var raised: Array[Dictionary] = []     # those that lift the land
+var raised: Array[Dictionary] = []     # those that change the shape of the land
 var springs: Array[Dictionary] = []
 var tars: Array[Dictionary] = []
 var blocks: Array[Vector3] = []        # x, y, radius of what cannot be walked through
@@ -118,7 +118,7 @@ func height(p: Vector2) -> float:
 	if inn > 0.0: h -= smoothstep(0.34, 0.50, lakes.get_noise_2dv(p)) * 0.95
 	for m in raised:
 		var d: float = p.distance_squared_to(m.pos) / (m.size * m.size)
-		if d < 1.0: h = lerpf(h, maxf(h, 0.5), smoothstep(1.0, 0.75, d))
+		if d < 1.0: h = lerpf(h, maxf(h, 0.42), smoothstep(1.0, 0.75, d))
 	if h < 0.0 and inn < 6000.0 and inn > -14000.0:      # warm seas are shallow for a long way
 		h *= 1.0 - 0.80 * smoothstep(-0.02, -0.18, climate(p)) * smoothstep(-13000.0, -4000.0, inn)
 	return h
@@ -147,7 +147,8 @@ func relief(p: Vector2, h: float) -> float:
 		var away: Vector2 = p - m.pos
 		var d: float = away.length() / m.size
 		if d > 1.0: continue
-		if m.kind == "volcano": t = maxf(t, 0.5) + 6.5 * smoothstep(1.0, 0.13, d) - 2.4 * smoothstep(0.15, 0.09, d)
+		if m.kind in ["springs", "tar"]: t = lerpf(t, 0.5, smoothstep(1.0, 0.72, d))      # a hollow
+		elif m.kind == "volcano": t = maxf(t, 0.5) + 6.5 * smoothstep(1.0, 0.13, d) - 2.4 * smoothstep(0.15, 0.09, d)
 		else:      # two halves with a gap to walk through
 			away = away.rotated(-m.turn)
 			var gap := absf(away.x + 90.0 * sin(away.y * 0.0021)) - 130.0
@@ -181,6 +182,17 @@ func lava(p: Vector2) -> float:      # above 0 it burns
 			best = maxf(best, (1.0 - stream / (46.0 + 60.0 * (1.0 - d))) * 0.8 - smoothstep(0.35, 0.62, d) * 1.4)
 	return best
 
+## Where the sea carries you, in units a second
+func current(p: Vector2) -> Vector2:
+	if height(p) > -0.03 or in_cave(p): return Vector2.ZERO
+	var e := 400.0      # along the lines of equal height of a slow noise: it goes round and never piles up
+	var n := damps.get_noise_2dv(p * 1.7)
+	return (Vector2(damps.get_noise_2dv((p + Vector2(0, e)) * 1.7) - n, n - damps.get_noise_2dv((p + Vector2(e, 0)) * 1.7)) * 1500.0).limit_length(26.0)
+
+func river(p: Vector2) -> float:      # no water runs over a volcano
+	for m in raised: if m.kind == "volcano" and p.distance_squared_to(m.pos) < m.size * m.size: return -1.0
+	return super(p)
+
 func boggy(p: Vector2) -> float:      # how much of the land here is pools
 	for list: Array[Dictionary] in [springs, tars]:
 		for m in list:
@@ -200,7 +212,7 @@ func wet(p: Vector2, near_ponds: Array[Vector3]) -> float:
 func biome_number(p: Vector2, h: float, t: float) -> int:
 	if in_cave(p): return maxi(CAVE_FLOOR, NAMES.find(Island.cave.biome(p)))
 	var c := climate(p) + maxf(0.0, t - 2.8) * 0.10
-	if h < 0.0 and not (h > -0.05 and c < 0.05 and damp(p) > 0.04 and inland(p) < 5000.0): return CORAL if c < -0.06 and h > -0.30 and inland(p) < 9000.0 and inland(p) > -9000.0 else SEA
+	if h < 0.0 and not (h > -0.05 and c < 0.05 and damp(p) > 0.04 and inland(p) < 5000.0): return CORAL if c < -0.06 and h > -0.30 and inland(p) < 9000.0 and inland(p) > -9000.0 else SEA if inland(p) < 7000.0 else LAKE
 	for m in raised:
 		if m.kind == "volcano" and p.distance_to(m.pos) < m.size * (0.80 + land.get_noise_2dv(p) * 0.25): return LAVA if lava(p) > 0.0 else VOLCANO
 	var w := damp(p)
@@ -227,7 +239,7 @@ func biome(p: Vector2) -> String:
 	var h := height(p)
 	return NAMES[biome_number(p, h, relief(p, h))]
 
-func frozen(p: Vector2) -> bool: return climate(p) + chill > (0.40 if inland(p) > 7000.0 or height(p) > 0.0 else 0.72)
+func frozen(p: Vector2) -> bool: return climate(p) + chill > (0.40 if inland(p) > 7000.0 or height(p) > 0.0 else 0.95)
 
 func ground(p: Vector2) -> int:
 	if in_cave(p):
@@ -264,6 +276,7 @@ func _pool(c: Vector2i) -> Array[Vector3]:
 	var q := super(c)
 	if q.is_empty(): return q
 	var p := Vector2(q[0].x, q[0].y)      # no pond may lie on the edge of a cliff
+	if river(p + Vector2(1, 1)) <= -1.0 and raised.any(func(m: Dictionary) -> bool: return m.kind != "split" and p.distance_to(m.pos) < m.size): return []
 	for o: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1), Vector2.ZERO]:
 		var at: Vector2 = p + o * q[0].z * 1.3
 		if level(at) != level(p) or lava(at) > -0.5: return []
@@ -306,8 +319,12 @@ func _mark(name: String, kind: String, size: float, p: Vector2, rng: RandomNumbe
 	marks.append(m)
 	match kind:
 		"volcano", "split": raised.append(m)
-		"springs": springs.append(m)
-		"tar": tars.append(m)
+		"springs":
+			springs.append(m)
+			raised.append(m)
+		"tar":
+			tars.append(m)
+			raised.append(m)
 		"giant": blocks.append(Vector3(p.x, p.y - 8, 52.0))
 		"bones": for x in range(-6, 7): blocks.append(Vector3(p.x + x * 38.0, p.y - 26.0 - 10.0 * cos(x * 0.25), 24.0))
 		"stones": for k in 9: blocks.append(Vector3(p.x + cos(k * TAU / 9.0) * 170.0, p.y + sin(k * TAU / 9.0) * 128.0, 20.0))
@@ -427,7 +444,7 @@ static func _look(x: int, y: int) -> int: return absi(hash(Vector2i(x, y))) % 10
 ## Small things that are only there to look at: [picture, how many, biomes, rule]. Rule: 1 dry land, 2 in shallow water, 3 on pools, 4 only in the open
 const DECOR := [
 	["blades", 230, [PLAINS, WOODS, REDWOOD, ALPINE, SWAMP, BAMBOO, SPRINGS, MANGROVE], 1, 3], ["blades", 230, [PLAINS, ALPINE, SWAMP], 1, 3], ["fern", 90, [WOODS, REDWOOD, BAMBOO, SWAMP], 1, 3], ["fern", 90, [REDWOOD, BAMBOO], 1, 3],
-	["flower", 90, [ALPINE, PLAINS, WOODS], 4, 3], ["flower", 120, [ALPINE], 4, 3], ["dryblade", 110, [BADLANDS, TAR, SALT, BEACH], 1, 2], ["pebble", 70, [BEACH, BADLANDS, ALPINE, VOLCANO, GLACIER, SNOW, SPRINGS, CORAL], 1, 3],
+	["flower", 90, [ALPINE, PLAINS, WOODS], 4, 3], ["flower", 260, [ALPINE], 4, 3], ["dryblade", 110, [BADLANDS, TAR, SALT, BEACH], 1, 2], ["pebble", 70, [BEACH, BADLANDS, ALPINE, VOLCANO, GLACIER, SNOW, SPRINGS, CORAL], 1, 3],
 	["lily", 120, [SWAMP], 3, 2], ["coral", 260, [CORAL], 2, 4], ["cattail", 60, [SWAMP], 3, 2],
 ]
 

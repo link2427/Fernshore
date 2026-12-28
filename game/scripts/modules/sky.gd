@@ -428,10 +428,11 @@ func _show_flames() -> void:
 		flames[c] = n
 
 static var _puff: GradientTexture2D
-static func _smoke() -> CPUParticles2D:
+static func soft() -> Texture2D:      # a round soft spot
 	if _puff == null:
 		var g := Gradient.new()
-		g.colors = PackedColorArray([Color(1, 1, 1, 0.5), Color(1, 1, 1, 0)])
+		g.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0.75), Color(1, 1, 1, 0)])
 		_puff = GradientTexture2D.new()
 		_puff.gradient = g
 		_puff.width = 48
@@ -439,8 +440,11 @@ static func _smoke() -> CPUParticles2D:
 		_puff.fill = GradientTexture2D.FILL_RADIAL
 		_puff.fill_from = Vector2(0.5, 0.5)
 		_puff.fill_to = Vector2(1.0, 0.5)
+	return _puff
+
+static func _smoke() -> CPUParticles2D:
 	var s := CPUParticles2D.new()
-	s.texture = _puff
+	s.texture = soft()
 	s.amount = 7
 	s.lifetime = 2.6
 	s.preprocess = 1.0
@@ -451,7 +455,7 @@ static func _smoke() -> CPUParticles2D:
 	s.initial_velocity_max = 60.0
 	s.scale_amount_min = 1.2
 	s.scale_amount_max = 3.0
-	s.color = Color(0.16, 0.15, 0.15, 0.55)
+	s.color = Color(0.16, 0.15, 0.15, 0.32)
 	s.position = Vector2(0, -50)
 	s.z_index = 20
 	return s

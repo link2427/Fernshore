@@ -54,7 +54,7 @@ func place(w: World3, name: String, more := Callable()) -> Vector2:
 	for i in 400000:
 		var p := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 172000.0
 		if w.biome(p) != name: continue
-		if name != "lava" and range(6).any(func(k: int) -> bool: return w.biome(p + Vector2.from_angle(k * TAU / 6.0) * 330.0) != name): continue
+		if name != "lava" and range(6).any(func(k: int) -> bool: return w.biome(p + Vector2.from_angle(k * TAU / 6.0) * (330.0 if name != "beach" else 50.0)) != name): continue
 		if more.is_valid() and not more.call(p): continue
 		for k in 40:
 			var q := p + Vector2.from_angle(k * 2.4) * k * 12.0
@@ -84,9 +84,10 @@ func shots() -> void:
 	list["cliff"] = ["plains", func(p: Vector2) -> bool: return range(9).any(func(k: int) -> bool: return w.cliff(p + Vector2(0, -k * 25)) == 1) and absf(w.climate(p)) < 0.2]
 	list["cliff2"] = ["forest", func(p: Vector2) -> bool: return range(9).any(func(k: int) -> bool: return w.cliff(p + Vector2(0, -k * 25)) == 1) and absf(w.climate(p)) < 0.2]
 	list["cliff_red"] = ["badlands", func(p: Vector2) -> bool: return range(9).any(func(k: int) -> bool: return w.cliff(p + Vector2(0, -k * 25)) == 1)]
-	list["fall"] = ["forest", func(p: Vector2) -> bool: return range(9).any(func(k: int) -> bool: return w.cliff(p + Vector2(0, -k * 25)) == 1 and w.river(p + Vector2(0, -k * 25)) > 0.1)]
+	list["fall"] = ["plains", func(p: Vector2) -> bool: return range(9).any(func(k: int) -> bool: return w.cliff(p + Vector2(0, -k * 25)) == 1 and w.river(p + Vector2(0, -k * 25)) > 0.1)]
 	list["river"] = ["forest", func(p: Vector2) -> bool: return w.river(p) > 0.1]
 	main.mod.sky.force({"rain": 0.0, "snow": 0.0, "storm": 0.0, "fog": 0.0, "dust": 0.0, "heat": 0.0, "cloud": 0.0})
+	main.mod.sky._look_around(1.0)
 	for k: String in list:
 		if not only.is_empty() and k not in only[0].trim_prefix("--only=").split(","): continue
 		var p: Vector2 = place(w, list[k][0], list[k][1] if list[k].size() > 1 else Callable())
@@ -104,3 +105,111 @@ func shots() -> void:
 	main.stop()
 	Saves.erase(main.number)
 	get_tree().quit()
+
+func bare_world(s: int, clear_sky := true) -> void:
+	main.host_game("Hosty", s)
+	calm()
+	if clear_sky: main.mod.sky.force({"rain": 0.0, "snow": 0.0, "storm": 0.0, "fog": 0.0, "dust": 0.0, "heat": 0.0, "cloud": 0.0})
+
+func done() -> void:
+	main.stop()
+	Saves.erase(main.number)
+	print("[%s] failures: " % part, fails)
+	get_tree().quit()
+
+## Weather, seasons and events to look at
+func skies() -> void:
+	await wait(0.3)
+	bare_world(4242)
+	main.hud.game.hide()
+	var sky: Weather = main.mod.sky
+	var w: World3 = main.island
+	main.clock = 0.45
+	var forest := place(w, "forest", func(p: Vector2) -> bool: return absf(w.climate(p)) < 0.06 and w.river(p + Vector2(0, 200)) > 0.0)
+	go(forest)
+	for d: Array in [["spring", 1], ["summer", 7], ["autumn", 13], ["winter", 19]]:
+		main.days = d[1]
+		await wait(1.2)
+		await shot("s_" + d[0])
+	main.days = 7
+	var clear := {"rain": 0.0, "snow": 0.0, "storm": 0.0, "fog": 0.0, "dust": 0.0, "heat": 0.0, "cloud": 0.0, "wind": Vector2(0.4, 0.1)}
+	for k: Array in [["rain", "forest", {"rain": 1.0, "cloud": 1.0}], ["storm", "beach", {"rain": 1.0, "storm": 1.0, "cloud": 1.0, "wind": Vector2(0.9, 0.2)}], ["fog", "swamp", {"fog": 1.0}],
+			["blizzard", "snow", {"snow": 1.0, "storm": 0.9, "wind": Vector2(0.8, 0.3)}], ["dust", "badlands", {"dust": 1.0, "wind": Vector2(0.9, 0.1)}], ["heat", "salt", {"heat": 1.0}]]:
+		go(place(w, k[1]))
+		sky.force(clear.merged(k[2], true))
+		sky._look_around(1.0)
+		await wait(1.0)
+		await shot("s_" + k[0])
+	sky.force(clear)
+	go(forest)
+	sky._look_around(1.0)
+	main.clock = 0.80
+	await wait(0.6)
+	await shot("s_evening")
+	main.clock = 0.45
+	sky.start_event("fire", forest + Vector2(-160, 0))
+	await wait(14.0)
+	await shot("s_fire")
+	await wait(22.0)
+	await shot("s_burned")
+	print("burning ", sky.burning.size())
+	go(place(w, "plains"))
+	sky.start_event("eruption")
+	main.clock += 0.12
+	await wait(2.0)
+	await shot("s_ash")
+	sky.start_event("eclipse")
+	main.clock += 0.03
+	await wait(0.3)
+	await shot("s_eclipse")
+	sky.start_event("flood")
+	main.clock += 0.2
+	go(place(w, "plains", func(p: Vector2) -> bool: return w.river(p) > -0.4 and w.river(p) < 0.0))
+	await wait(0.8)
+	await shot("s_flood")
+	main.clock = 0.95
+	sky.start_event("meteors")
+	sky.meteor_wait = 0.0
+	await wait(1.0)
+	await shot("s_meteor")
+	for i in 60: sky._feet(main.me)
+	done()
+
+func boat_look() -> void:
+	await wait(0.3)
+	bare_world(4242)
+	main.hud.game.hide()
+	main.clock = 0.45
+	var w: World3 = main.island
+	var p := place(w, "coral")
+	go(p)
+	var n := 0
+	for k: String in ["raft", "canoe", "sailboat"]:
+		for t in 3:
+			main.mod.objects.add(k, p + Vector2((t - 1) * 270.0 + n * 40, -170.0 + n * 170.0), {"turn": [0, 1, 6][t], "cargo": {}})
+		n += 1
+	await wait(0.6)
+	var b: Dictionary = main.mod.objects.of("sailboat")[1]
+	main.mod.boats._use(main.me, b)
+	await wait(0.6)
+	await shot("boats")
+	main.mod.boats.leave(main.me)
+	go(place(w, "sea", func(q: Vector2) -> bool: return w.height(q) < -0.3 and w.inland(q) > -9000.0))
+	main.camera.zoom = Vector2(2.4, 2.4)
+	await wait(0.6)
+	await shot("swim")
+	main.camera.zoom = Vector2.ONE * main.ZOOM
+	main.hud.game.show()
+	go(w.start)
+	for i in 2500: Atlas.look_at(main.mod.map.mine, w.start * 0.8 + Vector2(cos(i * 0.4) * i * 9.0, sin(i * 0.4) * i * 7.0))
+	main.me.bag["bark_map"] = 1
+	main.ask("map_mark", [w.start + Vector2(900, 300), 0])
+	main.ask("map_mark", [w.start + Vector2(-1900, 900), 1])
+	main.hud.toggle_screen("map")
+	await wait(1.5)
+	await shot("map_near")
+	main.hud.inside.get_child(0).zoom = 2
+	main.hud.inside.get_child(0).queue_redraw()
+	await wait(2.0)
+	await shot("map_far")
+	done()

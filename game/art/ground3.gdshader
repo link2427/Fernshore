@@ -3,7 +3,7 @@ shader_type canvas_item;
 //   TEXTURE                      height, how wooded, how far into a pond or river, climate        (101 x 101, edge to edge)
 //   NORMAL_TEXTURE               relief in levels, distance from a way up, BIOME NUMBER, lava     (71 x 71, 160 units wider on every side)
 //   SPECULAR_SHININESS_TEXTURE   what happened here: trampled, burned                             (50 x 50)
-// The biome number is the place in World3.NAMES. 18 cave_floor, 19 cave_wall, 20 cave_lava, 21 cave_crystal, 22 cave_moss, 23 cave_water.
+// The biome number is the place in World3.NAMES. 18 cave_floor, 19 cave_wall, 20 cave_lava, 21 cave_crystal, 22 cave_moss, 23 cave_water. 24 is a lake.
 // Everything about caves follows from that number: walls are one level up (relief 1.6) and so get a lit face to the south and a dark top.
 uniform sampler2D grass : repeat_enable, filter_linear_mipmap;
 uniform sampler2D litter : repeat_enable, filter_linear_mipmap;
@@ -28,7 +28,7 @@ uniform vec3 lamp = vec3(1.0);     // what the evening does to every colour; lig
 varying vec2 world;
 varying vec2 inside;
 
-const float FACE = 62.0;
+const float FACE = 84.0;
 const float WAY_UP = 0.075;
 
 void vertex() {
@@ -73,10 +73,10 @@ void fragment() {
 
 	// ---- cliffs
 	vec4 r0 = texture(NORMAL_TEXTURE, on_map(inside));
-	float wob = mid * 0.05 + small * 0.03;
+	float wob = mid * 0.022 + small * 0.010;
 	float t0 = r0.r + wob, lev = floor(t0);
 	bool way_up = r0.g < WAY_UP;
-	bool cave = b1 >= 18;
+	bool cave = b1 >= 18 && b1 < 24;
 	float tdown = texture(NORMAL_TEXTURE, on_map(inside + vec2(0.0, FACE))).r + wob;
 	float face = 0.0, down = 0.0;
 	if (floor(tdown) < lev && !way_up) {
@@ -105,7 +105,7 @@ void fragment() {
 	vec3 V = texture(cells, m / 13.0 + vec2(mid, small) * 0.03).rgb;
 	vec3 V2 = texture(cells, m.yx / 41.0 + vec2(small, mid) * 0.05).rgb;
 	float crack = smoothstep(0.0, 0.10, V.r), crack2 = smoothstep(0.0, 0.08, V.b);
-	float snow_here = smoothstep(0.33, 0.45, cold + mid * 0.22 + small * 0.10);
+	float snow_here = smoothstep(0.33, 0.45, cold + mid * 0.22 + small * 0.10 + (b1 == 4 ? 0.10 : 0.0));
 
 	vec3 g = G * (1.02 + big * 0.55 + mid * 0.22);
 	g = mix(g, g * vec3(1.22, 1.06, 0.74), smoothstep(-0.02, 0.25, big + mid * 0.5 + summer * 0.14 - spring * 0.10));           // dry patches
@@ -130,9 +130,6 @@ void fragment() {
 			c = G * vec3(0.98, 1.16, 0.86) * (1.08 + big * 0.4 + mid * 0.3);
 			c = mix(c, dot(c, vec3(0.4, 0.5, 0.1)) * vec3(1.42, 1.12, 0.62), autumn * 0.6);
 			c = mix(c, R * 1.12, smoothstep(0.10, 0.20, small + mid * 0.5 - 0.02));
-			float f = cell_noise(m * 3.6 + mid * 3.0);
-			vec3 petal = f > 0.985 ? vec3(0.95, 0.90, 0.98) : f > 0.970 ? vec3(0.78, 0.55, 0.90) : vec3(0.98, 0.84, 0.35);
-			c = mix(c, petal, step(0.955, f) * step(length(fract(m * 3.6 + mid * 3.0) - 0.5), 0.28) * smoothstep(-0.05, 0.10, big + mid) * (1.0 - autumn) * (1.0 - snow_here));
 		} else if (b == 6) {                    // glacier: old ice with blue cracks
 			float deep = smoothstep(0.10, 0.0, V2.r) + 0.5 * smoothstep(0.05, 0.0, V.r) * smoothstep(-0.05, 0.1, mid);
 			c = mix(vec3(0.80, 0.88, 0.95) * (1.0 + mid * 0.18), vec3(0.62, 0.79, 0.90), smoothstep(-0.12, 0.16, mid + small * 0.4));
@@ -188,7 +185,7 @@ void fragment() {
 		look[i] = c;
 	}
 	vec3 c = mix(look[0], look[1], share > 0.0 ? smoothstep(0.30, 0.50, share + small * 0.16) * 0.5 : 0.0);
-	if (b1 == 0 || b1 == 16 || b1 == 15) c = base;
+	if (b1 == 0 || b1 == 16 || b1 == 15 || b1 == 24) c = base;
 	c = mix(c, vec3(0.23, 0.18, 0.115) * (0.9 + small * 0.6), smoothstep(-0.42, -0.10, pond) * (b1 <= 5 || b1 == 12 || b1 == 9 ? 0.85 : 0.0));   // mud round a pond
 
 	// ---- what happened here
@@ -238,7 +235,7 @@ void fragment() {
 	float in_pond = smoothstep(-0.03, 0.03, pond + spill * step(-0.95, d.b)) * step(0.0, h) * (b1 == 17 ? 0.0 : 1.0);
 	float sea = cave ? 0.0 : smoothstep(0.0, 0.006, deep);
 	float wet = max(sea, in_pond);
-	float ice = wet * smoothstep(0.40, 0.44, cold + small * 0.05 - (sea > 0.5 && d.r > -0.9 ? 0.0 : 0.0)) * float(b1 != 14 && b1 != 11 && !cave) * (b1 == 16 && d.r < -0.25 ? smoothstep(0.70, 0.76, cold) : 1.0);
+	float ice = wet * smoothstep(0.40, 0.44, cold + small * 0.05) * float(b1 != 14 && b1 != 11 && !cave) * ((b1 == 16 || b1 == 15 || b1 == 0) && sea > 0.5 ? smoothstep(0.94, 0.98, cold) : 1.0);
 	bool tar = b1 == 11 && sea < 0.5;
 	NORMAL = normalize(vec3(small * 0.5 - (tl - tr) * 0.6, mid * 0.4, 1.0));
 	if (wet > 0.0 || puddle > 0.0) {
@@ -298,13 +295,14 @@ void fragment() {
 		water = mix(water, mix(vec3(0.56, 0.68, 0.76), vec3(0.42, 0.46, 0.48), rain), sky * (cave ? 0.08 : 0.26) * (1.0 - night * 0.7));
 		water += vec3(1.0, 0.95, 0.82) * pow(clamp(dot(n, normalize(vec3(-0.38, -0.30, 0.87))), 0.0, 1.0), 90.0) * 0.10 * (1.0 - night) * (1.0 - rain) * float(!cave);
 		float crest = smoothstep(0.62, 0.80, texture(noise, m * vec2(0.05, 0.13) + wind * TIME * 0.03).r + 0.18 * texture(noise, m * 0.5 - f1 * 2.0).r) * smoothstep(0.35, 0.9, length(wind)) * smoothstep(0.08, 0.25, deep);
-		float edge = deep + small * 0.011 + mid * 0.006;
+		float steep = length(vec2(texture(TEXTURE, UV + vec2(0.02, 0.0)).r - texture(TEXTURE, UV - vec2(0.02, 0.0)).r, texture(TEXTURE, UV + vec2(0.0, 0.02)).r - texture(TEXTURE, UV - vec2(0.0, 0.02)).r)) / 32.0;
+		float edge = deep / clamp(steep / 0.0006, 0.08, 1.3) + small * 0.011 + mid * 0.006;      // foam is as wide on a flat shore as on a steep one
 		float foam = smoothstep(0.012, 0.004, abs(edge - 0.010)) * 0.85;
 		foam += smoothstep(0.008, 0.0, abs(edge - 0.038 - 0.010 * sin(TIME * 0.8 + big * 25.0))) * 0.55;
 		foam *= smoothstep(0.36, 0.58, texture(noise, m * 0.45 + f1 * 3.0).r + 0.12);
 		water = mix(water, vec3(0.93, 0.95, 0.94), clamp(foam + crest * 0.6, 0.0, 1.0) * sea * (b1 == 8 ? 0.3 : 1.0));
 		if (tar) {
-			water = vec3(0.022, 0.020, 0.022) + vec3(0.30, 0.31, 0.34) * smoothstep(0.55, 1.1, tilt.y * 2.0 + tilt.x) * 0.5;
+			water = vec3(0.022, 0.020, 0.022) + vec3(0.30, 0.31, 0.34) * smoothstep(0.10, 0.9, tilt.y * 2.0 + tilt.x) * 0.6;
 			vec2 q = m * 0.55, f = fract(q) - 0.5;
 			float age = fract(TIME * 0.16 + cell_noise(q));
 			water += vec3(0.10) * smoothstep(0.04, 0.0, abs(length(f) - age * 0.22)) * step(0.7, cell_noise(q + 3.0)) * step(age, 0.9);
@@ -329,7 +327,7 @@ void fragment() {
 	if (r0.a > -0.95 && hot > -0.9) {
 		float on = smoothstep(-0.02, 0.05, hot) * (1.0 - face * 0.4);
 		vec2 q = m + vec2(0.0, 1.0) * TIME * 0.06;
-		float crust = texture(cells, q / 11.0 + vec2(small, mid) * 0.06).r;
+		float crust = mix(texture(cells, q / 11.0 + vec2(small, mid) * 0.06).r, texture(cells, q.yx / 37.0 + vec2(mid, big) * 0.12).r * 1.5, smoothstep(0.35, 0.75, r0.a + big * 0.8));
 		float skin = smoothstep(0.02, 0.26, crust + small * 0.25 - 0.10 * smoothstep(0.1, 0.6, hot));
 		vec3 fire = mix(vec3(1.35, 0.92, 0.30), vec3(1.10, 0.28, 0.05), smoothstep(0.0, 0.7, skin));
 		fire *= 0.9 + 0.25 * sin(TIME * 1.3 + V2.g * 30.0 + mid * 20.0);

@@ -628,15 +628,7 @@ func way_to(what: String, p: Vector2) -> String:
 	var side: String = ["east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"][posmod(roundi(d.angle() / (PI / 4.0)), 8)]
 	return "%s  %s %s" % [what, "%d m" % (roundi(m / 10.0) * 10) if m < 1000.0 else "%.1f km" % (m / 1000.0), side]
 
-func ways() -> String:
-	var list := []
-	for a: Actor in players():
-		if a != me: list.append(way_to(a.title, a.position))
-	var near: Thing = null
-	for f: Thing in fires.values():
-		if near == null or f.position.distance_to(me.position) < near.position.distance_to(me.position): near = f
-	list.append(way_to("Campfire", near.position) if near else way_to("First beach", island.start))
-	return "\n".join(list.filter(func(t: String) -> bool: return t != ""))
+func ways() -> String: return mod.map.ways()
 
 func dark() -> float:
 	return smoothstep(0.02, -0.30, -cos(clock * TAU))      # 0 by day, 1 at night
@@ -731,9 +723,11 @@ func _my_step(dt: float) -> void:
 
 ## Trees between you and the camera turn see-through, so you never lose yourself behind one
 func see_through(dt: float) -> void:
-	for id in island.near(me.position + Vector2(0, 62), 78.0):
+	for id in island.near(me.position + Vector2(0, 150), 170.0):
 		var t: Dictionary = island.things[id]
-		if t.kind == "tree" and t.left > 0 and spots.has(id) and t.pos.y > me.position.y + 4.0 and absf(t.pos.x - me.position.x) < 46.0: faded[id] = 0.3
+		if t.kind != "tree" or t.left <= 0 or not spots.has(id): continue
+		var tall := spots[id].art.texture.get_size() * spots[id].art.scale as Vector2      # giants hide more than saplings
+		if t.pos.y > me.position.y + 4.0 and t.pos.y < me.position.y + tall.y * 0.92 and absf(t.pos.x - me.position.x) < tall.x * 0.42: faded[id] = 0.3
 	for id: int in faded.keys():
 		var art: Sprite2D = spots[id].art
 		art.self_modulate.a = lerpf(art.self_modulate.a, 0.42 if faded[id] > 0.0 else 1.0, 1.0 - exp(-10.0 * dt))
@@ -753,6 +747,9 @@ func walk(way: Vector2, run: bool, dt: float) -> void:
 	var speed := (RUN if me.running else WALK) * me.body.speed()
 	if island.ground(me.position) in [Island.SHALLOW, Island.RIVER]: speed *= 0.6
 	for m: Module in mod.values(): speed *= m.speed(me)
+	if speed <= 0.0:      # sitting: something else moves them
+		me.moving = false
+		return
 	me.position = island.slide(me.position, way.limit_length(1.0) * speed * minf(dt, 0.05), 9.0, func(p: Vector2) -> bool: return passable(me, p))
 	for o: Dictionary in mod.objects.near(me.position, 90.0):
 		var gap: float = mod.objects.solid(o)
