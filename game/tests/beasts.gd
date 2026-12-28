@@ -33,6 +33,8 @@ func clearing() -> Vector2:
 				var g: int = main.island.ground(p + Vector2.from_angle(k * TAU / 8.0) * far)
 				if g not in [Island.GRASS, Island.FOREST]: n += 60.0
 		n += main.island.near(p, 300.0).size()
+		for id: int in main.island.near(p, 230.0):
+			if main.island.things[id].kind == "rock": n += 40.0      # these stop a stone
 		if n < most:
 			most = n
 			best = p
@@ -267,6 +269,7 @@ func wounds() -> void:
 
 func shooting() -> void:
 	await open()
+	for id: int in main.island.near(spot, 300.0): main.island.things[id].left = 0      # nothing in the way
 	var guns := {"bow": "arrow", "sling": "stone", "atlatl": "dart", "bola": "bola", "blowgun": "poison_dart"}
 	check("they exist", guns.keys().all(func(k: String) -> bool: return Items.DATA.get(k, {}).has("ranged") and Items.TOOLS.has(k) or k == "bola"), Items.DATA.get("bola"))
 	for g: String in guns:
@@ -388,6 +391,8 @@ func water() -> void:
 		edge = mid + Vector2(0, i * 5.0)
 		if main.island.walkable(edge): break
 	main.me.hp = 100.0
+	a.position = edge - Vector2(0, 90)      # it lies near the drinking place
+	a.mind.home = a.position
 	main.me.position = edge + Vector2(0, 8)
 	check("and takes who comes to drink", await watch(func() -> bool: return main.me.hp < 90.0, 9.0), [main.me.hp, a.mind.do])
 	main.me.position = edge + Vector2(0, 700)

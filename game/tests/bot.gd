@@ -78,7 +78,7 @@ func host() -> void:
 	check("friend made one too", await until(func() -> bool: return main.fires.size() == 2, 20.0), main.fires.size())
 	check("friend's axe is seen", await until(func() -> bool: return main.players()[1].hold == "axe", 20.0))
 	# hunting: a fernback right next to us
-	var a: Actor = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "fernback")[0]
+	var a: Actor = main.actors.values().filter(func(x: Actor) -> bool: return x.kind == "fernback").reduce(func(x: Actor, y: Actor) -> Actor: return x if x.position.distance_to(main.players()[1].position) < y.position.distance_to(main.players()[1].position) else y)
 	main.hold("spear")
 	await wait(0.6)
 	for i in 12:
