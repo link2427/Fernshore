@@ -1,5 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded, blend_premul_alpha;
+uniform sampler2D noise : repeat_enable, filter_linear;
 uniform float strength = 1.0;
 uniform float seed = 0.0;
 uniform float night = 0.0;
@@ -7,8 +8,8 @@ uniform float night = 0.0;
 void fragment() {
 	vec2 p = vec2((UV.x - 0.5) * 2.0, 1.0 - UV.y);
 	float t = TIME + seed * 7.0;
-	float n1 = texture(TEXTURE, vec2(p.x * 0.22 + seed, p.y * 0.30 - t * 0.55)).r;
-	float n2 = texture(TEXTURE, vec2(p.x * 0.50 - seed + 0.3, p.y * 0.55 - t * 1.05)).r;
+	float n1 = texture(noise, vec2(p.x * 0.22 + seed, p.y * 0.30 - t * 0.55)).r;
+	float n2 = texture(noise, vec2(p.x * 0.50 - seed + 0.3, p.y * 0.55 - t * 1.05)).r;
 	float high = 0.50 + 0.42 * strength;
 	float y = p.y / high;
 	p.x += (n1 - 0.5) * 1.5 * y + 0.10 * sin(t * 5.0 + y * 4.0) * y;

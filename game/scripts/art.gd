@@ -71,6 +71,7 @@ static func flame(to: Node2D, wide: float, high: float) -> Sprite2D:
 	s.offset = Vector2(0, -128)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://art/flame.gdshader")
+	m.set_shader_parameter("noise", s.texture)
 	s.material = m
 	to.add_child(s)
 	return s

@@ -1,5 +1,5 @@
 extends "res://tests/bot.gd"
-# parts: gallery, poses, play, marks, voices, dress1+dress2
+# parts: gallery, poses, play, walk, marks, voices, dress1+dress2
 ## The interface, the people, effects and sound. Pictures: run windowed, --bot=look:gallery and so on; add --size=2560x1440 for a bigger window.
 
 func _ready() -> void:
@@ -227,6 +227,9 @@ func play() -> void:
 	await wait(0.5)
 	check("E is explained at the target", hud.game.prompt.visible and main.hint != "", main.hint)
 	await pic("play")
+	await pic("play2")
+	await wait(0.6)
+	await pic("play3")
 	for s: String in ["craft", "bag", "health", "look"]:
 		hud.toggle_screen(s)
 		await wait(0.2)
@@ -336,4 +339,38 @@ func dress2() -> void:
 		h = main.actors.get(1)
 		return h != null and h.traits.get("look", {}).get("skin", -1) == 4), h.traits if h else "")
 	check("and the coat", await until(func() -> bool: return h.layers.has("coat") and h.layers.coat.visible, 4.0))
+	get_tree().quit()
+
+## Tracks behind those who walk, the menus, and how long a frame takes
+func walk() -> void:
+	await wait(0.5)
+	await pic("menu")
+	main.host_game("Hosty", 4242)
+	calm()
+	main.clock = 0.40
+	var at: Vector2 = main.me.position
+	for i in 3000:
+		var p: Vector2 = main.island.land_near(main.animals.rng, main.island.start, 0.0, 5000.0)
+		if range(24).all(func(k: int) -> bool: return main.mod.fx.soil(p + Vector2(k * 12.5, sin(k * 0.3) * 20.0)) == "sand"): at = p
+	main.camera.zoom = Vector2(2.4, 2.4)
+	main.me.position = at
+	main.camera.position = at
+	main.set_process_unhandled_input(false)
+	for i in 110:
+		var to: Vector2 = at + Vector2(i * 2.6, sin(i * 0.063) * 20.0)
+		main.me.position = to
+		main.me.pace = 160.0
+		await get_tree().process_frame
+	check("the ground is sand", main.mod.fx.soil(main.me.position) == "sand", main.mod.fx.soil(main.me.position))
+	if main.mod.fx.on: check("tracks are left", main.mod.fx.pools.footprint.next >= 8, main.mod.fx.pools.footprint.next)
+	await pic("walk")
+	if main.mod.fx.on:
+		var t := Time.get_ticks_usec()
+		var n := Engine.get_process_frames()
+		await wait(3.0)
+		print("[walk] ", snappedf((Time.get_ticks_usec() - t) / 1000.0 / (Engine.get_process_frames() - n), 0.01), " ms a frame, ", Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, " ms of it the processor")
+	main.hud.toggle_pause()
+	await wait(0.3)
+	await pic("pause")
+	print("[walk] failures: ", fails)
 	get_tree().quit()
