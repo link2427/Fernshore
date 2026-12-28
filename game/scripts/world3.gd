@@ -37,8 +37,8 @@ const HILL := 16.0
 
 ## x, y, size, then what is added to the climate (above 0 is colder), the damp and the oddness
 const ISLES := [
-	[-0.08, -1.0, 24000.0, 0.10, 0.0, 0.5, "The White Isle"], [0.66, -0.74, 20000.0, -0.10, 0.1, 0.6, "Giants' Isle"], [1.0, -0.02, 22000.0, -0.22, -0.2, 0.1, "Smoke Isle"],
-	[0.74, 0.70, 15000.0, 0.10, 0.35, 0.0, "Pearl Isle"], [0.04, 1.0, 23000.0, 0.10, -0.6, -0.5, "The Pale Isle"], [-0.72, 0.68, 20000.0, 0.16, 0.7, 0.0, "Reed Isle"],
+	[-0.08, -1.0, 24000.0, 0.10, 0.0, 0.5, "The White Isle"], [0.66, -0.74, 20000.0, -0.52, 0.1, 0.6, "Giants' Isle"], [1.0, -0.02, 22000.0, -0.22, -0.2, 0.1, "Smoke Isle"],
+	[0.74, 0.70, 15000.0, 0.10, 0.35, 0.0, "Pearl Isle"], [0.04, 1.0, 23000.0, 0.10, -0.6, -0.5, "The Pale Isle"], [-0.72, 0.68, 20000.0, 0.58, 0.7, 0.0, "Reed Isle"],
 	[-1.0, 0.05, 21000.0, -0.42, 0.7, 0.4, "Jade Isle"],
 ]
 const FAR := 148000.0         # from the middle of the main island to that of a small one
@@ -99,7 +99,9 @@ func inland(p: Vector2) -> float:
 	var n := 0.80 + 0.36 * coast.get_noise_2dv(p)
 	var best := MAIN * n - p.length()
 	if best > 20000.0: return best
-	for s: Array in isles: best = maxf(best, s[1] * (n * 0.6 + 0.45) - p.distance_to(s[0]))
+	if best > -14000.0: return best
+	var m := 0.86 + 0.50 * coast.get_noise_2dv(p * 2.2)
+	for s: Array in isles: best = maxf(best, s[1] * m - p.distance_to(s[0]))
 	return best
 
 ## The small island one is on or near, or nothing
@@ -175,7 +177,7 @@ func lava(p: Vector2) -> float:      # above 0 it burns
 		if d > 1.0: continue
 		best = maxf(best, (0.075 - d) * 14.0)
 		if d > 0.12 and d < 0.80:
-			var stream := absf(sin(away.angle() * 2.5 + m.turn + hills.get_noise_2dv(p) * 1.6 + d * 2.0)) * d * m.size / 2.5
+			var stream: float = absf(sin(away.angle() * 2.5 + m.turn + hills.get_noise_2dv(p) * 1.6 + d * 2.0)) * d * m.size / 2.5
 			best = maxf(best, (1.0 - stream / (46.0 + 60.0 * (1.0 - d))) * 0.8 - smoothstep(0.35, 0.62, d) * 1.4)
 	return best
 
@@ -198,7 +200,7 @@ func wet(p: Vector2, near_ponds: Array[Vector3]) -> float:
 func biome_number(p: Vector2, h: float, t: float) -> int:
 	if in_cave(p): return maxi(CAVE_FLOOR, NAMES.find(Island.cave.biome(p)))
 	var c := climate(p) + maxf(0.0, t - 2.8) * 0.10
-	if h < 0.0 and not (h > -0.05 and c < 0.05 and damp(p) > 0.04 and inland(p) < 5000.0): return CORAL if c < -0.06 and h > -0.30 and inland(p) < 9000.0 else SEA
+	if h < 0.0 and not (h > -0.05 and c < 0.05 and damp(p) > 0.04 and inland(p) < 5000.0): return CORAL if c < -0.06 and h > -0.30 and inland(p) < 9000.0 and inland(p) > -9000.0 else SEA
 	for m in raised:
 		if m.kind == "volcano" and p.distance_to(m.pos) < m.size * (0.80 + land.get_noise_2dv(p) * 0.25): return LAVA if lava(p) > 0.0 else VOLCANO
 	var w := damp(p)
@@ -209,7 +211,7 @@ func biome_number(p: Vector2, h: float, t: float) -> int:
 	for m in tars:
 		if p.distance_to(m.pos) < m.size * (0.86 + land.get_noise_2dv(p) * 0.3): return TAR
 	var s := isle(p)
-	var o := odds.get_noise_2dv(p) + (s[4] if s else 0.0)
+	var o: float = odds.get_noise_2dv(p) + (s[4] if s else 0.0)
 	if c > 0.38: return GLACIER if o > 0.10 or t > 4.0 else SNOW
 	if t >= 2.0 and c > -0.22: return ALPINE
 	if w > 0.20 and absf(c + 0.04) < 0.22 and t < 2.0: return SWAMP
@@ -276,10 +278,10 @@ func _place_marks() -> void:
 	for m: Array in [
 			["Old Smoker", "volcano", 9500.0, 13000.0, func(p: Vector2) -> bool: return p.x > 0.0 and absf(climate(p)) < 0.4],
 			["Split Mountain", "split", 6000.0, 9000.0, func(p: Vector2) -> bool: return absf(climate(p)) < 0.35],
-			["The Kettles", "springs", 2600.0, 6000.0, func(p: Vector2) -> bool: return climate(p) > -0.1 and climate(p) < 0.5],
-			["Warm Hollow", "springs", 2000.0, 5000.0, func(p: Vector2) -> bool: return climate(p) > 0.3],
-			["Black Pits", "tar", 2800.0, 6000.0, func(p: Vector2) -> bool: return climate(p) < -0.05 and climate(p) > -0.5],
-			["Sticky Fen", "tar", 2000.0, 6000.0, func(p: Vector2) -> bool: return climate(p) < 0.1],
+			["The Kettles", "springs", 4000.0, 6000.0, func(p: Vector2) -> bool: return height(p) > 0.25 and climate(p) > -0.1 and climate(p) < 0.5],
+			["Warm Hollow", "springs", 3000.0, 5000.0, func(p: Vector2) -> bool: return height(p) > 0.25 and climate(p) > 0.3],
+			["Black Pits", "tar", 4200.0, 6000.0, func(p: Vector2) -> bool: return height(p) > 0.25 and climate(p) < -0.05 and climate(p) > -0.5],
+			["Sticky Fen", "tar", 3000.0, 6000.0, func(p: Vector2) -> bool: return height(p) > 0.25 and climate(p) < 0.1],
 			["The Dead Giant", "giant", 260.0, 5000.0, func(p: Vector2) -> bool: return height(p) > 0.2 and absf(climate(p)) < 0.25],
 			["The Long Bones", "bones", 420.0, 4000.0, func(p: Vector2) -> bool: return height(p) > 0.2 and climate(p) < -0.1],
 			["The Ribs", "bones", 420.0, 4000.0, func(p: Vector2) -> bool: return height(p) > 0.15 and climate(p) > 0.25],
