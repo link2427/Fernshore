@@ -223,7 +223,10 @@ func toggle_screen(name: String) -> void:
 		frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	else:
 		var most := game.size - Vector2(80, 170)
+		game.window.add_child(inside)      # its size is only known when it is filled in and has the theme of the window
+		update_screen()
 		var need := inside.get_combined_minimum_size()
+		game.window.remove_child(inside)
 		var kid := inside
 		if need.y > most.y:
 			kid = UI.scroll(inside, most.y)

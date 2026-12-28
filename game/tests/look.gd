@@ -343,6 +343,7 @@ func dress2() -> void:
 		h = main.actors.get(1)
 		return h != null and h.traits.get("look", {}).get("skin", -1) == 4), h.traits if h else "")
 	check("and the coat", await until(func() -> bool: return h.layers.has("coat") and h.layers.coat.visible, 4.0))
+	await wait(2.0)      # so that the host gets to look too
 	get_tree().quit()
 
 ## Tracks behind those who walk, the menus, and how long a frame takes

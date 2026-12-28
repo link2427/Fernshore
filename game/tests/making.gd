@@ -311,6 +311,7 @@ func food() -> void:
 	for i in 6: f._rot(b, ages, 100.0)
 	check("raw meat rots, dried does not", b.raw_meat < 6 and b.get("rotten_food", 0) > 0 and b.dried_meat == 6, b)
 	check("cold keeps", f.rate(main.me.position, 2.0) < f.rate(main.me.position) * 0.6 or main.mod.sky.temperature(main.me.position) < 8.0, [f.rate(main.me.position, 2.0), f.rate(main.me.position)])
+	main.mod.sky.force({"rain": 0.0, "storm": 0.0, "snow": 0.0})      # nothing dries in the rain
 	give({"stick": 20, "fibre": 10})
 	var r := put("drying_rack", main.me.position + Vector2(0, 60))
 	check("rack", not r.is_empty())
