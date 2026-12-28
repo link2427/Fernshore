@@ -13,7 +13,8 @@ KEYS       WASD or arrows  walk        E       use the thing with the ring aroun
            Shift           run         F       the other choice, such as adding wood
            Click           walk to a thing and use it, or hit an animal
            1 2 3           axe, spear, torch       4 5 6   berries, cooked meat, raw meat
-           Q or the wheel  next tool   Space   hit
+           Q               next tool   Space   hit
+           Mouse wheel     closer or further away (also + and -)
            C or Tab        craft       B       your body       Esc     menu and all keys
 
 GOOD TO KNOW

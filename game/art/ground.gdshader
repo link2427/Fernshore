@@ -13,7 +13,7 @@ void vertex() { world = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy / 26.0; }
 vec3 soil(sampler2D t, vec2 m) {          // two sizes and angles together, so the repeat does not show
 	vec2 r = vec2(m.x * 0.80 - m.y * 0.60, m.x * 0.60 + m.y * 0.80);
 	float k = smoothstep(0.42, 0.58, texture(noise, m * 0.021).r);
-	return mix(texture(t, m / 9.3).rgb, texture(t, r / 10.9 + 0.37).rgb, k);
+	return mix(texture(t, m / 6.0).rgb, texture(t, r / 7.1 + 0.37).rgb, k);
 }
 
 void fragment() {

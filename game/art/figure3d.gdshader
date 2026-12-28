@@ -1,9 +1,16 @@
 shader_type spatial;
-render_mode unshaded, cull_back;
+render_mode unshaded, cull_disabled;
 // People and animals in the game: bends the model to the pose, then lights it. The colours are painted on the model by
 // bake/model.gd, with the gloss in the alpha. UV.x is 2 on cloth, UV.y says how open to the sky a point is.
 uniform vec4 bones[60];
 uniform vec3 cloth = vec3(0.6);
+uniform bool painted = false;        // has pictures of its skin, made in Blender: colour with the shade of folds in alpha, and relief
+uniform sampler2D skin : filter_linear_mipmap_anisotropic;
+uniform sampler2D relief : filter_linear_mipmap_anisotropic;
+varying float sort;
+varying vec3 row0;
+varying vec3 row1;
+varying vec3 row2;
 varying vec3 colour;
 varying float gl;
 varying vec3 turned;
@@ -21,14 +28,25 @@ void vertex() {
 	VERTEX = vec3(dot(a, p), dot(b, p), dot(c, p));
 	vec3 n = vec3(dot(a.xyz, NORMAL), dot(b.xyz, NORMAL), dot(c.xyz, NORMAL));
 	turned = mat3(MODEL_MATRIX) * n;
+	sort = UV.x;
+	mat3 all = mat3(MODEL_MATRIX) * transpose(mat3(a.xyz, b.xyz, c.xyz));
+	row0 = all[0]; row1 = all[1]; row2 = all[2];
 	high = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
 }
 
 void fragment() {
 	vec3 n = normalize(turned), S = normalize(SUN);
 	vec3 c = colour;
-	float ao = UV.y * mix(0.55, 1.0, smoothstep(-0.02, 0.35, high));
-	float dif = clamp(dot(n, S), 0.0, 1.0), sh = mix(0.25, 1.0, smoothstep(0.25, 0.75, UV.y));
+	float open = UV.y;
+	if (painted && sort < 49.5) {
+		vec4 t = texture(skin, UV2);
+		c *= pow(t.rgb, vec3(2.2));
+		vec3 r = texture(relief, UV2).rgb * 2.0 - 1.0;
+		n = normalize(row0 * r.x + row1 * r.y + row2 * r.z);
+		open = mix(UV.y, 1.0, 0.45) * t.a;
+	}
+	float ao = open * mix(0.55, 1.0, smoothstep(-0.02, 0.35, high));
+	float dif = clamp(dot(n, S), 0.0, 1.0), sh = mix(0.25, 1.0, smoothstep(0.20, 0.62, open));
 	vec3 lit = vec3(2.25, 1.98, 1.60) * dif * sh + vec3(0.40, 0.48, 0.62) * ao * (0.55 + 0.45 * n.y) + vec3(0.28, 0.30, 0.16) * ao * clamp(-n.y * 0.6 + 0.4, 0.0, 1.0);
 	vec3 H = normalize(S - LOOKS);
 	c = c * lit + gl * (pow(clamp(dot(n, H), 0.0, 1.0), 26.0) * dif * sh * 0.9 + 0.06 * ao * pow(1.0 - clamp(dot(n, -LOOKS), 0.0, 1.0), 3.0));

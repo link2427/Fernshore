@@ -16,7 +16,7 @@ var quads: Array[QuadMesh] = []
 func _init(m: Node2D) -> void:
 	main = m
 	look.shader = load("res://art/ground.gdshader")
-	for k: String in ["grass", "litter", "sand", "rock"]: look.set_shader_parameter(k, load("res://art/ground_%s.png" % k))
+	for k: String in ["grass", "litter", "sand", "rock"]: look.set_shader_parameter(k, load("res://art/ground_%s.webp" % k))
 	look.set_shader_parameter("noise", load("res://art/noise.png"))
 	for k: String in ["blades", "fern"]:
 		var s: Array = Art.SIZE[k]

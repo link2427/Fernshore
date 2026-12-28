@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cb1ihp84s62tf"
-path="res://.godot/imported/ground_sand.png-f538a53effbc5cd548c6b676d8c564ce.ctex"
+uid="uid://cefiyp20yb12m"
+path="res://.godot/imported/person_fit_relief.png-76020d60a484873a7f85a63fcf4ccfd2.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/ground_sand.png"
-dest_files=["res://.godot/imported/ground_sand.png-f538a53effbc5cd548c6b676d8c564ce.ctex"]
+source_file="res://art/models/person_fit_relief.png"
+dest_files=["res://.godot/imported/person_fit_relief.png-76020d60a484873a7f85a63fcf4ccfd2.ctex"]
 
 [params]
 
@@ -24,7 +24,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 mipmaps/preserve_alpha_test_coverage=false
 mipmaps/alpha_test_threshold=0.5
@@ -40,4 +40,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

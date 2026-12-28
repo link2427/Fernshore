@@ -39,7 +39,7 @@ var local := false             # moved by this computer, so not smoothed
 var walk := 0.0
 var swing := 0.0
 var flash := 0.0
-var coat := Color(0.55, 0.40, 0.27)
+var coat := Color(0.50, 0.40, 0.30)
 var body: Body                 # players only
 var wind := 100.0              # breath left for running; each player keeps their own
 var winded := false

@@ -8,6 +8,9 @@ The part under a version's number is shown in the launcher and on its release pa
 - Animals need food, water and rest, and run out of breath. They graze, hunt, sleep, have young and grow old.
 - It rains now and then. Point at an animal or plant to see how it is doing.
 - People and animals are live 3D figures. They turn to any angle and flow from standing to walking to running.
+- New graphics made in Blender: plants, rocks and ground are real 3D models lit by a real sun; people wear hides and fur; duskrunners have feathers and fernbacks have scales.
+- A Cretaceous landscape with tree ferns, cycads, horsetails and monkey puzzle trees that sway in the wind, with drifting cloud shadows and new water.
+- The camera is closer, and the mouse wheel moves it in and out.
 - Easier to use: a ring and a prompt at what you can use, click to walk there, and a bar with pictures and number keys.
 - Both players need 0.6 to play together. Saved islands still open.
 

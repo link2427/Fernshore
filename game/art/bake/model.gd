@@ -1,6 +1,9 @@
 extends Node
 ## Turns the sculptures of sculpt.gdshader into 3D models for the game.
-## godot --path game res://art/bake/model.tscn -- person_fit duskrunner ...   (no names: all of them)
+## 1  godot --path game res://art/bake/model.tscn -- person_fit duskrunner ...   (no names: all of them)
+## 2  blender -b --factory-startup -P game/art/blender/creatures.py -- FOLDER person_fit ...   paints them, adds hair, fur and feathers
+## 3  godot --path game res://art/bake/model.tscn -- pack person_fit ...
+## FOLDER is the raw folder in the game's user folder; tools need only step 1.
 
 const BUILDS := {"lean": [0.0, -0.55], "fit": [0.0, 0.0], "strong": [0.1, 0.95], "heavy": [1.15, 0.15]}
 const TOOLS := ["axe", "spear", "torch"]
@@ -21,6 +24,11 @@ func _ready() -> void:
 		for b: String in BUILDS: names.append("person_" + b)
 		for t: String in TOOLS: names.append("tool_" + t)
 		names.append_array(["fernback", "duskrunner"])
+	DirAccess.make_dir_recursive_absolute("user://raw")
+	if names[0] == "pack":
+		for n: String in names.slice(1): pack(n)
+		get_tree().quit()
+		return
 	for n: String in names:
 		await make(n, 1.0)
 		await make(n, 2.4)      # a simple one, for the shadow
@@ -129,8 +137,46 @@ func make(name: String, rough_by: float) -> void:
 	for i in verts.size():
 		colours.append(Color8(c[i * 3], c[i * 3 + 1], c[i * 3 + 2], gloss[i * 3]))
 		if uv[i].x in [20.0, 30.0]: norms[i] = (norms[i] - (Vector3(relief[i * 3], relief[i * 3 + 1], relief[i * 3 + 2]) / 255.0 - Vector3.ONE * 0.5) * 0.55).normalized()
+	if tool == 0 and rough_by < 2.0:
+		var f := FileAccess.open("user://raw/%s.in" % name, FileAccess.WRITE)
+		f.store_32(verts.size())
+		f.store_32(index.size())
+		var g := PackedFloat32Array()
+		for c4 in colours: g.append(c4.a)
+		for data: Variant in [verts.to_byte_array(), norms.to_byte_array(), uv.to_byte_array(), g.to_byte_array(), which.to_byte_array(), much.to_byte_array(), index.to_byte_array()]: f.store_buffer(data)
+		print(name, "  points ", verts.size())
+		return
+	_store(name + ("" if rough_by < 2.0 else "_simple"), verts, norms, uv, PackedVector2Array(), colours, which, much, index)
+
+## Takes what Blender made of a sculpture
+func pack(name: String) -> void:
+	var f := FileAccess.open("user://raw/%s.out" % name, FileAccess.READ)
+	var n := f.get_32()
+	var many := f.get_32()
+	var get := func(per: int) -> PackedFloat32Array: return f.get_buffer(n * per * 4).to_float32_array()
+	var three := func(d: PackedFloat32Array) -> PackedVector3Array:
+		var out := PackedVector3Array()
+		for i in n: out.append(Vector3(d[i * 3], d[i * 3 + 1], d[i * 3 + 2]))
+		return out
+	var two := func(d: PackedFloat32Array) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		for i in n: out.append(Vector2(d[i * 2], d[i * 2 + 1]))
+		return out
+	var verts: PackedVector3Array = three.call(get.call(3))
+	var norms: PackedVector3Array = three.call(get.call(3))
+	var uv: PackedVector2Array = two.call(get.call(2))
+	var uv2: PackedVector2Array = two.call(get.call(2))
+	var c: PackedFloat32Array = get.call(4)
+	var colours := PackedColorArray()
+	for i in n: colours.append(Color(c[i * 4], c[i * 4 + 1], c[i * 4 + 2], c[i * 4 + 3]))
+	var which: PackedFloat32Array = get.call(4)
+	var much: PackedFloat32Array = get.call(4)
+	_store(name, verts, norms, uv, uv2, colours, which, much, f.get_buffer(many * 4).to_int32_array())
+
+func _store(name: String, verts: PackedVector3Array, norms: PackedVector3Array, uv: PackedVector2Array, uv2: PackedVector2Array, colours: PackedColorArray, which: PackedFloat32Array, much: PackedFloat32Array, index: PackedInt32Array) -> void:
 	var a := []
 	a.resize(Mesh.ARRAY_MAX)
+	if not uv2.is_empty(): a[Mesh.ARRAY_TEX_UV2] = uv2
 	a[Mesh.ARRAY_VERTEX] = verts
 	a[Mesh.ARRAY_NORMAL] = norms
 	a[Mesh.ARRAY_TEX_UV] = uv
@@ -141,7 +187,7 @@ func make(name: String, rough_by: float) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT))
 	mesh.custom_aabb = AABB(Vector3(-4, -4, -4), Vector3(8, 8, 8))
-	ResourceSaver.save(mesh, "res://art/models/%s%s.res" % [name, "" if rough_by < 2.0 else "_simple"], ResourceSaver.FLAG_COMPRESS)
+	ResourceSaver.save(mesh, "res://art/models/%s.res" % name, ResourceSaver.FLAG_COMPRESS)
 	print(name, "  points ", verts.size(), "  triangles ", index.size() / 3)
 
 func _at(d: PackedFloat32Array, n: Vector3i, p: Vector3) -> float:

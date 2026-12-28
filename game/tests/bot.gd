@@ -1175,3 +1175,32 @@ func zooming() -> void:
 	Saves.erase(main.number)
 	print("[zooming] failures: ", fails)
 	get_tree().quit()
+
+## People and animals as close as the camera goes
+func faces() -> void:
+	main.host_game("Hosty", 4242)
+	calm()
+	for a: Actor in main.actors.values(): if a != main.me: main.drop_actor(a.id)
+	get_window().size = Vector2i(1920, 1080)
+	main.hud.game.modulate.a = 0.0
+	main.nature.spell = 9999.0
+	var spot := Vector2(-41200, -103500)
+	main.me.position = spot + Vector2(-70, 40)
+	main.me.goal = main.me.position
+	main.me.turn = 0.9
+	main.me.facing = 0.9
+	main.camera.position = spot
+	main.camera.zoom = Vector2(4.2, 4.2)
+	main.scenery.fill(spot)
+	main.clock = 0.42
+	for b: Array in [["fernback", Vector2(60, -20), 2.6], ["duskrunner", Vector2(-20, 65), 0.5], ["duskrunner", Vector2(-85, -35), 3.6]]:
+		var a: Actor = main.animals.born(b[0], spot + b[1], 4.0)
+		a.facing = b[2]
+		a.turn = b[2]
+	main.set_process(false)
+	await wait(0.5)
+	await shot("faces")
+	main.stop()
+	Saves.erase(main.number)
+	print("[faces] failures: ", fails)
+	get_tree().quit()

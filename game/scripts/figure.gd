@@ -103,6 +103,9 @@ func pose(p: Dictionary, heading: float, lean: float, fall: float, skin: String,
 	if body.mesh != mesh(name):
 		body.mesh = mesh(name)
 		body_shadow.mesh = mesh(name + "_simple")
+		paint.set_shader_parameter("painted", true)
+		paint.set_shader_parameter("skin", load("res://art/models/%s_skin.png" % name))
+		paint.set_shader_parameter("relief", load("res://art/models/%s_relief.png" % name))
 	var turn := Basis(Vector3.UP, PI / 2.0 - heading)
 	var roll := Basis(Vector3.BACK, 1.45 * fall + lean)
 	var mid: float = ROLL[kind][0] * fall
