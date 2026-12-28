@@ -163,7 +163,8 @@ func open(p: Vector2, shapes: Array) -> Array:
 			if n > room:
 				room = n
 				s = k
-	if hall > 90.0 and hall < h[2] - 170.0: hall = minf(hall, maxf((0.30 - blobs.get_noise_2dv(p)) * 420.0, 90.0 - hall))      # pillars, never in the way of a passage
+	# pillars, but never near the walls, in the middle or in the way of a passage
+	if hall > 100.0: hall = minf(hall, maxf((0.30 - blobs.get_noise_2dv(p)) * 420.0, maxf(200.0 - hall, 230.0 - (h[2] - hall))))
 	return [hall, h] if hall >= room else [room, s]
 
 ## Lakes and rivers, or lava: below 0 is dry

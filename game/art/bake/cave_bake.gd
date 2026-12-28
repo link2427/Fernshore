@@ -40,7 +40,7 @@ func make(file: String, e: Array, more: Dictionary) -> void:
 		var size: int = e[3] if layer == 0 else e[3] / 2 if layer == 1 else e[3] / 3
 		view.size = Vector2i(size, size)
 		rect.size = view.size
-		var p := {"kind": e[0], "layer": layer, "cell": e[1] * (1.6 if layer == 2 else 1.0), "foot": e[2], "floor_at": -3.2 if e[0] in [8, 9] else -0.02, "yaw": 0.0}
+		var p := {"kind": e[0], "layer": layer, "cell": e[1] * (1.0 if layer < 2 else 2.4 if e[0] == 4 else 1.6), "foot": e[2], "floor_at": -3.2 if e[0] in [8, 9] else -0.02, "yaw": 0.0}
 		p.merge(more, true)
 		for k: String in p: mat.set_shader_parameter(k, p[k])
 		view.render_target_update_mode = SubViewport.UPDATE_ONCE

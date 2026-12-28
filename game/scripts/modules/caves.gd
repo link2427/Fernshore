@@ -31,7 +31,7 @@ func _ready() -> void:
 		["hole", 4.0, 0.50], ["steps", 4.0, 0.50], ["rubble", 2.8, 0.62], ["post", 1.4, 0.68], ["fish", 1.6, 0.52], ["camp", 3.8, 0.62], ["wreck", 9.0, 0.60], ["grave", 2.8, 0.58], ["sitter", 2.0, 0.66],
 		["painting", 3.8, 0.66], ["stub", 1.4, 0.60], ["spent", 1.6, 0.60], ["ship", 9.6, 0.76], ["copper", 2.0, 0.66], ["iron", 2.0, 0.66], ["coal", 2.0, 0.66], ["flint", 2.0, 0.66], ["salt", 2.0, 0.66], ["clay", 2.0, 0.66]]:
 		Art.SIZE["cave_" + e[0]] = [e[1], e[1], e[2]]      # metres, and where they stand
-		Art.SHADOW_WIDER["cave_" + e[0]] = 1.6
+		Art.SHADOW_WIDER["cave_" + e[0]] = 2.4 if e[0] == "giantcap" else 1.6
 	for k: Array in [["copper_ore", "Copper ore", {"weight": 1.2}], ["iron_ore", "Iron ore", {"weight": 1.5}], ["coal", "Coal", {"fuel": 260.0, "weight": 0.6}], ["flint", "Flint", {"weight": 0.4}],
 		["salt", "Salt", {"weight": 0.3}], ["clay", "Clay", {"weight": 1.0}], ["crystal", "Crystal", {"weight": 0.5}], ["glowcap", "Glowcap", {"weight": 0.1}], ["cap_flesh", "Cap flesh", {"food": [140.0, 6.0, 10.0, 12.0, 0.0], "weight": 0.4}],
 		["cave_fish", "Pale fish", {"food": [180.0, 22.0, 4.0, 12.0, 0.0], "weight": 0.4}], ["ice", "Ice", {"food": [0.0, 0.0, 16.0, 4.0, 0.0], "weight": 0.5}], ["bone", "Bone", {"weight": 0.4}], ["ember", "Carried ember", {"weight": 0.2}]]:

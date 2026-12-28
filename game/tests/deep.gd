@@ -345,8 +345,10 @@ func writings() -> void:
 func ship() -> void:
 	new_game()
 	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
 	var at := Vector2.INF
-	for i in 300:      # a place right by the sea
+	for i in 1500:
+		if at != Vector2.INF: break      # a place right by the sea
 		var p: Vector2 = main.mod.story.shore(rng, 100.0, 3000.0)
 		if main.island.height(p + Vector2(0, 150)) < -0.05 and main.island.walkable(p + Vector2(0, 90)) and main.island.near(p + Vector2(0, 60), 130.0).is_empty(): at = p
 	await stand(at)
@@ -557,6 +559,8 @@ func lore_look() -> void:
 		await wait(0.5)
 		await until(func() -> bool: return main.mod.caves.going == Vector2.INF, 9.0)
 		main.clock = 0.45
+		await wait(0.6)
+		main.mod.story.ending.close()
 		await wait(1.2)
 		await shot("lore%d" % o.data.n)
 	get_tree().quit()
@@ -592,20 +596,20 @@ func backdrop() -> void:
 	main.hud.hide()
 	var spot: Vector2 = main.island.start
 	main.camera.zoom = Vector2.ONE * 1.35
-	for i in 300:
+	for i in 1500:
 		var p: Vector2 = main.mod.story.shore(main.animals.rng, 300.0, 9000.0)
-		if main.island.height(p + Vector2(420, 60)) < -0.12 and main.island.near(p + Vector2(-120, -60), 420.0).size() > 34:
+		if main.island.height(p + Vector2(420, 60)) < -0.12 and main.island.height(p + Vector2(60, 40)) > 0.03 and main.island.height(p + Vector2(60, -20)) > 0.03 and main.island.near(p + Vector2(20, 60), 150.0).is_empty() and main.island.near(p + Vector2(-120, -60), 460.0).size() > 24:
 			spot = p
 			break
 	await stand(spot)
 	main.camera.position = spot
 	main.scenery.fill(spot)
-	main.tell_all("fire", [1, spot + Vector2(120, 6), 400.0])
-	main.me.position = spot + Vector2(92, -12)
+	main.tell_all("fire", [1, spot + Vector2(34, 8), 400.0])
+	main.me.position = spot + Vector2(2, -8)
 	main.me.turn = 1
 	main.clock = 0.795
 	main.set_process(false)
-	main.camera.position = spot + Vector2(-20, 0)
+	main.camera.position = spot + Vector2(-150, 0)
 	var d: float = 0.72
 	Thing.night = d
 	main.tint.color = Color(0.50, 0.46, 0.55)

@@ -29,7 +29,7 @@ static func apply(only := "") -> void:
 		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(v, 0.0001)))
 		AudioServer.set_bus_mute(i, v <= 0.001)
 	var w := (Engine.get_main_loop() as SceneTree).root
-	if DisplayServer.get_name() == "headless": return
+	if DisplayServer.get_name() == "headless" or OS.has_feature("editor") and Array(OS.get_cmdline_user_args()).any(func(t: String) -> bool: return t.begins_with("--bot=")): return      # a test never touches the window
 	if only in ["", "scale"]: w.content_scale_factor = clampf(get_it("scale"), 0.75, 1.5)
 	if only == "full" or only == "" and get_it("full"): w.mode = Window.MODE_FULLSCREEN if get_it("full") else Window.MODE_WINDOWED
 	if only in ["", "vsync"]: DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if get_it("vsync") else DisplayServer.VSYNC_DISABLED)
