@@ -2,13 +2,17 @@ class_name Wilds extends RefCounted
 ## The animals nobody is near. Each stays an individual in Animals.stored and lives on in coarse steps:
 ## it eats, drinks, ages, breeds, hunts, moves on and dies. Land gets its first inhabitants once. After that
 ## nothing is ever added except by birth, and herds only arrive somewhere because they left somewhere else.
+## The land around people is filled first, then the rest of the world, a little in every frame, until every animal there is exists.
 
 const FAR := 5600.0            # land is peopled this far out, long before anybody can see it
 const WAKE := 2150.0           # closer than this they are out in the open
 const SQUARES := 24.0          # squares in the circle that `around` in Species is meant for
-const PROVINCE := 14400.0      # one species for each way of living in an area of this size
+const PROVINCE := 17000.0      # one species for each way of living in an area of this size, larger for those that are rare
 const STEP := 0.1              # longest step in days
-const EVERY := 0.03            # days between looks at the same region
+const EVERY := 0.03            # days between looks at a region close to people
+const SELDOM := 0.1            # and at one far from everybody
+const EDGE := 215              # squares from the middle of the world to its edge
+const BUDGET := 2500           # microseconds a frame for filling the world
 
 var animals: Animals
 var main: Node2D
@@ -17,6 +21,12 @@ var queue := []                # squares waiting for their first inhabitants
 var turn := []                 # regions still to be looked at
 var looked := {}
 var wait := 0.0
+var cursor := 0                # how far the whole world has been filled, in squares
+var whole := false             # every animal in the world exists
+var packed := {}               # region -> its animals as a save keeps them; those without have changed since
+var places := {}               # region -> what lands it has
+var close := {}                # regions near people
+var next_uid := 1
 var born := 0
 var moved := 0
 var lost := {}                 # "kind why" -> how many died out there
@@ -28,13 +38,18 @@ func _init(a: Animals) -> void:
 
 func now() -> float: return main.days + main.clock
 
+static func province(slot: String) -> float: return PROVINCE * sqrt(14.0 / maxi(1, Species.ALL[slot].around))
 static func resident(world: int, slot: String, at: Vector2) -> String:
 	var kinds := Species.pool(slot)
-	return slot if kinds.size() <= 1 else kinds[posmod(hash([world, Vector2i((at / PROVINCE).floor()), slot]), kinds.size())]
+	return slot if kinds.size() <= 1 else kinds[posmod(hash([world, Vector2i((at / province(slot)).floor()), slot]), kinds.size())]
 
 # ------------------------------------------------------------ first inhabitants
 ## The closest land first, whoever it is close to
 func look_ahead(at: Array) -> void:
+	close.clear()
+	for p: Vector2 in at:
+		for x in range(-1, 2):
+			for y in range(-1, 2): close[animals.region(p) + Vector2i(x, y)] = true
 	var far := {}
 	var n := int(FAR / Animals.SQUARE) + 1
 	for p: Vector2 in at:
@@ -42,7 +57,7 @@ func look_ahead(at: Array) -> void:
 		for x in range(-n, n + 1):
 			for y in range(-n, n + 1):
 				var q := c + Vector2i(x, y)
-				if animals.visited.has(q): continue
+				if known(q): continue
 				var d := middle(q).distance_to(p)
 				if d < FAR: far[q] = minf(d, far.get(q, INF))
 	queue = far.keys()
@@ -51,12 +66,12 @@ func look_ahead(at: Array) -> void:
 static func middle(q: Vector2i) -> Vector2: return (Vector2(q) + Vector2(0.5, 0.5)) * Animals.SQUARE
 
 func people(q: Vector2i) -> void:
-	if animals.visited.has(q): return
+	if known(q): return
 	animals.visited[q] = true
 	var mid := middle(q)
 	var cave := World3.in_cave(mid)
 	var place := Species.biome(main.island, mid)
-	var food: float = main.mod.nature.plenty(mid)
+	var food := food_at(mid)
 	for slot: String in Species.ORDER:
 		var many: int = Species.ALL[slot].around
 		if many == 0 or cave != (slot == "gloomfang"): continue
@@ -87,34 +102,84 @@ func fits(kind: String, p: Vector2) -> bool:
 	return animals._water(p) if animals._diver(s) or s.temper == "ambush" else main.island.walkable(p) and not animals._water(p)
 
 func add(kind: String, p: Vector2, age: float, male: bool, herd: int, home: Vector2) -> Array:
-	var more := {"age": age, "male": male, "herd": herd, "home": home, "bold": rng.randf_range(-0.2, 0.3), "wet": rng.randf_range(60.0, 95.0), "rest": rng.randf_range(50.0, 95.0)}
+	var more := {"age": age, "male": male, "herd": herd, "home": home, "bold": rng.randf_range(-0.2, 0.3), "wet": rng.randf_range(60.0, 95.0), "rest": rng.randf_range(50.0, 95.0), "uid": new_uid(), "mated": rng.randf_range(0.0, 2.5) * main.DAY}
 	var e := [now(), [kind, p, Species.of(kind).hp, false, 0, 0.0, rng.randf_range(40.0, 120.0), more]]
 	animals.stored.get_or_add(animals.region(p), []).append(e)
+	packed.erase(animals.region(p))
 	return e
+
+func new_uid() -> int:
+	next_uid += 1
+	return next_uid - 1
 
 # ------------------------------------------------------------ going on without anybody
 func step(dt: float) -> void:
+	if not queue.is_empty():
+		var t0 := Time.get_ticks_usec()
+		while not queue.is_empty() and Time.get_ticks_usec() - t0 < BUDGET: people(queue.pop_back())
+		return
+	if not whole:
+		fill(BUDGET)
+		return
 	wait -= dt
 	if wait > 0.0: return
-	wait = 0.1
-	if not queue.is_empty():
-		people(queue.pop_back())
-		return
+	wait = 0.03
 	if turn.is_empty(): turn = animals.stored.keys()
 	while not turn.is_empty():
 		var r: Vector2i = turn.pop_back()
-		if animals.stored.has(r) and now() - looked.get(r, -1.0) >= EVERY:
+		if animals.stored.has(r) and now() - looked.get(r, -1.0) >= (EVERY if close.has(r) else SELDOM):
 			live(r)
 			return
+
+## Goes on filling the world for so many microseconds. An island from before this gets the rest of its animals the same way
+func fill(budget: int) -> void:
+	var t0 := Time.get_ticks_usec()
+	var side := EDGE * 2
+	while cursor < side * side:
+		var q := Vector2i(cursor % side - EDGE, cursor / side - EDGE)
+		cursor += 1
+		if not animals.visited.has(q) and main.island.height(middle(q)) > -0.1: people(q)
+		if cursor % 8 == 0 and Time.get_ticks_usec() - t0 > budget: return
+	whole = true
+	for q: Vector2i in animals.visited.keys(): if absi(q.x) <= EDGE and absi(q.y) <= EDGE: animals.visited.erase(q)      # all of them were: no need to remember
+
+func known(q: Vector2i) -> bool: return animals.visited.has(q) or whole and q.x >= -EDGE and q.y >= -EDGE and q.x < EDGE and q.y < EDGE
+
+## What there is to eat. Far from everybody nothing is known about single plants, only how wet the land is
+func food_at(p: Vector2) -> float:
+	if close.has(animals.region(p)): return main.mod.nature.plenty(p)
+	return clampf(lerpf(0.12, 0.8, smoothstep(0.05, 0.6, main.mod.sky.reserve)) * 1.3, 0.0, 1.0)
+
+func save() -> Dictionary:
+	var all := {}
+	for r: Vector2i in animals.stored:
+		if animals.stored[r].is_empty(): continue
+		if not packed.has(r): pack(r)
+		all[r] = packed[r]
+	return {"packed": all, "looked": looked, "cursor": cursor, "whole": whole, "uid": next_uid}
+
+func pack(r: Vector2i) -> void:
+	var b := var_to_bytes(animals.stored[r])
+	packed[r] = [b.size(), b.compress(FileAccess.COMPRESSION_ZSTD)]
+
+func load_from(d: Dictionary) -> void:
+	looked = d.get("looked", {})
+	cursor = d.get("cursor", 0)
+	whole = d.get("whole", false)
+	next_uid = d.get("uid", 1)
+	packed = d.get("packed", {})
+	for r: Vector2i in packed: animals.stored[r] = bytes_to_var(packed[r][1].decompress(packed[r][0], FileAccess.COMPRESSION_ZSTD))
 
 ## Lets a region catch up with the present
 func live(r: Vector2i) -> void:
 	var gone: float = clampf(now() - looked.get(r, now()), 0.0, 40.0)
 	looked[r] = now()
-	var n := ceili(gone / STEP)
+	if gone <= 0.0: return
+	var n := ceili(gone / STEP - 0.01)
 	for i in n:
 		if animals.stored.get(r, []).is_empty(): return
 		_day(r, gone / n)
+	pack(r)
 
 func _dies(e: Array, why: String, list: Array) -> void:
 	list.erase(e)
@@ -128,13 +193,12 @@ func _day(r: Vector2i, d: float) -> void:
 	var mid := (Vector2(r) + Vector2(0.5, 0.5)) * Animals.REGION
 	var land := 0.0
 	var corner := Vector2i((Vector2(r) * Animals.REGION / Animals.SQUARE).round())
-	for x in 6: for y in 6: if animals.visited.has(corner + Vector2i(x, y)): land += 1.0 / SQUARES
+	for x in 6: for y in 6: if known(corner + Vector2i(x, y)): land += 1.0 / SQUARES
 	land = maxf(land, 0.25)
-	var food: float = main.mod.nature.plenty(mid)
+	var food := food_at(mid)
 	var reserve: float = main.mod.sky.reserve
-	var place := Species.biome(main.island, mid)
 	var many := {}      # way of living -> how many, those in the open included
-	for e: Array in list: many[Species.base(e[1][0])] = many.get(Species.base(e[1][0]), 0) + 1
+	for e: Array in list: if not e[1][3]: many[Species.base(e[1][0])] = many.get(Species.base(e[1][0]), 0) + 1
 	for a: Actor in main.actors.values():
 		if a.kind != "player" and not a.dead and animals.region(a.position) == r: many[Species.base(a.kind)] = many.get(Species.base(a.kind), 0) + 1
 	var mouths := 0.0
@@ -142,13 +206,19 @@ func _day(r: Vector2i, d: float) -> void:
 	for k: String in Species.ORDER:
 		if Species.ALL[k].eats != "plants" or Species.ALL[k].around == 0: continue
 		mouths += float(many.get(k, 0)) / Species.ALL[k].around / land
-		room += Species.likes(k, place)
-	var plants := food * 2.0 * maxf(1.0, room) / maxf(0.1, mouths)      # below 1 there is not enough for all
+		room += suits(k, r)
+	var crowd := mouths / maxf(1.0, room)
 	var herds := {}
+	var alone := {}      # herds that found no mate: they go looking where their own kind lives
 	for e: Array in list.duplicate():
 		var b: Array = e[1]
 		var m: Dictionary = b[7]
 		e[0] = now()
+		if b[3]:      # a carcass lies where it fell until it has rotted. Weapons stuck in it are left behind
+			b[5] -= d * main.DAY
+			if b[5] <= 0.0 and m.get("embedded", {}).is_empty() and m.get("shafts", []).is_empty(): list.erase(e)
+			else: b[5] = maxf(1.0, b[5])
+			continue
 		var s := Species.of(b[0])
 		var age: float = m.get("age", 5.0) + d
 		m["age"] = age
@@ -159,7 +229,10 @@ func _day(r: Vector2i, d: float) -> void:
 			continue
 		# food
 		if s.has("hunts") and not s.hunts.is_empty() and s.eats == "meat": _hunt(e, list, many, land, d)
-		elif s.eats == "plants": b[6] = minf(120.0, b[6] + 120.0 * d) if plants >= 1.0 else maxf(-125.0, b[6] - 220.0 * d * (1.0 - plants))
+		elif s.eats == "plants":      # each kind has plants of its own and shares the rest. Below 1 there is not enough for all of them
+			var own: float = many.get(Species.base(b[0]), 1) / room_for(b[0], r, land)
+			var plants := food * 1.6 / maxf(0.1, 0.8 * own + 0.12 * crowd)
+			b[6] = minf(120.0, b[6] + 120.0 * d) if plants >= 1.0 else maxf(-125.0, b[6] - 220.0 * d * (1.0 - plants))
 		else: b[6] = minf(100.0, b[6] + 90.0 * d) if food > 0.12 else b[6] - 90.0 * d      # carrion, insects and small things live off the rest
 		m["wet"] = clampf(m.get("wet", 100.0) + (90.0 if reserve > 0.05 or s.temper == "ambush" else -45.0) * d, 0.0, 95.0)
 		if b[6] <= -120.0 or m.wet <= 0.0:
@@ -170,13 +243,18 @@ func _day(r: Vector2i, d: float) -> void:
 		# young
 		m["mated"] = m.get("mated", 0.0) - d * main.DAY
 		var base := Species.base(b[0])
-		if not m.get("male", false) and age > Species.GROWN and b[6] > 40.0 and m.wet > 40.0 and m.mated <= 0.0 and s.has("young") and many.get(base, 0) < s.around * land * 1.5 + 2.0:
+		if not m.get("male", false) and age > Species.GROWN and b[6] > 40.0 and m.wet > 40.0 and m.mated <= 0.0 and s.has("young") and many.get(base, 0) < room_for(b[0], r, land):
 			var spring: bool = main.mod.sky.season == Weather.SPRING
-			if rng.randf() < chance((4.0 if spring else 1.4) * minf(1.0, reserve * 3.0), d) and mate(b[0], b[1]):
-				m["mated"] = main.DAY * (1.6 if s.eats == "plants" else 3.0)
+			if rng.randf() < chance((5.0 if spring else 2.4) * minf(1.0, reserve * 3.0), d):
+				if not mate(b[0], b[1]):
+					alone[[b[0], m.get("herd", 0)]] = true
+					herds.get_or_add([b[0], m.get("herd", 0)], []).append(e)
+					continue
+				m["mated"] = main.DAY * (1.0 if s.eats == "plants" else 2.4)
 				b[6] -= 40.0
 				for i in rng.randi_range(1, s.young):
-					add(b[0], b[1], 0.02, rng.randf() < 0.5, m.get("herd", 0), m.get("home", b[1]))
+					var child := add(b[0], b[1], 0.02, rng.randf() < 0.5, m.get("herd", 0), m.get("home", b[1]))
+					child[1][7]["mum"] = m.get("uid", 0)
 					many[base] = many.get(base, 0) + 1
 					born += 1
 		var h: Array = herds.get_or_add([b[0], m.get("herd", 0)], [])
@@ -185,8 +263,8 @@ func _day(r: Vector2i, d: float) -> void:
 		var worst := 100.0
 		for e: Array in herds[h]: if e in list: worst = minf(worst, minf(e[1][6], (e[1][7].wet - 45.0) * 2.0))
 		var s := Species.of(h[0])
-		var full: bool = many.get(Species.base(h[0]), 0) > s.around * land * 1.5
-		if rng.randf() < chance(2.5 if worst < -10.0 else 0.8 if full else 0.06, d): _move(h[0], herds[h].filter(func(e: Array) -> bool: return e in list), worst < -10.0)
+		var full: bool = many.get(Species.base(h[0]), 0) > room_for(h[0], r, land)
+		if rng.randf() < chance(2.5 if worst < -10.0 or alone.has(h) else 0.8 if full else 0.06, d): _move(h[0], herds[h].filter(func(e: Array) -> bool: return e in list), worst < -10.0, alone.has(h))
 
 ## A hunter finds prey more easily where there is more of it, and the pack shares the meal
 func _hunt(e: Array, list: Array, many: Dictionary, land: float, d: float) -> void:
@@ -198,18 +276,21 @@ func _hunt(e: Array, list: Array, many: Dictionary, land: float, d: float) -> vo
 	if b[6] > 45.0: return
 	var there := 0.0
 	for k: String in s.hunts: there += many.get(k, 0)
-	if rng.randf() > chance(3.2 * there / (there + 7.0 * land), d): return
-	var prey := list.filter(func(o: Array) -> bool: return Species.base(o[1][0]) in s.hunts and o[1][7].get("tame", {}).is_empty() and Species.of(o[1][0]).mass < s.mass * 6.0)
+	if rng.randf() > chance(3.2 * there * there / (there * there + 100.0 * land * land), d): return
+	var prey := list.filter(func(o: Array) -> bool: return not o[1][3] and Species.base(o[1][0]) in s.hunts and o[1][7].get("tame", {}).is_empty() and Species.of(o[1][0]).mass < s.mass * 6.0)
 	if prey.is_empty(): return
 	var p: Array = prey[rng.randi() % prey.size()]
+	var q: Array = prey[rng.randi() % prey.size()]      # they learn to hunt what is common and pass over what is rare
+	if many.get(Species.base(q[1][0]), 0) > many.get(Species.base(p[1][0]), 0): p = q
 	for i in 2:      # the young, the old and the weak are caught first
 		var o: Array = prey[rng.randi() % prey.size()]
+		if many.get(Species.base(o[1][0]), 0) < many.get(Species.base(p[1][0]), 0): continue
 		if absf(o[1][7].get("age", 5.0) - 6.0) > absf(p[1][7].get("age", 5.0) - 6.0): p = o
 	var base := Species.base(p[1][0])
 	many[base] = many.get(base, 1) - 1
 	var meal: float = 170.0 * clampf(Species.of(p[1][0]).mass / s.mass, 0.25, 3.0) * lerpf(0.4, 1.0, clampf(p[1][7].get("age", 5.0) / Species.GROWN, 0.0, 1.0))
 	_dies(p, "eaten", list)
-	var pack := list.filter(func(o: Array) -> bool: return o[1][0] == b[0] and o[1][7].get("herd", 0) == b[7].get("herd", 0))
+	var pack := list.filter(func(o: Array) -> bool: return not o[1][3] and o[1][0] == b[0] and o[1][7].get("herd", 0) == b[7].get("herd", 0))
 	for o: Array in pack: o[1][6] = minf(170.0, o[1][6] + meal / pack.size())
 
 ## Is there a grown male of its kind within reach? Loners go a long way to find one another
@@ -220,11 +301,11 @@ func mate(kind: String, at: Vector2) -> bool:
 	for x in range(-1, 2):
 		for y in range(-1, 2):
 			for e: Array in animals.stored.get(r + Vector2i(x, y), []):
-				if e[1][0] == kind and e[1][7].get("male", false) and e[1][7].get("age", 5.0) > Species.GROWN and e[1][7].get("tame", {}).is_empty(): return true
+				if e[1][0] == kind and not e[1][3] and e[1][7].get("male", false) and e[1][7].get("age", 5.0) > Species.GROWN and e[1][7].get("tame", {}).is_empty(): return true
 	return false
 
 ## A herd walks to other land. It never steps out of thin air: near people it comes in from beyond their sight
-func _move(kind: String, herd: Array, driven: bool) -> void:
+func _move(kind: String, herd: Array, driven: bool, lonely := false) -> void:
 	if herd.is_empty(): return
 	var s := Species.of(kind)
 	var from: Vector2 = herd[0][1][1]
@@ -236,9 +317,11 @@ func _move(kind: String, herd: Array, driven: bool) -> void:
 	var turned := rng.randf() * TAU
 	for i in 6:
 		var way := Vector2.from_angle(turned + i * TAU / 6.0)
-		var p := animals.spot(kind, from + way * rng.randf_range(2600.0, 5200.0), 0.0, 600.0)
-		if p == Vector2.INF or not animals.visited.has(Vector2i((p / Animals.SQUARE).floor())): continue      # beyond, others live already
-		var v: float = (1.0 if s.temper == "ambush" else Species.likes(kind, Species.biome(main.island, p))) * (1.0 if not driven else _prey(s, p) if hunts else main.mod.nature.plenty(p)) + south * way.y * 0.3 + rng.randf() * 0.2
+		var there := from + way * rng.randf_range(2600.0, 5200.0)
+		if s.temper != "ambush" and main.island.height(there) < 0.05: continue      # the sea
+		var p := animals.spot(kind, there, 0.0, 600.0)
+		if p == Vector2.INF or not known(Vector2i((p / Animals.SQUARE).floor())): continue      # beyond, others live already
+		var v: float = (1.0 if s.temper == "ambush" else Species.likes(kind, Species.biome(main.island, p))) * (1.0 if not driven else _prey(s, p) if hunts else food_at(p)) + (2.0 if lonely and mate(kind, p) else 0.0) + south * way.y * 0.3 + rng.randf() * 0.2
 		if v > value:
 			value = v
 			best = p
@@ -254,12 +337,35 @@ func _move(kind: String, herd: Array, driven: bool) -> void:
 			break
 	for e: Array in herd:
 		var o: Vector2 = to + (e[1][1] - from).limit_length(260.0)
+		packed.erase(animals.region(e[1][1]))
 		animals.stored[animals.region(e[1][1])].erase(e)
 		e[1][1] = o if fits(kind, o) else to
 		e[1][7]["home"] = best
 		if driven: e[1][7]["wet"] = maxf(e[1][7].get("wet", 90.0), 40.0)      # they passed some last water on the way
+		packed.erase(animals.region(e[1][1]))
 		animals.stored.get_or_add(animals.region(e[1][1]), []).append(e)
 	moved += 1
+
+## The lands of a region, seen at sixteen places
+func lands(r: Vector2i) -> Array:
+	if not places.has(r):
+		var l := []
+		for x in 4:
+			for y in 4: l.append(Species.biome(main.island, (Vector2(r) + Vector2(x + 0.5, y + 0.5) / 4.0) * Animals.REGION))
+		places[r] = l
+	return places[r]
+
+## How well a kind likes a region, 0 to 1
+func suits(kind: String, r: Vector2i) -> float:
+	if Species.of(kind).temper == "ambush": return 1.0
+	var n := 0.0
+	for b: String in lands(r): if b != "sea": n += Species.likes(kind, b)
+	return n / 16.0
+
+## How many of a kind fit there: many where it likes the land, a single herd where it does not
+func room_for(kind: String, r: Vector2i, land: float) -> float:
+	var s := Species.of(kind)
+	return s.around * land * 1.5 * suits(kind, r) + s.group[1]
 
 ## How much there is to hunt around a place, 0 to 1
 func _prey(s: Dictionary, p: Vector2) -> float:
@@ -271,5 +377,5 @@ func _prey(s: Dictionary, p: Vector2) -> float:
 func census() -> Dictionary:
 	var n := {}
 	for l: Array in animals.stored.values():
-		for e: Array in l: n[Species.base(e[1][0])] = n.get(Species.base(e[1][0]), 0) + 1
+		for e: Array in l: if not e[1][3]: n[Species.base(e[1][0])] = n.get(Species.base(e[1][0]), 0) + 1
 	return n

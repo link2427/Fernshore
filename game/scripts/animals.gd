@@ -13,8 +13,8 @@ const THINKERS := 14           # how many may think in one frame
 const MIND := {"do": "idle", "way": Vector2.ZERO, "to": Vector2.INF, "for": 0.0, "wait": 0.0, "acc": 0.0, "pace": 0.0, "panic": 0.0, "bite": 0.0, "prey": 0, "full": 90.0, "wet": 100.0, "sleepy": 0.0,
 	"impulse": Vector2.ZERO, "morale": 1.0, "shafts": [], "embedded": {}, "wounds": {}, "fracture": 0.0, "split": {},
 	"chase": 0.0, "tired": 0.0, "age": 5.0, "male": false, "herd": 0, "home": Vector2.INF, "dialect": -1, "near": 0.0, "mad": 0.0, "bluffed": false, "limp": 0.0, "eyes": 3, "blood": 0.0, "stuck": 0.0, "poison": 0.0,
-	"strike": {}, "heard": Vector2.INF, "heard_for": 0.0, "slot": 0.0, "scars": 0, "name": "", "known": {}, "bold": 0.0, "tame": {}, "mother": 0, "loot": {}, "arrows": {}, "look": 0.0, "fled": 0.0, "by": "", "carry": "", "trust": {}, "rest": 80.0, "wind": 100.0, "winded": false, "mated": 0.0, "v": 0.0, "dir": 0.0, "went": false, "peak": 0.0}
-const KEPT := ["wet", "rest", "wind", "age", "male", "herd", "home", "dialect", "limp", "eyes", "blood", "scars", "name", "known", "bold", "tame", "loot", "arrows", "shafts", "embedded", "wounds", "fracture", "split", "carry", "trust", "mated"]      # what a save remembers of a mind
+	"strike": {}, "heard": Vector2.INF, "heard_for": 0.0, "slot": 0.0, "scars": 0, "name": "", "known": {}, "bold": 0.0, "tame": {}, "mother": 0, "loot": {}, "arrows": {}, "look": 0.0, "fled": 0.0, "by": "", "carry": "", "trust": {}, "rest": 80.0, "wind": 100.0, "winded": false, "mated": 0.0, "uid": 0, "mum": 0, "v": 0.0, "dir": 0.0, "went": false, "peak": 0.0}
+const KEPT := ["wet", "rest", "wind", "age", "male", "herd", "home", "dialect", "limp", "eyes", "blood", "scars", "name", "known", "bold", "tame", "loot", "arrows", "shafts", "embedded", "wounds", "fracture", "split", "carry", "trust", "mated", "uid", "mum"]      # what a save remembers of a mind
 
 var main: Node2D
 var calls: AnimalCalls
@@ -208,7 +208,8 @@ func ready(a: Actor) -> void:
 	a.meat = 0
 	for k: String in m.loot: a.meat += m.loot[k]
 	show(a, "size", snappedf(size_of(a), 0.05), 1.0)
-	show(a, "tone", absi(a.id) % 5, 0)
+	if m.uid == 0: m.uid = wilds.new_uid()      # who it is, for good. Its actor number changes
+	show(a, "tone", posmod(m.uid, 5), 0)
 	show(a, "name", m.name, "")
 	show(a, "scars", m.scars, 0)
 	show(a, "tame", m.tame.get("owner", ""), "")
@@ -270,8 +271,9 @@ func _put_away(a: Actor) -> void:
 	if a.kind == "old_king":
 		main.mod.hunt.king_away(a)
 		return
-	if not a.dead: stored.get_or_add(region(a.position), []).append([main.days + main.clock, pack(a)])
-	gone(a)
+	stored.get_or_add(region(a.position), []).append([main.days + main.clock, pack(a)])
+	wilds.packed.erase(region(a.position))
+	main.drop_actor(a.id)
 
 func _wake(r: Vector2i, at: Vector2) -> void:
 	if not stored[r].any(func(e: Array) -> bool: return e[1][1].distance_to(at) < Wilds.WAKE): return
@@ -281,6 +283,7 @@ func _wake(r: Vector2i, at: Vector2) -> void:
 		var more: Dictionary = e[1][7]
 		more["age"] = more.get("age", 5.0) + main.days + main.clock - e[0]
 		stored[r].erase(e)
+		wilds.packed.erase(r)
 		put_back(e[1])
 
 # ------------------------------------------------------------ being hurt
@@ -778,9 +781,16 @@ func _parent(a: Actor) -> Actor:
 	if m.age >= Species.GROWN or m.herd == 0: return null
 	var adult: Actor = main.actors.get(m.mother)
 	if adult and not adult.dead and adult.kind == a.kind and adult.mind.get("herd", 0) == m.herd and adult.mind.age >= Species.GROWN: return adult
+	if m.mum != 0:
+		for b: Actor in main.actors.values():
+			if b.kind == a.kind and not b.dead and b.mind.get("uid", 0) == m.mum:
+				m.mother = b.id
+				return b
+		m.mum = 0
 	adult = _leader(a)
 	if adult == null or adult.mind.age < Species.GROWN: return null
 	m.mother = adult.id
+	m.mum = adult.mind.uid
 	return adult
 
 ## Youngsters retreat behind an adult instead of charging an approaching predator.
@@ -1975,7 +1985,7 @@ func danger_near(p: Vector2) -> float: return main.mod.hunt.danger_near(p)
 func bare(a: Actor) -> bool:
 	return not a.mind.loot.keys().any(func(k: String) -> bool: return k in Hunt.BY_HAND)
 
-func save() -> Dictionary: return {"population": population, "stored": stored, "herd": next_herd, "visited": visited.keys(), "looked": wilds.looked}
+func save() -> Dictionary: return {"population": population, "wilds": wilds.save(), "herd": next_herd, "visited": visited.keys()}
 
 ## Runs once for title-keyed worlds, including animals sleeping outside
 ## the active region. 'fire' and 'traps' are learned dangers, not people.
@@ -1992,7 +2002,8 @@ func migrate_memory(m: Dictionary, dormant := true) -> void:
 
 func load_from(d: Dictionary) -> void:
 	population = d.get("population", {})
-	stored = d.get("stored", {})
+	stored = d.get("stored", {})      # as islands kept them before 0.8
+	wilds.load_from(d.get("wilds", {}))
 	if main.characters.migrating:
 		for records: Array in stored.values():
 			for record: Array in records:

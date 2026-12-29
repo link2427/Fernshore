@@ -42,7 +42,7 @@ func residents() -> void:
 	for slot: String in Species.ORDER:
 		var kinds := Species.pool(slot)
 		for i in kinds.size() * 12:      # each part of the world has its own
-			var k := animals.resident(slot, spot + Vector2(i % 60, i / 60) * Wilds.PROVINCE)
+			var k := animals.resident(slot, spot + Vector2(i % 60, i / 60) * Wilds.province(slot))
 			if Species.base(k) == slot: possible[k] = true
 	check("nearly every kind lives somewhere", possible.size() > Species.ids.size() * 0.97, possible.size())
 	var kind: String = Species.ids.back()

@@ -815,6 +815,7 @@ func _nests(t: float) -> void:
 			var a := animals.make(o.data.kind, o.pos + Vector2.from_angle(i * 2.1) * 16.0, 0.02)
 			a.mind.herd = o.data.get("herd", 0)
 			a.mind.mother = o.data.get("mother", 0)
+			a.mind.mum = o.data.get("mum", 0)
 			a.mind.full = 60.0
 			animals.births += 1
 			if mine != "": main.mod.taming.own(a, mine)
@@ -845,7 +846,7 @@ func _breed() -> void:
 		animals.calls.say(a, "courtship")
 		a.mind.full -= 40.0
 		if s.temper != "ambush": a.mind.home = p
-		var d := {"kind": a.kind, "eggs": animals.rng.randi_range(1, s.young), "left": main.DAY * 0.6, "herd": a.mind.herd, "mother": a.id}
+		var d := {"kind": a.kind, "eggs": animals.rng.randi_range(1, s.young), "left": main.DAY * 0.6, "herd": a.mind.herd, "mother": a.id, "mum": a.mind.uid}
 		if not a.mind.tame.is_empty(): d["owner"] = a.mind.tame.owner
 		main.mod.objects.add("nest", p, d)
 

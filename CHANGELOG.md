@@ -7,7 +7,8 @@ The part under a version's number is shown in the launcher and on its release pa
 - Dinosaurs move with weight. They push off, lean into wide turns and need room to stop. Giants take longest.
 - Every dinosaur has a lifelike hide with scales, folds and muscle, or layered feathers, in natural colours. Tyrannosaurus has a new body.
 - The picture is crisper. The painted brush look is gone.
-- Nothing appears because the game needs it. Every animal is born, grows, eats, breeds, ages and dies, also where nobody is. Herds walk between lands. A kind that is wiped out stays gone.
+- The whole world is alive from the start: some 50,000 animals, each one an individual that is kept for good. It is born, grows, eats, breeds, ages and dies, also where nobody is. Herds walk between lands. A kind that is wiped out stays gone.
+- Animals you meet again are the same ones, with their age, colour, scars, herd and mother. Carcasses lie where they fell until they have rotted. An older island fills up in its first minutes.
 - The old king has a family. A grown heir follows him. Without one there is no king any more.
 - Plants live on energy made from sunlight, water and soil. In a dry spell they use up what they stored, then drop leaves, then fruit, then die. Coming back takes days, because every leaf has to be earned. Point at one to see what it lacks.
 - Without rain the ground dries out. Pools and rivers sink and crack, plants wither, and animals starve, die of thirst or move on. Rain brings the land back.
