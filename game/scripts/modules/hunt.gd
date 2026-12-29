@@ -805,7 +805,12 @@ func _nests(t: float) -> void:
 			continue
 		if mine != "" and not main.fires.values().any(func(f: Thing) -> bool: return f.fuel > 0.0 and f.position.distance_to(o.pos) < 130.0): continue      # it needs warmth
 		o.data["left"] = o.data.get("left", 200.0) - t
-		if o.data.left > 0.0 or not main.players().any(func(p: Actor) -> bool: return p.position.distance_to(o.pos) < Animals.GONE - 300.0): continue
+		if o.data.left > 0.0: continue
+		if mine == "" and not main.players().any(func(p: Actor) -> bool: return p.position.distance_to(o.pos) < Animals.GONE):      # hatched with nobody there
+			for i in o.data.eggs: animals.wilds.add(o.data.kind, o.pos, 0.02, animals.rng.randf() < 0.5, o.data.get("herd", 0), o.pos)
+			animals.births += o.data.eggs
+			main.mod.objects.remove(o.id)
+			continue
 		for i in o.data.eggs:
 			var a := animals.make(o.data.kind, o.pos + Vector2.from_angle(i * 2.1) * 16.0, 0.02)
 			a.mind.herd = o.data.get("herd", 0)
@@ -826,15 +831,20 @@ func _breed() -> void:
 		if a.kind == "player" or a.dead or a.mind.is_empty() or a.mind.male or a.mind.age < Species.GROWN or a.mind.mated > 0.0 or a.mind.panic > 0.0 or a.mind.full < 40.0 or a.mind.wet < 40.0 or a.mind.age > Species.OLD * 0.9: continue
 		if main.mod.sky.reserve < 0.3 and animals.rng.randf() > main.mod.sky.reserve * 3.0: continue      # few are born in a drought
 		var s := Species.of(a.kind)
-		if not s.has("young") or s.temper == "ambush" or animals.rng.randf() > (0.10 if spring else 0.025) * s.get("nests", 1.0): continue
+		if not s.has("young") or animals.rng.randf() > (0.10 if spring else 0.025) * s.get("nests", 1.0): continue
 		var mate := animals.near(a.position, 600.0).filter(func(b: Actor) -> bool: return b.kind == a.kind and not b.dead and b.mind.male and b.mind.age > Species.GROWN and b.mind.tame.get("owner", "") == a.mind.tame.get("owner", ""))
-		if mate.is_empty() or main.mod.objects.near(a.position, 900.0, "nest").size() > 2 or animals.count(a.kind, a.position) > s.around * 1.5 + 2: continue
+		if mate.is_empty() and (s.group[0] > 1 or not a.mind.tame.is_empty() or not animals.wilds.mate(a.kind, a.position)) or main.mod.objects.near(a.position, 900.0, "nest").size() > 2 or animals.count(a.kind, a.position) > s.around * 1.5 + 2: continue
 		var p: Vector2 = a.position + Vector2.from_angle(animals.rng.randf() * TAU) * (s.wide + 20.0)
+		if s.temper == "ambush":      # on the bank
+			for i in 12:
+				p = a.position + Vector2.from_angle(i * TAU / 12.0) * 150.0
+				if main.island.walkable(p) and not animals._water(p): break
+			if animals._water(p): continue
 		if not main.island.walkable(p) or not main.island.near(p, 40.0).is_empty(): continue
 		a.mind.mated = main.DAY * (1.0 if s.eats == "plants" else 2.4)
 		animals.calls.say(a, "courtship")
 		a.mind.full -= 40.0
-		a.mind.home = p
+		if s.temper != "ambush": a.mind.home = p
 		var d := {"kind": a.kind, "eggs": animals.rng.randi_range(1, s.young), "left": main.DAY * 0.6, "herd": a.mind.herd, "mother": a.id}
 		if not a.mind.tame.is_empty(): d["owner"] = a.mind.tame.owner
 		main.mod.objects.add("nest", p, d)
@@ -844,6 +854,28 @@ func land_of_king() -> Vector2:
 	var s: Vector2 = main.island.start
 	return s * maxf(0.0, 1.0 - 17000.0 / maxf(1.0, s.length()))
 const REALM := 14500.0
+
+## The old king has a family out of sight. One of them follows him; when none is left, there is no king any more
+func _kin(t: float) -> void:
+	var rng: RandomNumberGenerator = main.animals.rng
+	var d: float = t / main.DAY
+	var kin: Array = king.get_or_add("kin", [[6.0, false], [1.2, true]])
+	for k: Array in kin.duplicate():
+		k[0] += d
+		if rng.randf() < Wilds.chance(1.8 if k[0] > Species.OLD else 0.03 if k[0] < Species.GROWN else 0.0, d): kin.erase(k)
+	var male: bool = king.dead <= 0.0 or kin.any(func(k: Array) -> bool: return k[1] and k[0] > Species.GROWN)
+	if male and kin.size() < 4 and kin.any(func(k: Array) -> bool: return not k[1] and k[0] > Species.GROWN) and rng.randf() < Wilds.chance(0.25, d): kin.append([0.0, rng.randf() < 0.5])
+
+func _heir() -> void:
+	var kin: Array = king.kin
+	var best := []
+	for k: Array in kin: if k[0] >= Species.GROWN and (best.is_empty() or k[1] and not best[1] or k[1] == best[1] and k[0] > best[0]): best = k
+	if best.is_empty(): return
+	var others := kin.filter(func(k: Array) -> bool: return k != best)
+	_crown()
+	if king.dead > 0.0: return
+	king["kin"] = others
+	king.mind = {"age": best[0], "male": best[1]}
 
 func _crown(first := false) -> void:
 	var animals: Animals = main.animals
@@ -866,9 +898,10 @@ func king_away(a: Actor) -> void:
 func _king(t: float) -> void:
 	if king.is_empty(): return
 	var animals: Animals = main.animals
-	if king.dead > 0.0:      # another one grows into his place
-		king.dead -= t
-		if king.dead <= 0.0: _crown()
+	_kin(t)
+	if king.dead > 0.0:
+		king.dead = maxf(0.01, king.dead - t)
+		if king.dead <= 0.01: _heir()
 		return
 	var a: Actor = main.actors.get(king.get("id", 0))
 	if a: king.at = a.position
@@ -882,11 +915,15 @@ func _king(t: float) -> void:
 					break
 		else: king.at += d.limit_length(55.0 * t)
 		king.hp = minf(Species.ALL.old_king.hp, king.hp + t * 0.8)
+		king.mind["age"] = king.mind.get("age", 9.0) + t / main.DAY
+		if king.mind.age > Species.OLD and animals.rng.randf() < Wilds.chance(1.8, t / main.DAY):
+			king.dead = main.DAY
+			return
 		for p: Actor in main.players():
 			if p.position.distance_to(king.at) > 2300.0 or (main.days <= 1 and p.position.distance_to(main.island.start) < 5000.0): continue
 			var at := animals.spot("old_king", king.at, 0.0, 500.0)
 			if at == Vector2.INF or main.players().any(func(q: Actor) -> bool: return q.position.distance_to(at) < 900.0): continue
-			a = animals.make("old_king", at, 9.0)
+			a = animals.make("old_king", at, king.mind.get("age", 9.0))
 			a.mind.merge(king.mind.duplicate(true), true)
 			a.mind.name = king.name
 			a.hp = king.hp
@@ -906,7 +943,7 @@ func _king(t: float) -> void:
 func died(a: Actor) -> void:
 	if a.kind == "old_king":
 		king.erase("id")
-		king["dead"] = main.DAY * 6.0
+		king["dead"] = main.DAY
 		main.tell_all("note", king.get("name", "The old king") + " is dead.")
 	if a.kind == "player":
 		for k: String in ["crouch", "brace", "mud", "drawing"]: a.traits.erase(k)

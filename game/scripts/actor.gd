@@ -282,7 +282,7 @@ func _animal(dt: float) -> void:
 	low = move_toward(low, 1.0 if p == 1 else 0.0, dt * (0.9 if p == 1 else 1.5))
 	threat = move_toward(threat, 1.0 if p == 2 else 0.0, dt * 3.0)
 	dip = move_toward(dip, 1.0 if p == 3 else 0.0, dt * 1.6)
-	fall = move_toward(fall, 1.0 if dead else 0.0, dt * (1.8 if dead else 6.0))
+	fall = move_toward(fall, 1.0 if dead else 0.0, dt * (6.0 if not dead else 1.8 if person() or not figure else clampf(2.3 / pow(Species.of(kind).mass, 0.09), 1.1, 2.3)))      # a giant takes longer to come down
 	air = move_toward(air, 1.0 if get_meta("alt", 0.0) > 8.0 else 0.0, dt * 2.2)
 
 func _person(dt: float) -> void:
@@ -401,7 +401,7 @@ func _show(dt: float) -> void:
 				var last: Dictionary = p.duplicate()
 				last.j = shown.j
 				limp.start(figure.rig, last, at)
-			else: for i in 40: limp.step(figure.rig, p, at, 0.1)      # it has lain here for a while
+			else: for i in 24: limp.step(figure.rig, p, at, 0.1)      # it has lain here for a while
 		limp.step(figure.rig, p, at, dt)
 	elif not dead: limp = null
 	shown = p

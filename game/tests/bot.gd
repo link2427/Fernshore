@@ -681,7 +681,9 @@ func apart1() -> void:
 	check("friend starts beside me", f.position.distance_to(main.me.position) < 80.0)
 	main.animals.refill = 0.0
 	check("friend is far away", await until(func() -> bool: return f.position.distance_to(main.me.position) > 30000.0, 15.0), main.ways())
-	check("animals around both", await until(func() -> bool: return main.animals.count("fernback", f.position) >= 8 and main.animals.count("fernback", main.me.position) >= 8, 12.0))
+	var around := func(p: Vector2) -> int: return main.actors.values().filter(func(a: Actor) -> bool: return a.kind != "player" and not a.dead and a.position.distance_to(p) < Animals.GONE).size()
+	var both := func() -> Array: return [around.call(f.position), around.call(main.me.position)]
+	check("animals around both", await until(func() -> bool: return both.call().min() >= 5, 14.0), both.call())      # how many live there is up to the land
 	check("friend gathers there", await until(func() -> bool: return f.bag.get("stick", 0) >= 4, 15.0), f.bag)
 	var used: Array = main.island.changed.keys()
 	main.scenery.waiting.clear()

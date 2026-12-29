@@ -112,7 +112,7 @@ func camp() -> void:
 	for k: String in Items.ORDER: main.mod.craft.of(main.me).seen[k] = true
 	for k: String in Catalogue.SKILLS: main.mod.craft.of(main.me).skills[k] = 0.4
 	main.me.bag = {"digging_stick": 1, "axe": 1}
-	var things := [["hut", Vector2(-20, -84)], ["firepit", Vector2(-92, 10)], ["tanning_rack", Vector2(-120, -60)], ["bench", Vector2(-92, 52)]]
+	var things := [["hut", Vector2(-30, -46)], ["firepit", Vector2(62, -52)], ["tanning_rack", Vector2(-108, 20)], ["bench", Vector2(104, -44)]]
 	for r: Array in things:
 		var b := main.mod.build as Module
 		main.ask("build_put", [r[0], b.snap(r[0], spot + r[1], 0), 0, {}])
@@ -123,17 +123,17 @@ func camp() -> void:
 		if Buildings.KINDS[o.kind].has("burn"): o.data.burn = main.mod.build.now() + 400.0
 		main.mod.objects.changed(o.id)
 	var friend: Actor = main.add_player(2, "Bryn")
-	friend.position = spot + Vector2(66, 34)
+	friend.position = spot + Vector2(44, -14)
 	friend.goal = friend.position
 	main.me.bag = {"axe": 1}
 	main.hold("axe")
-	main.me.position = spot + Vector2(10, 40)
+	main.me.position = spot + Vector2(6, 2)
 	main.me.goal = main.me.position
 	caption.text = ""
 	await wait(3.0)
 	caption.text = "Hides, wattle and mud, stone and lashed poles"
 	await wait(5.0)
-	var a: Actor = main.animals.make("bellower", spot + Vector2(56, 66), 5.0)
+	var a: Actor = main.animals.make("bellower", spot + Vector2(70, 44), 5.0)
 	a.mind.stuck = 99.0
 	await wait(1.0)
 	caption.text = "The dead go limp, and blood lands on the ground"
@@ -143,15 +143,19 @@ func camp() -> void:
 	main.animals._die(a, main.me)
 	await wait(4.5)
 	caption.text = "Meat, hide and bone come off piece by piece"
-	main.me.position = a.position + Vector2(-24, -6)
+	main.me.position = a.position + Vector2(-20, 0)
 	main.me.goal = main.me.position
 	showing = true
 	for i in 26:
 		if a.mind.loot.is_empty(): break
-		if i > 4: for k: String in a.mind.loot.keys(): a.mind.loot[k] = maxi(1, a.mind.loot[k] - 1)      # the film skips a few cuts
-		main.ask("use", ["butcher", a.id])
+		main.ask("use")
 		await until(func() -> bool: return main.me.hand_action.is_empty(), 6.0)
-		if i > 8: break
+		for n in 2: for k: String in a.mind.loot.keys():      # the film skips two cuts out of three
+			a.mind.loot[k] -= 1
+			if a.mind.loot[k] <= 0: a.mind.loot.erase(k)
+			main.animals.ready(a)
+			break
+		if i > 6: break
 	print("[film] opened ", a.traits.get("opened"))
 	await wait(1.5)
 	showing = false
@@ -229,6 +233,9 @@ func drought() -> void:
 		if i > BOLT and i < RAIN and i % 5 == 0:
 			sky.host_step(0.4)
 			sky._spread()
+		if i >= RAIN and i % 4 == 0 and not sky.burning.is_empty():      # it burns down, and nothing new catches
+			sky.host_step(1.0)
+			sky._spread()
 		if i == RAIN: sky.forced = {"rain": 0.9, "snow": 0.0, "storm": 0.0, "fog": 0.0}
 		if i == RAIN + 190: sky.forced = {"rain": 0.0, "snow": 0.0, "storm": 0.0, "fog": 0.0, "cloud": 0.1}
 		days += step / main.DAY
@@ -260,4 +267,34 @@ func drought() -> void:
 		look_at_place(mid + Vector2(0, 20), 1.25)
 		await get_tree().process_frame
 	print("[film] ", days, " failures: 0")
+	get_tree().quit()
+
+## Close look at animals falling, one after the other, in mid-stride
+func falls() -> void:
+	ready_field()
+	var spot := open_field()
+	titles()
+	main.hud.game.hide()
+	main.me.hide()
+	main.animals.refill = 1e9
+	main.me.dead = true
+	main.me.back = 1e9
+	look_at_place(spot, 3.0)
+	main.set_process(true)
+	await wait(1.5)
+	main.set_process(false)
+	caption.text = "The dead go limp"
+	for kind: String in ["bellower", "old_king", "mirehorn"]:
+		var a := put(kind, spot + Vector2(-60, 0))
+		look_at_place(spot, 2.0 if kind == "old_king" else 3.0)
+		for i in 135:
+			if i < 30: tick(a, Vector2.RIGHT, Species.of(kind).walk * 1.6, 1.0 / 30.0)
+			else:
+				if i == 30: main.animals._die(a, null)
+				a._process(1.0 / 30.0)
+			main.wild.set_process(true)
+			await get_tree().process_frame
+		print("[film] ", kind, " died at frame ", Engine.get_frames_drawn() - 105)
+		main.drop_actor(a.id)
+	print("[film] failures: 0")
 	get_tree().quit()

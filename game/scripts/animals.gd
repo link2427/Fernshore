@@ -3,7 +3,7 @@ class_name Animals extends RefCounted
 ## Every animal thinks a few times a second, in turns, and decides what it is doing (mind.do); moving goes on in between.
 
 const AROUND := 2200.0
-const GONE := 3300.0
+const GONE := 2350.0          # further out the ground is not loaded: from there on they live in Wilds
 const FIRE_FEAR := 140.0
 const REGION := 4800.0         # populations are remembered for squares of this size
 const SQUARE := 800.0
@@ -21,17 +21,16 @@ var calls: AnimalCalls
 var rng := RandomNumberGenerator.new()
 var next_id := -1
 var refill := 3.0
-var killed := []               # [kind, seconds until another may take its place, where]
 var grid := {}                 # who is where, in squares of 600
 var grid_wait := 0.0
 var traps := []
 var trap_wait := 0.0
-var population := {}           # region -> {kind: 0 empty to 1 as it was}
-var to_settle := []
-var stored := {}               # region -> animals waiting for somebody to come back: [day, pack]
+var population := {}           # region -> {kind: 1 unhunted to 0 hunted hard}. How wary they are, not how many: that is counted
+var wilds: Wilds               # those nobody is near
+var stored := {}               # region -> animals nobody is near: [day, pack]. They live on in Wilds
 var next_herd := 1
 var visited := {}              # squares that had their first animals; afterwards their numbers follow from births and deaths
-var coming := {}               # kind -> seconds until a few may wander in where hardly any are left
+var hungers := {}              # square -> [when it was counted, how short of prey it is]
 var births := 0
 var deaths := {}
 var thinking := 0
@@ -41,6 +40,7 @@ func _init(m: Node2D) -> void:
 	main = m
 	calls = AnimalCalls.new(m)
 	rng.randomize()
+	wilds = Wilds.new(self)
 
 # ------------------------------------------------------------ who lives where
 func region(p: Vector2) -> Vector2i: return Vector2i((p / REGION).floor())
@@ -50,54 +50,43 @@ func fewer(kind: String, p: Vector2, by: float) -> void:
 	kind = Species.base(kind)
 	r[kind] = clampf(r.get(kind, 1.0) - by, 0.0, 1.0)
 
-## 0: plenty to eat for a hunter here, 1: everything has been hunted away
+## 0: plenty to eat for a hunter here, 1: nothing left to hunt
 func hunger_of(p: Vector2) -> float:
-	var r: Dictionary = population.get(region(p), {})
-	var n := 0.0
-	for k: String in ["fernback", "bellower", "thornwall", "nestrobber"]: n += 1.0 - r.get(k, 1.0)
-	return clampf(n / 1.6, 0.0, 1.0)
+	var q := Vector2i((p / 1200.0).floor())
+	var old: Array = hungers.get(q, [])
+	if not old.is_empty() and absf(calls.time - old[0]) < 1.0: return old[1]
+	var n := 0
+	for a: Actor in main.actors.values():
+		if a.kind != "player" and not a.dead and Species.of(a.kind).eats == "plants" and a.position.distance_squared_to(p) < AROUND * AROUND: n += 1
+	if hungers.size() > 400: hungers.clear()
+	hungers[q] = [calls.time, clampf(1.0 - n / 8.0, 0.0, 1.0)]
+	return hungers[q][1]
 
 func danger() -> float: return 0.0 if main.mod.rules.mode == "peaceful" else main.mod.rules.set_to.get("danger", 1.0)
 
 func fill() -> void:
 	for who: Actor in main.players(): settle(who.position, true)
 
-## Brings the number of animals around a place to what it should be
+## The first inhabitants of a new island, or whoever lives near a place
 func settle(at: Vector2, first := false) -> void:
 	for r: Vector2i in stored.keys():
 		if stored[r].is_empty(): stored.erase(r)
 		elif ((Vector2(r) + Vector2(0.5, 0.5)) * REGION).distance_to(at) < REGION * 1.3: _wake(r, at)
-	var fresh := []      # squares nobody has been near yet
+	if not first: return
 	var from := Vector2i(((at - Vector2(AROUND, AROUND)) / SQUARE).floor())
 	var to := Vector2i(((at + Vector2(AROUND, AROUND)) / SQUARE).floor())
-	var whole := 0
 	for x in range(from.x, to.x + 1):
 		for y in range(from.y, to.y + 1):
-			if ((Vector2(x, y) + Vector2(0.5, 0.5)) * SQUARE).distance_to(at) > AROUND: continue
-			whole += 1
-			if visited.has(Vector2i(x, y)): continue
-			visited[Vector2i(x, y)] = true
-			fresh.append(Vector2i(x, y))
-	var share := float(fresh.size()) / maxi(1, whole)
+			if Wilds.middle(Vector2i(x, y)).distance_to(at) <= AROUND: visited[Vector2i(x, y)] = true
 	var places := {}
 	for o: Vector2 in [Vector2.ZERO, Vector2(900, 0), Vector2(-900, 0), Vector2(0, 900), Vector2(0, -900)]:
 		var b := Species.biome(main.island, at + o)
 		places[b] = places.get(b, 0.0) + (0.4 if o == Vector2.ZERO else 0.15)
-	var winter: bool = main.mod.sky.season == Weather.WINTER
-	var cold: float = main.island.climate(at)
-	for k: String in Species.ORDER:
-		if first: _settle(k, at, places, winter, cold, true)
-		else: to_settle.append([k, at, places, winter, cold, fresh, share])      # one a frame, so nobody feels it
+	for k: String in Species.ORDER: _settle(k, at, places)
 
-## A resident stock per region. The next migration can bring a different species
-## without changing the identity of any animals that already live here.
-func resident(slot: String, at: Vector2) -> String:
-	var kinds := Species.pool(slot)
-	if kinds.size() <= 1: return slot
-	var start := hash([main.world_seed, region(at), slot])
-	return kinds[posmod(start + floori(main.days / 3.0), kinds.size())]
+func resident(slot: String, at: Vector2) -> String: return Wilds.resident(main.world_seed, slot, at)
 
-func _settle(slot: String, at: Vector2, places: Dictionary, winter: bool, cold: float, first := false, fresh := [], share := 0.0) -> void:
+func _settle(slot: String, at: Vector2, places: Dictionary) -> void:
 	if slot == "old_king": return      # the roaming individual has its own territory
 	var cave := World3.in_cave(at)
 	if cave and slot != "gloomfang": return
@@ -110,51 +99,28 @@ func _settle(slot: String, at: Vector2, places: Dictionary, winter: bool, cold: 
 	if cave: fit = 1.0
 	if slot == "fernback": fit = maxf(fit, 0.75)
 	if s.temper == "ambush": fit = 1.0      # spot() still requires open water
-	if s.get("roams", false) and winter: fit *= clampf(0.75 - cold * 2.0, 0.15, 1.4)      # the herds go south for the winter
 	if s.has("hunts") or s.temper == "scavenge": fit *= lerpf(0.6, 1.0, minf(1.0, danger()))
 	var gentle: bool = s.temper == "flee" or slot == "longshade"
 	if not gentle and main.days <= 1 and at.distance_to(main.island.start) < 2600.0 and slot != "duskrunner": fit *= 0.4
-	if not first and not cave:      # the land feeds only so many: the hunters follow the hunted
-		var food: float = main.mod.nature.plenty(at)
-		if s.eats == "plants": fit *= lerpf(0.1, 1.0, food)
-		elif s.has("hunts"): fit *= lerpf(1.0, 0.35, hunger_of(at)) * lerpf(0.5, 1.0, food)
 	if fit <= 0.0: return
-	var want := roundi(capacity * fit * people_of(k, at))
+	var want := roundi(capacity * fit)
 	var there := count(k, at)
-	# On arrival in wholly new country, fill the grazing herds to the local
-	# carrying capacity. A rocky shore may only fit a few from each group.
-	if slot == "fernback" and (first or share >= 0.9):
-		var starter := first and at.distance_to(main.island.start) < 2600.0
+	if slot == "fernback":
+		var starter := at.distance_to(main.island.start) < 2600.0
 		for attempt in 6:
 			if there >= want: break
 			# Keep the first two grazing groups in sight of the starting beach.
 			var nearby := starter and there < 8
-			var kind := slot if nearby else k
-			var group := mini(want - there, Species.of(kind).group[1])
-			if not herd(kind, at, 260.0 if first else 1000.0, group, fresh, nearby): break
+			if not herd(slot if nearby else k, at, 260.0, mini(want - there, Species.of(k).group[1]), [], nearby): break
 			there = count(k, at)
-		return
-	if not first:
-		if share > 0.0:      # land they have not been seen in: as many as belong there
-			var some: float = capacity * fit * share * people_of(k, at) / ((s.group[0] + s.group[1]) * 0.5)
-			while rng.randf() < some and there < want + s.group[1]:
-				some -= 1.0
-				var group := rng.randi_range(s.group[0], s.group[1])
-				if herd(k, at, 1000.0, group, fresh): there += group
-		if there < want * 0.35 and people_of(k, at) > 0.05:      # hardly any left: newcomers find their way here
-			coming[slot] = coming.get(slot, main.DAY * 0.3) - 3.0
-			if coming[slot] <= 0.0:
-				coming[slot] = main.DAY * (0.3 if s.eats == "plants" else 0.8)
-				herd(k, at, 1100.0, s.group[0])
 		return
 	var missing := want - there
 	if missing <= 0 or (missing < s.group[0] and want > s.group[0] and missing * 2 < want): return
-	var n: int = clampi(missing, 1, maxi(s.group[1], 1))
-	herd(k, at, (750.0 if s.temper == "hunt" else 520.0) if first else 1000.0, n)
+	herd(k, at, 750.0 if s.temper == "hunt" else 520.0, clampi(missing, 1, maxi(s.group[1], 1)))
 
 func count(kind: String, at: Vector2) -> int:
 	var slot := Species.base(kind)
-	var n := killed.filter(func(d: Array) -> bool: return Species.base(d[0]) == slot and d[2].distance_to(at) < AROUND).size()
+	var n := 0
 	for a: Actor in main.actors.values():
 		if a.kind != "player" and Species.base(a.kind) == slot and not a.dead and a.mind.get("tame", {}).is_empty() and a.position.distance_to(at) < AROUND: n += 1
 	return n
@@ -299,7 +265,7 @@ func gone(a: Actor) -> void:
 	if a.dead: main.mod.hunt.recover_weapons(a)
 	main.drop_actor(a.id)
 
-## Nobody is near any more: it waits here until somebody is
+## Nobody is near any more: it lives on out of sight
 func _put_away(a: Actor) -> void:
 	if a.kind == "old_king":
 		main.mod.hunt.king_away(a)
@@ -308,20 +274,14 @@ func _put_away(a: Actor) -> void:
 	gone(a)
 
 func _wake(r: Vector2i, at: Vector2) -> void:
-	var left := []
-	var now: float = main.days + main.clock
-	for e: Array in stored[r]:
+	if not stored[r].any(func(e: Array) -> bool: return e[1][1].distance_to(at) < Wilds.WAKE): return
+	wilds.live(r)
+	for e: Array in stored.get(r, []).duplicate():
+		if e[1][1].distance_to(at) >= Wilds.WAKE: continue
 		var more: Dictionary = e[1][7]
-		var kept: bool = more.has("tame") or more.has("name")
-		if e[1][1].distance_to(at) > GONE - 200.0: left.append(e)
-		else:      # they looked after themselves meanwhile; the old ones have children there
-			more["age"] = more.get("age", 5.0) + now - e[0]
-			if more.age > Species.OLD and not kept: more.age = rng.randf_range(Species.GROWN, 9.0)
-			if now - e[0] > 0.1: e[1][6] = rng.randf_range(20.0, 120.0)
-			more["wet"] = rng.randf_range(50.0, 95.0)
-			more["rest"] = rng.randf_range(50.0, 95.0)
-			put_back(e[1])
-	stored[r] = left
+		more["age"] = more.get("age", 5.0) + main.days + main.clock - e[0]
+		stored[r].erase(e)
+		put_back(e[1])
 
 # ------------------------------------------------------------ being hurt
 ## Which part a blow lands on. at: where it came down, seen from the middle of the animal
@@ -443,7 +403,6 @@ func _die(a: Actor, by: Actor) -> void:
 		for k: String in m.loot: m.loot[k] = maxi(1, roundi(m.loot[k] * lerpf(0.3, 1.0, m.age / Species.GROWN)))
 	for k: String in ["pose", "alt", "hid", "limp", "pursuit"]: a.traits.erase(k)
 	ready(a)
-	killed.append([a.kind, 90.0, a.position])
 	if by and by.kind == "player" and m.tame.is_empty(): fewer(a.kind, a.position, 0.10 if Species.of(a.kind).around > 3 else 0.2)
 	if by and by.kind == "player" and m.herd != 0:
 		for b: Actor in near(a.position, 430.0):
@@ -629,23 +588,20 @@ func step(dt: float) -> void:
 	refill -= dt
 	grid_wait -= dt
 	trap_wait -= dt
-	for k: Array in killed: k[1] -= dt
-	killed = killed.filter(func(k: Array) -> bool: return k[1] > 0.0)
 	if grid_wait <= 0.0:
 		grid_wait = 0.25
 		_count_all()
 	if trap_wait <= 0.0:
 		trap_wait = 0.35
 		_traps()
-	if not to_settle.is_empty():
-		var j: Array = to_settle.pop_front()
-		_settle(j[0], j[1], j[2], j[3], j[4], false, j[5], j[6])
-	if refill <= 0.0:      # animals stay behind as you travel, and new ones live further on
+	if refill < 100.0: wilds.step(dt)
+	if refill <= 0.0:      # animals stay behind as you travel, and others live further on
 		refill = 3.0
 		var people: Array = main.players()
 		for a: Actor in main.actors.values():
 			if a.kind != "player" and not people.any(func(p: Actor) -> bool: return p.position.distance_to(a.position) < GONE): _put_away(a)
 		for who: Actor in people: settle(who.position)
+		wilds.look_ahead(people.map(func(p: Actor) -> Vector2: return p.position))
 	thinking = 0
 	for a: Actor in main.actors.values():
 		if a.kind == "player": continue
@@ -663,7 +619,7 @@ func step(dt: float) -> void:
 		var t: float = m.acc
 		m.acc = 0.0
 		m.wait -= t
-		if m.wait <= 0.0 and thinking < THINKERS:
+		if m.wait <= 0.0 and thinking < maxi(THINKERS, int(dt * 600.0)):
 			thinking += 1
 			var since: float = t + m.get("since", 0.0)
 			m["since"] = 0.0
@@ -1428,6 +1384,7 @@ func _needs(a: Actor, t: float) -> void:
 		var way := {Weather.AUTUMN: 1.0, Weather.WINTER: 0.4, Weather.SPRING: -1.0}.get(main.mod.sky.season, 0.0) as float
 		var next: Vector2 = m.home + Vector2(rng.randf_range(-60.0, 60.0), way * 110.0)
 		if main.island.walkable(next) and absf(main.island.climate(next)) < 0.6: m.home = next
+	if m.full < -40.0 and s.eats == "plants" and not adult and _graze(a, a.position, loose): return      # hunger comes before company
 	if a.position.distance_to(from) > loose:
 		if adult or (lead and lead != a) or m.herd != 0 and m.home == from: calls.say(a, "separation")
 		m.do = "go"
@@ -2018,7 +1975,7 @@ func danger_near(p: Vector2) -> float: return main.mod.hunt.danger_near(p)
 func bare(a: Actor) -> bool:
 	return not a.mind.loot.keys().any(func(k: String) -> bool: return k in Hunt.BY_HAND)
 
-func save() -> Dictionary: return {"population": population, "stored": stored, "herd": next_herd, "visited": visited.keys(), "coming": coming}
+func save() -> Dictionary: return {"population": population, "stored": stored, "herd": next_herd, "visited": visited.keys(), "looked": wilds.looked}
 
 ## Runs once for title-keyed worlds, including animals sleeping outside
 ## the active region. 'fire' and 'traps' are learned dangers, not people.
@@ -2042,11 +1999,11 @@ func load_from(d: Dictionary) -> void:
 				if record[1].size() > 7: migrate_memory(record[1][7])
 		for a: Actor in main.actors.values():
 			if not a.person(): migrate_memory(a.mind, false)
-	coming = d.get("coming", {})
+	wilds.looked = d.get("looked", {})
 	for q: Vector2i in d.get("visited", []): visited[q] = true
 	next_herd = maxi(next_herd, d.get("herd", 1))
 
-## Once a day or so numbers recover, if there is anything left to recover from
+## They slowly forget that they were hunted
 func recover(t: float) -> void:
 	for r: Vector2i in population.keys():
 		for k: String in population[r].keys():

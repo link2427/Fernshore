@@ -7,7 +7,9 @@ The part under a version's number is shown in the launcher and on its release pa
 - Dinosaurs move with weight. They push off, lean into wide turns and need room to stop. Giants take longest.
 - Every dinosaur has a lifelike hide with scales, folds and muscle, or layered feathers, in natural colours. Tyrannosaurus has a new body.
 - The picture is crisper. The painted brush look is gone.
-- Plants live on sunlight, water, soil and stored energy. They pay for leaves first, then fruit, then seed. Point at one to see what it lacks.
+- Nothing appears because the game needs it. Every animal is born, grows, eats, breeds, ages and dies, also where nobody is. Herds walk between lands. A kind that is wiped out stays gone.
+- The old king has a family. A grown heir follows him. Without one there is no king any more.
+- Plants live on energy made from sunlight, water and soil. In a dry spell they use up what they stored, then drop leaves, then fruit, then die. Coming back takes days, because every leaf has to be earned. Point at one to see what it lacks.
 - Without rain the ground dries out. Pools and rivers sink and crack, plants wither, and animals starve, die of thirst or move on. Rain brings the land back.
 - A tree that has gone too long without water dies for good and stays standing as dead wood. Seedlings come up around it.
 - Rare wildfires start in parched land, mostly from dry lightning. They run with the wind and stop at water, bare ground and rain. Animals flee them.

@@ -202,8 +202,8 @@ func _live(c: Vector2i, s: Array, dt: float) -> void:
 	if seep > 0.0 and main.island.ground(p) in [Island.RIVER, Island.POND]:
 		s[2] = maxf(0.0, s[2] - dt * 0.002)
 	elif f[1] > 0.0:
-		var grown: float = 0.0062 * low * sky[1] * enough(s[0], WET * hardy) * enough(s[1], RICH) * (s[2] + 0.02) * maxf(0.0, 1.0 - s[2] / f[1]) * dt * faster
-		s[2] = clampf(s[2] + grown - (0.0006 * dt if s[0] < DRY * hardy else 0.0), 0.0, 1.0)
+		var grown: float = 0.0040 * low * sky[1] * enough(s[0], WET * hardy) * enough(s[1], RICH) * (s[2] + 0.02) * maxf(0.0, 1.0 - s[2] / f[1]) * dt * faster
+		s[2] = clampf(s[2] + grown - 0.0006 * dt * (1.0 - enough(s[0], WET * hardy * 0.5)) * clampf(s[2] / 0.3, 0.15, 1.0), 0.0, 1.0)
 		s[0] -= grown * 0.10
 		s[1] -= grown * 0.12
 	for id: int in main.island.cells.get(c, []).duplicate(): _plant(id, s, sun, low, sky[1] * faster, earth, dt, hardy)
@@ -212,10 +212,13 @@ func _live(c: Vector2i, s: Array, dt: float) -> void:
 
 func _each(kind: String) -> float: return Items.THINGS[kind].back / Items.THINGS[kind].left      # seconds for one more stick, berry or fibre in good conditions
 
-## A plant lives on what its leaves make. Light, water and plant food: whichever is shortest sets the pace, and
-## the kind of soil and the warmth help or hinder. It spends that energy on staying alive, then on leaves,
-## then on what can be picked, and with plenty to spare on seed. In dry soil or without energy the leaves go,
-## then the fruit, then the plant.
+## A plant lives on its energy, 0 to 1.5, and on nothing else. Leaves make it from light, water and plant food: whichever is
+## shortest sets the pace, and the kind of soil and the warmth help or hinder. Staying alive costs some all the time, more in
+## dry soil, less with few leaves. When the store runs low it drops leaves to save the rest. Empty, it loses its fruit and
+## then dies. New leaves, fruit and seed are all paid for from the store, so it comes back as slowly as it can earn.
+const UPKEEP := 0.35           # a day, for a plant with roots of 1 in full leaf
+const LOW := 0.7               # below this it lets leaves go
+const FLUSH := 0.45            # leaves it can grow in a day at most
 func _plant(id: int, s: Array, sun: float, low: float, vigour: float, earth: String, dt: float, hardy := 1.0) -> void:
 	var t: Dictionary = main.island.things[id]
 	if not is_plant(t.kind) or covered(t): return
@@ -230,15 +233,18 @@ func _plant(id: int, s: Array, sun: float, low: float, vigour: float, earth: Str
 	var each := _each(t.kind)
 	var k := 2.0 * dt / each
 	var e: Array = main.island.changed.get(id, [])
-	var made: float = makes(o, sun if o.get("tall", false) else low, s, hardy, earth) * vigour * (0.2 + 0.8 * b[1])
-	b[0] += made * k - 0.35 * dt / main.DAY
 	var deep: bool = o.get("tall", false) and main.mod.sky.reserve > 0.22      # tree roots reach the ground water, while there is any
-	if s[0] < DRY * hardy * minf(o.wet, 1.0) and not deep: b[1] -= 0.65 * dt / (o.roots * main.DAY)
-	elif b[0] <= 0.0: b[1] -= dt / (1.5 * main.DAY)
-	elif b[1] < 1.0:
-		var grown := minf(minf(1.0 - b[1], minf(k * 0.6, 1.15 * dt / main.DAY)), b[0] * 2.0)
+	var made: float = makes(o, sun if o.get("tall", false) else low, [maxf(s[0], WET * hardy * 0.6), s[1]] if deep else s, hardy, earth) * vigour * (0.04 + 0.96 * b[1] * b[1])
+	var dry := 0.0 if deep else 1.0 - enough(s[0], WET * hardy * minf(o.wet, 1.0) * 0.5)
+	b[0] += made * k - UPKEEP / o.roots * (0.25 + 0.75 * b[1]) * (1.0 + 0.3 * dry) * dt / main.DAY
+	if b[0] < LOW and made * main.DAY / each < UPKEEP / o.roots:      # it earns less than it needs
+		var shed := minf(b[1], 0.8 * (1.0 - maxf(0.0, b[0]) / LOW) * dt / main.DAY)
+		b[1] -= shed
+		b[0] += shed * 0.06
+	elif b[1] < 1.0 and b[0] > 0.1:
+		var grown := minf(1.0 - b[1], minf(FLUSH * minf(1.0, b[0] / LOW) * dt / main.DAY, b[0]))
 		b[1] += grown
-		b[0] -= grown * 0.5
+		b[0] -= grown * 0.6
 	if t.left < most and not e.is_empty():
 		if b[1] > 0.5 and b[0] > 0.0:
 			var spent := minf(b[0], k)
@@ -253,12 +259,13 @@ func _plant(id: int, s: Array, sun: float, low: float, vigour: float, earth: Str
 		_spread(t)
 	b[0] = clampf(b[0], 0.0, 1.5)
 	b[1] = clampf(b[1], 0.0, 1.0)
-	if b[1] > 0.0:
+	if b[0] > 0.0:
 		parched.erase(id)
 		return
 	parched[id] = parched.get(id, 0.0) + dt
-	if parched[id] < 0.25 * o.roots * main.DAY: return
+	if parched[id] < 0.5 * o.roots * main.DAY: return
 	parched[id] = 0.0
+	b[1] = 0.0
 	if t.kind != "tree" and t.left > 0: _leave(id, t.left - 1)
 	else:
 		s[1] += 0.03      # it feeds what comes after it

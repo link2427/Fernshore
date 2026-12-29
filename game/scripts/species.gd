@@ -24,7 +24,7 @@ const TEMPLATES := {
 	"tidejaw": {"hp": 150.0, "pic": [6.4, 0.58, 1.6], "step": 0.10, "wide": 18.0, "mass": 6.0, "walk": 18.0, "run": 129.0, "temper": "ambush", "eats": "meat",
 		"group": [1, 1], "around": 1, "home": {"water": 1.0}, "awake": "any", "sees": 230.0, "hears": 200.0, "smells": 260.0, "sees_dark": 230.0, "damage": 34.0, "reach": 58.0, "every": 2.2, "blow": "bite", "wound": "puncture", "dirt": 0.6, "breath": 3.0,
 		"parts": ["left_leg", "right_leg", "belly"], "hunts": ["fernback", "bellower", "nestrobber", "duskrunner", "mirehorn", "ashstrider"], "names": true, "armour": {"body": 0.6, "tail": 0.7},
-		"loot": {"raw_meat": 5, "hide": 2, "thick_hide": 1, "claw": 3, "animal_fat": 1, "bone": 2, "organs": 1}, "print": "pad", "voice": 0.7},
+		"loot": {"raw_meat": 5, "hide": 2, "thick_hide": 1, "claw": 3, "animal_fat": 1, "bone": 2, "organs": 1}, "print": "pad", "young": 2, "voice": 0.7},
 	"palecrest": {"hp": 62.0, "pic": [3.5, 0.66, 1.6], "step": 0.12, "wide": 11.0, "mass": 1.6, "walk": 25.0, "run": 100.0, "temper": "hunt", "eats": "meat",
 		"group": [3, 5], "around": 4, "home": {"snow": 1.0}, "awake": "day", "sees": 420.0, "hears": 250.0, "smells": 260.0, "damage": 10.0, "reach": 34.0, "every": 1.2, "blow": "claw", "wound": "cut", "dirt": 0.2, "breath": 14.0,
 		"hunts": ["fernback", "nestrobber", "bellower"], "fire": 165.0, "names": true, "pack": true, "young": 3,
