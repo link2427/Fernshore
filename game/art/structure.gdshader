@@ -60,8 +60,12 @@ void fragment() {
 	} else if (family == 4.0) {
 		METALLIC = .44;
 		ROUGHNESS = .43 + .26 * stain;
+	} else if (family == 0.0) {
+		// Clay with chopped straw in it, and cracks
+		lum += .16 * noise2(UV * 9.) - .30 * smoothstep(.40, .47, noise2(UV * vec2(15., 11.) + 7.));
+		lum += .22 * smoothstep(.40, .46, noise2(UV * vec2(28., 150.)));
 	} else if (family == 5.0) {
-		lum += .08 * sin(UV.x * 320.) * sin(UV.y * 320.);
+		lum += .16 * noise2(UV * 9.) + .16 * noise2(UV * vec2(170., 46.));      // hair on the skin
 	} else if (family == 6.0) {
 		ROUGHNESS = .18;
 		lum += .16 * noise2(UV * vec2(3.,42.));

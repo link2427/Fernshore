@@ -52,6 +52,20 @@ static func stride(kind: String) -> Array:
 	return [2.2, 4.4]
 
 ## Middle of the body, and its height when lying on its side
+## Bones of the parts that can be cut from a carcass, in the order they go. The head stays
+static func parts(kind: String) -> Array:
+	var tail := 0
+	var legs := []
+	if FOUR.has(kind):
+		tail = 3 + int(FOUR[kind].has("neck")) + int(FOUR[kind].has("jaw"))
+		for n: int in [3, 1, 2, 0]: legs.append(range(tail + 2 + n * 3, tail + 5 + n * 3))
+	elif TWO.has(kind):
+		tail = 5
+		for n: int in [1, 0]: legs.append(range(7 + n * 4, 11 + n * 4))
+	else: return []
+	legs.insert(legs.size() - 1, [tail, tail + 1])
+	return legs
+
 static func side(kind: String) -> Array:
 	if FOUR.has(kind): return [FOUR[kind].high, FOUR[kind].wide]
 	if TWO.has(kind): return [TWO[kind].high, TWO[kind].fat]

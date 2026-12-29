@@ -33,7 +33,7 @@ func stand(p: Vector2) -> void:
 
 ## Wait for the follow-through too, so the next request is a distinct stroke.
 func hands_free() -> void:
-	var finished := await until(func() -> bool: return not main.me or main.me.hand_action.is_empty(), 3.0)
+	var finished := await until(func() -> bool: return not main.me or main.me.hand_action.is_empty(), 6.0)
 	if not finished: check("hands finish the action", false, main.me.hand_action)
 
 func use_hands(what := "use", data: Variant = null) -> void:

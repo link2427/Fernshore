@@ -48,87 +48,66 @@ func build(kind: String, data: Dictionary) -> void:
 
 func _furniture(kind: String) -> void:
 	match kind:
-		"table":
-			bench(Vector3.ZERO,1.61,.793,.853)
-			box(Y*.807,.496,.019,.87,BLUE,LINEN)
-			pot(Vector3(.019,.82,-.093),.245,.305,BRICK)
-			foliage(Vector3(.023,1.116,-.093),.232)
+		"table":      # a split trunk on stones
 			for s: float in BOTH:
-				log_rod(Vector3(.489*s,.794,.014),Vector3(.489*s,.843,.014),.138,SAND,0,1.09)
+				for j in 3: masonry(Vector3(.52*s,.12+j*.21,0),.44-.04*j,.23,.56-.04*j)
+			platform(Y*.75,1.61,.853,3,PINE,.13)
+			pot(Vector3(.12,.82,-.14),.245,.27,CLAY)
+			pebble(Vector3(-.42,.85,.1),.24,.08,.2,SLATE)
+			basket(Vector3(.55,.81,.12),.15,.14)
 		"bench":
-			bench(Vector3.ZERO,1.53,.47,.445,2)
-			box(Y*.21,1.389,.086,.092,CEDAR)
-			for s: float in BOTH:
-				box(Vector3(s*.57,.48,0),.049,.021,.458,BLUE,LINEN)
-		"chair":
-			bench(Vector3.ZERO,.565,.476,.523,3,OAK)
-			for s: float in BOTH:
-				beam(Vector3(s*.226,.228,-.161),Vector3(s*.223,1.065,-.29),.067,.07,BARK)
-				log_rod(Vector3(s*.223,1.044,-.29),Vector3(s*.223,1.117,-.29),.051,BRASS,METAL,.347)
-			for i in 3:
-				box(Vector3(0,.837+i*.086,-.242-i*.013),.501,.081,.053,vary(PINE))
-			box(Vector3(0,.506,.019),.472,.064,.434,RED,LINEN,.029)
+			for s: float in BOTH: log_rod(Vector3(s*.52,0,0),Vector3(s*.52,.36,0),.17,BARK,FIREWOOD,.95,9)
+			platform(Y*.415,1.53,.42,1,PINE,.16)
+		"chair":      # a stump with a skin over it
+			log_rod(Vector3.ZERO,Y*.42,.27,BARK,WOOD,.9,10)
+			for i in 5: log_rod(radial(i*TAU/5.)*.2+Y*.09,radial(i*TAU/5.)*.37,.06,BARK,WOOD,.5,5)
+			pelt(Y*.425,.74,.72,BLUE,.035)
 
 func _bed() -> void:
-	legs(Vector3.ZERO,1.858,.517,.896,.112,OAK)
-	platform(Y*.254,2.018,.999,5,OAK)
+	# A low frame of poles, a heap of dry reed, and skins
 	for s: float in BOTH:
-		box(Vector3(0,.314,.462*s),1.96,.174,.079,BARK)
-		box(Vector3(-.927,.611,.453*s),.101,.48,.101,BARK)
-		rivet(Vector3(-.927,.864,.453*s),Y,.045,BRASS)
-	for i in 3: box(Vector3(-.927,.461+i*.125,0),.085,.122,.922,vary(OAK))
-	box(Y*.426,1.801,.239,.921,SAND,LINEN,.092)
-	box(Vector3(-.655,.603,0),.381,.161,.672,Color("efdbb4"),LINEN,.072)
-	box(Vector3(.262,.556,0),1.294,.119,1.011,BLUE,LINEN,.057)
-	for s: float in BOTH:
-		box(Vector3(.267,.453,.499*s),1.281,.264,.054,BLUE,LINEN)
-	for x: float in [-.334,-.243,.691,.747]:
-		box(Vector3(x,.621,0),.035,.012,.983,SAND,LINEN)
-		for s: float in BOTH:
-			box(Vector3(x,.461,s*.529),.037,.267,.014,SAND,LINEN)
-	for i in 5:
-		var x := -.108+i*.166
-		beam(Vector3(x-.065,.623,0),Vector3(x,.623,.115),.031,.012,GOLD,LINEN)
-		beam(Vector3(x,.623,.115),Vector3(x+.069,.623,0),.031,.012,GOLD,LINEN)
+		log_rod(Vector3(-1.01,.13,.47*s),Vector3(1.01,.13,.47*s),.085,BARK,WOOD,.92)
+		log_rod(Vector3(.93*s,.2,-.54),Vector3(.93*s,.2,.54),.07,OAK)
+		for j: float in BOTH: tie(Vector3(.93*s,.17,.47*j),.1,X,3)
+	for i in 26:
+		var p := Vector3(r(-.8,.8),r(.13,.24),r(-.36,.36))
+		log_rod(p-X*r(.12,.3),p+Vector3(r(.1,.3),r(-.02,.03),r(-.12,.12)),.035,vary(STRAW,.24),THATCH,.6,5)
+	box(Y*.19,1.8,.12,.86,STRAW,THATCH,.05)
+	pelt(Vector3(.18,.29,0),1.75,1.2,BLUE,.07)
+	pelt(Vector3(.5,.36,.06),1.05,1.08,CEDAR,.05)
+	log_rod(Vector3(-.74,.33,-.33),Vector3(-.74,.33,.33),.12,SAND,LINEN,.95,8)
 
 func _rug() -> void:
-	box(Y*.132,1.823,.046,1.216,RED,LINEN)
-	for s: float in BOTH:
-		for i in 19:
-			var p := Vector3(.914*s,.131,.059*(i-9))
-			cord(p,p+Vector3(r(.038,.091)*s,-.018,r(-.01,.01)),.012)
-		for j in 2:
-			var tint := SAND if j == 0 else BLUE
-			box(Vector3(0,.157,.529*s-j*.064*s),1.63-j*.128,.009,.029,tint,LINEN)
-			box(Vector3((.814-j*.064)*s,.157,0),.029,.008,1.067-j*.128,tint,LINEN)
-	for i in 3:
-		for a: float in BOTH:
-			for b: float in BOTH:
-				var p := Vector3(.452*(i-1),.163,0)
-				beam(p+X*a*.18,p+Z*b*.332,.055,.01,SAND,LINEN)
-				beam(p+X*a*.107,p+Z*b*.166,.061,.01,BLUE,LINEN)
+	pelt(Y*.105,2.0,1.36,BLUE,.03)
+	pelt(Y*.125,1.45,.95,BLUE.darkened(.22),.02)
 
 func _chest(p: Vector3) -> void:
-	legs(p,.932,.181,.496,.116)
-	for i in 4:
-		box(p+Y*(.165+.115*i),1.115,.109,.626,vary(CEDAR))
-	for i in 4:
-		var a := i*.36
-		box(p+Y*(.58+.189*sin(a)),1.158,.061,.675*cos(a),vary(OAK))
-	for s: float in BOTH:
-		var strip := p+X*.407*s
-		for j: float in BOTH:
-			box(strip+Vector3(0,.34,.318*j),.091,.478,.034,IRON,METAL)
-			for y: float in [.16,.45]: rivet(strip+Vector3(0,y,.338*j),Z*j,.019,BRASS)
-			for i in 3:
-				var a := i*PI/6.
-				var b := a+PI/6.
-				beam(strip+Vector3(0,.573+.221*sin(a),.351*j*cos(a)),strip+Vector3(0,.573+.221*sin(b),.351*j*cos(b)),.088,.028,IRON,METAL)
-		ring(p+Vector3(.569*s,.366,0),.068,.016,BRASS,X)
-	box(p+Vector3(0,.518,.334),.155,.232,.05,BRASS,METAL)
-	rivet(p+Vector3(0,.523,.364),Z,.033,ASH)
+	# Bent bark on a frame of poles, laced shut
+	for s: float in BOTH: log_rod(p+Vector3(-.55,.07,.24*s),p+Vector3(.55,.07,.24*s),.06,BARK)
+	box(p+Y*.34,1.08,.44,.6,CEDAR,WOOD,.09)
+	for i in 5:
+		var a := (i+.5)*PI/5.
+		box(p+Vector3(0,.55+.13*sin(a),.27*cos(a)),1.16,.07,.2,vary(OAK))
+	for x: float in [-.36,0.,.36]:
+		for s: float in BOTH:
+			cord(p+Vector3(x-.05,.13,.315*s),p+Vector3(x+.05,.56,.315*s),.015)
+			cord(p+Vector3(x+.05,.13,.315*s),p+Vector3(x-.05,.56,.315*s),.015)
+	log_rod(p+Vector3(-.07,.55,.35),p+Vector3(.07,.55,.35),.022,BRASS,0,.7,6)
 
 func _cabinet(closet: bool) -> void:
+	if closet:      # clothes hang from a rail
+		for s: float in BOTH:
+			for j: float in BOTH: log_rod(Vector3(.58*s,0,.27*j),Vector3(.6*s,1.78,-.04*j),.045,BARK,WOOD,.85)
+			tie(Vector3(.6*s,1.62,0),.09,X)
+		log_rod(Vector3(-.78,1.64,0),Vector3(.78,1.64,0),.05,OAK)
+		for i in 4:
+			var x := (i-1.5)*.31
+			var long := r(.75,1.1)
+			for s: float in BOTH:
+				beam(Vector3(x,1.68,.05*s),Vector3(x+r(-.03,.03),1.68-long,.13*s),.27,.035,vary(BLUE if i%2 else CEDAR),LINEN)
+			for k in 5: cord(Vector3(x-.1+k*.05,1.69-long,.12),Vector3(x-.1+k*.05,1.6-long,.14),.011,SAND)
+		basket(Vector3(-.2,0,0),.22,.3)
+		return
 	legs(Vector3.ZERO,1.09,1.8,.481)
 	for i in 6:
 		box(Vector3((i-2.5)*.187,.89,-.231),.184,1.625,.061,vary(BARK))
@@ -244,8 +223,8 @@ func _fire(kind: String) -> void:
 			log_rod(foot,-foot*.12+Y*1.274,.038,OAK)
 		tie(Y*1.169,.076)
 		cord(Y*1.137,Y*.788,.014,IRON)
-		ring(Y*.718,.106,.013,IRON)
-		lathe(Y*.438,[0.,.124,.085,.211,.203,.203,.231,.218],IRON,METAL)
+		ring(Y*.718,.106,.013,CORD,Z,REED)
+		lathe(Y*.438,[0.,.124,.085,.211,.203,.203,.231,.218],CLAY)
 		log_rod(Y*.668,Y*.678,.175,ASH,0)
 
 func _light(kind: String) -> void:
@@ -258,14 +237,10 @@ func _light(kind: String) -> void:
 			log_rod(radial(TAU*i/3.)*.302,Y*.633,.047,OAK)
 	log_rod(Y*-.1,Y*(h-.134),.051 if planted else .073,BARK,WOOD,.836)
 	tie(Y*(h-.254),.064 if planted else .089)
-	if lamp:
-		lathe(Y*h,[-.221,.09,-.094,.225,-.018,.219],IRON,METAL,6)
-		for i in 6:
-			var base := Y*h+radial(TAU*i/6.)*.193
-			log_rod(base-Y*.053,base+Y*.343,.02,BRASS,METAL)
-		lathe(Y*h,[.332,.263,.383,.246,.512,.04],IRON,METAL,6)
-		ring(Y*(h+.531),.063,.016,BRASS)
-		log_rod(Y*(h-.019),Y*h,.145,GOLD,METAL)
+	if lamp:      # a hollowed stone of fat with a wick
+		for i in 3: log_rod(Y*(h-.2),Y*(h-.03)+radial(TAU*i/3.)*.17,.03,OAK)
+		lathe(Y*h,[-.07,.12,-.01,.2,.06,.215,.065,.15],SLATE,STONE,9)
+		log_rod(Y*(h+.03),Y*(h+.045),.15,SAND,0,1.,9)
 	else:
 		var rad := .089 if planted else .129
 		log_rod(Y*(h-.219),Y*h,rad,BARK,WOOD,1.253)

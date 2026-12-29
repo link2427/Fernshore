@@ -36,6 +36,7 @@ var entities := Node2D.new()
 var faded := {}
 var tint := CanvasModulate.new()
 var camera := Camera2D.new()
+var ahead := Vector2.ZERO      # how far the view has slid towards the pointer
 var zoom := ZOOM
 var zooming := false
 var hud: Hud
@@ -629,7 +630,7 @@ func _usual_reach(a: Actor) -> Dictionary:
 	var best := {}
 	var near := 58.0
 	for b: Actor in actors.values():
-		if b.kind != "player" and b.dead and b.position.distance_to(a.position) < near:
+		if b.kind != "player" and b.dead and b.meat > 0 and b.position.distance_to(a.position) < near:
 			near = b.position.distance_to(a.position)
 			best = {"do": "meat", "id": b.id, "say": "Take meat", "near": near}
 	if not best.is_empty(): return best
@@ -904,6 +905,10 @@ func move_axis() -> Vector2:
 	var keys := Vector2(float(down(KEY_D)) - float(down(KEY_A)), float(down(KEY_S)) - float(down(KEY_W)))
 	return (stick + keys).limit_length(1.0)
 
+## The right button is held over the world, and nothing else needs it
+func looking_ahead() -> bool:
+	return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not me.dead and hud.open == "" and not hud.typing() and mod.build.placing == "" and mod.rivers.mode == ""
+
 func _my_step(dt: float) -> void:
 	var way := move_axis() if not me.dead and can_move(me) else Vector2.ZERO
 	if not mod.labour.step_in(way, dt): walk(way, down(KEY_SHIFT), dt)
@@ -917,6 +922,14 @@ func _my_step(dt: float) -> void:
 		zooming = absf(camera.zoom.x - goal) > 0.002
 	var center := me.position + Vector2(0, -20)
 	if wild and wild.visible: center = me.position + me.speed.limit_length(125) * 0.105
+	var goal_ahead := Vector2.ZERO
+	if looking_ahead():      # the view slides towards the pointer, to see further that way
+		var half := get_viewport_rect().size * 0.5
+		var to := (get_viewport().get_mouse_position() - half) / half.y
+		goal_ahead = to.limit_length(1.0) * minf(half.y / camera.zoom.y * 1.15, 430.0)
+	ahead = ahead.lerp(goal_ahead, 1.0 - exp(-dt * (5.0 if goal_ahead != Vector2.ZERO else 8.0)))
+	if ahead.length_squared() < 0.05: ahead = Vector2.ZERO
+	center += ahead
 	camera.position = center if center.distance_squared_to(camera.position) > 400.0 * 400.0 else camera.position.lerp(center, 1.0 - exp(-10.0 * dt))
 	var r: Dictionary = {} if me.dead else mod.labour.focus(me)
 	hint = r.get("say", "")

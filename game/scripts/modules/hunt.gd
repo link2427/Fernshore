@@ -688,7 +688,7 @@ func blade(a: Actor) -> bool:
 
 func reach(a: Actor) -> Dictionary:
 	for b: Actor in main.actors.values():
-		if b.kind == "player" or not b.dead: continue
+		if b.kind == "player" or not b.dead or b.mind.has("loot") and b.mind.loot.is_empty() and b.meat <= 0: continue
 		var d: float = b.position.distance_to(a.position) - Species.of(b.kind).wide * b.traits.get("size", 1.0) * 0.8
 		if d < 46.0: return {"do": "butcher", "id": b.id, "say": "Butcher" if not b.traits.get("bare", false) or blade(a) else "Needs a blade", "near": minf(b.position.distance_to(a.position), maxf(d, 0.0))}
 	if crouch_of(a) and not a.traits.get("mud", false) and (main.island.can_drink(a.position) or Species.biome(main.island, a.position) == "swamp"): return {"do": "mud", "say": "Smear mud", "near": 49.0}
@@ -722,11 +722,12 @@ func butcher(a: Actor, b: Actor) -> void:
 		else: main.gained(a, k, n)
 		if k == "bone" and Items.NAMES.has("marrow") and (a.hold == "axe" or "hammer" in a.hold): main.gained(a, "marrow")
 		break
+	a.body.effort(1.2 if sharp else 1.8)      # it is heavy work
 	recover_weapons(b, a)
 	b.mind["stripped"] = true
 	main.mod.tracks.bleed(b.position, 0.3)
 	main.animals.ready(b)
-	if loot.is_empty(): main.animals.gone(b)
+	if loot.is_empty(): b.back = minf(b.back, 200.0)      # the bones stay a while
 
 ## Hand ammunition back once. Extra spears retain their own material and
 ## durability and fall to the ground if the player already owns one.

@@ -43,6 +43,9 @@ func now() -> float: return (main.days + main.clock) * main.DAY
 func _add(id: int, p: Array) -> void:
 	all[id] = p
 	cells.get_or_add(Vector2i((p[1] / CELL).floor()), []).append(id)
+	# In the island a stain lies on the soil itself, under whoever stands there
+	if p[6] > 0 and main.get("wild") and main.wild.visible and now() - p[3] < 60.0:
+		for i in p[6]: main.mod.fx.mark("blood", p[1] + Vector2.from_angle(id * 1.7 + i * 2.3) * (2.0 + i * 5.0), Vector2.RIGHT, 0.35 + 0.22 * ((id + i) % 3))
 
 func _drop(id: int) -> void:
 	if not all.has(id): return
@@ -202,7 +205,7 @@ func _draw_prints() -> void:
 		var point: Vector2 = main.get_canvas_transform().affine_inverse() * main.screen_point(t[1])
 		var c := Color(0.10, 0.075, 0.05, strong * fade)
 		if t[8] == follow and follow != 0: c = Color(0.85, 0.62, 0.22, 0.75 * fade)
-		if t[6] > 0:
+		if t[6] > 0 and not (main.get("wild") and main.wild.visible):
 			for i in t[6] * 2: ground.draw_circle(point + Vector2.from_angle(id * 1.7 + i * 2.3) * (3.0 + i * 2.6), 1.6 + (id + i) % 3 * 0.8, Color(0.34, 0.03, 0.025, 0.75 * fade))
 		if t[0] == "": continue
 		var s: Dictionary = Species.ALL[t[0]]

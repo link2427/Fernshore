@@ -199,7 +199,9 @@ func wildfire() -> void:
 			steps += 1
 		print("[wildfire] reserve %.2f: %d places burned in %.1f minutes" % [reserve, ever.size(), steps / 120.0])
 		return ever.size()
-	var small: int = burn.call(0.8)
+	var fires := range(5).map(func(_i: int) -> int: return burn.call(0.8))      # one fire alone is luck
+	fires.sort()
+	var small: int = fires[2]
 	check("in moist land it goes out by itself", small < 12, small)
 	var trees := 0
 	var big: int = burn.call(0.05)

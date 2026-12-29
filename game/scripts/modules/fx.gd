@@ -5,7 +5,8 @@ class_name Fx extends Module
 
 ## [picture, seconds, how many, size, layer, glows, more for the shader]
 const MARKS := {
-	"footprint": [0, 50.0, 360, 6.4, -5, false, {"hold": 0.5}], "claw": [1, 60.0, 300, 11.0, -5, false, {"hold": 0.5}], "blood": [2, 110.0, 260, 9.0, -5, false, {"hold": 0.7}],
+	"footprint": [0, 50.0, 360, 6.4, -5, false, {"hold": 0.5}], "claw": [1, 60.0, 300, 11.0, -5, false, {"hold": 0.5}], "blood": [2, 420.0, 260, 9.0, -5, false, {"hold": 0.8}],
+	"pool": [2, 480.0, 40, 9.0, -5, false, {"hold": 0.85, "soak": 14.0}],
 	"scorch": [3, 160.0, 40, 44.0, -5, false, {"hold": 0.6}], "ring": [4, 1.5, 120, 10.0, -5, false, {"grow": 3.4}], "mud": [0, 90.0, 120, 6.6, -5, false, {"hold": 0.5}],
 }
 ## the same, then: how many at once, speed, how wide they spread, colour
@@ -18,7 +19,7 @@ const BURSTS := {
 	"spark": [7, 0.5, 240, 5.0, 5, true, {"grow": 0.3, "drag": 1.4, "gravity": 190.0, "along": 1.0}, 8, 150.0, 1.1, Color(1.0, 0.75, 0.35)],
 	"ember": [8, 2.6, 260, 2.2, 5, true, {"grow": 0.4, "drag": 0.5, "gravity": -20.0, "wander": 0.55}, 1, 26.0, 0.7, Color(1.0, 0.50, 0.16)],
 	"smoke": [6, 3.4, 220, 11.0, 4, false, {"grow": 4.2, "drag": 0.6, "gravity": -9.0, "spin": 0.35}, 1, 20.0, 0.5, Color(0.34, 0.33, 0.33, 0.17)],
-	"drops": [8, 0.6, 240, 3.2, 4, false, {"grow": 0.7, "drag": 1.0, "gravity": 320.0}, 8, 92.0, 1.1, Color(0.50, 0.03, 0.03)],
+	"drops": [8, 1.8, 240, 2.1, 4, false, {"grow": 0.7, "drag": 1.0, "gravity": 320.0}, 13, 80.0, 1.0, Color(0.42, 0.018, 0.018)],
 	"bubble": [4, 1.3, 120, 4.0, 4, false, {"grow": 1.5, "drag": 1.0, "gravity": -30.0, "wander": 0.3}, 4, 16.0, 1.5, Color(0.80, 0.92, 1.0, 0.6)],
 	"fly": [10, 2.2, 160, 2.6, 4, false, {"drag": 0.1, "wander": 1.0, "hold": 0.8}, 1, 5.0, 3.1, Color(0.05, 0.05, 0.05, 0.9)],
 	"breath": [6, 1.3, 60, 4.0, 4, false, {"grow": 2.8, "drag": 1.4, "gravity": -10.0}, 1, 16.0, 0.4, Color(0.92, 0.95, 1.0, 0.22)],
@@ -151,8 +152,8 @@ func mark(kind: String, at: Vector2, way := Vector2.RIGHT, size := 1.0) -> void:
 		burst(kind, at, way, size)
 		return
 	if not seen(at): return
-	var c: Color = {"footprint": Color(0.10, 0.07, 0.04, 0.34), "claw": Color(0.10, 0.07, 0.04, 0.34), "blood": Color(0.32, 0.015, 0.015, 0.78), "scorch": Color(0.02, 0.02, 0.02, 0.7), "ring": Color(0.85, 0.94, 1.0, 0.40), "mud": Color(0.16, 0.10, 0.05, 0.6)}[kind]
-	_put(kind, at, way.angle() if kind != "blood" else rng.randf() * TAU, 1.0, Vector2.ZERO, MARKS[kind][3] * size, c)
+	var c: Color = {"footprint": Color(0.10, 0.07, 0.04, 0.34), "claw": Color(0.10, 0.07, 0.04, 0.34), "blood": Color(0.32, 0.015, 0.015, 0.78), "pool": Color(0.27, 0.010, 0.010, 0.86), "scorch": Color(0.02, 0.02, 0.02, 0.7), "ring": Color(0.85, 0.94, 1.0, 0.40), "mud": Color(0.16, 0.10, 0.05, 0.6)}[kind]
+	_put(kind, at, way.angle() if kind not in ["blood", "pool"] else rng.randf() * TAU, 1.0, Vector2.ZERO, MARKS[kind][3] * size, c)
 
 ## kind: "dust", "splash", "leaves", "chips", "stones", "spark", "ember", "smoke", "blood", "bubble", "fly", "breath", "snowdust"
 func burst(kind: String, at: Vector2, way := Vector2.UP, much := 1.0) -> void:
@@ -191,7 +192,8 @@ func told(what: String, d: Variant) -> bool:
 				burst("spark", where, -way, much)
 			else:
 				burst("drops", where, way, much)
-				for i in 1 + int(much * 2.0): mark("blood", d[1] + way.rotated(rng.randf_range(-0.9, 0.9)) * rng.randf_range(1, 21), way, rng.randf_range(0.5, 1.1) * much)
+				# In the island the drops themselves leave the stains, where they come down
+				if not (main.get("wild") and main.wild.visible): for i in 1 + int(much * 2.0): mark("blood", d[1] + way.rotated(rng.randf_range(-0.9, 0.9)) * rng.randf_range(1, 21), way, rng.randf_range(0.5, 1.1) * much)
 			if main.me and d[0] == main.me.id:
 				is_felt["pain"] = clampf(float(d[2]) / 22.0, 0.35, 1.0)
 				shake(0.20 + float(d[2]) / 70.0)
@@ -348,9 +350,18 @@ func _burning() -> void:
 		if rng.randf() < 0.55 * l[1]: burst("ember", l[0], Vector2(main.mod.sky.wind.x, -1.0))
 		if rng.randf() < 0.42 * l[1]: burst("smoke", l[0] + Vector2(0, -16), Vector2(main.mod.sky.wind.x * 1.5, -1.0))
 
+var pools_of := {}             # dead animals that already lie in their blood
+
 func _alive() -> void:
+	for id: int in pools_of.keys(): if not main.actors.has(id): pools_of.erase(id)
 	for a: Actor in main.actors.values():
 		if not seen(a.position): continue
+		if a.dead and not a.person() and a.fall > 0.95 and not pools_of.has(a.id):
+			pools_of[a.id] = true
+			var wide: float = Species.of(a.kind).wide * a.traits.get("size", 1.0)
+			if not main.mod.boats.water(a.position):
+				# It runs out from under the body on both sides
+				for i in 4: mark("pool", a.position + a.ahead().orthogonal() * wide * (0.9 if i % 2 else -0.9) + a.ahead() * wide * rng.randf_range(-0.8, 0.8), Vector2.RIGHT, clampf(wide / 6.0, 0.8, 6.0) * rng.randf_range(0.7, 1.15))
 		if a.dead and not a.person():
 			if rng.randf() < 0.5: burst("fly", a.position + Vector2(rng.randf_range(-22, 22), rng.randf_range(-22, 0)))
 		elif a.person() and not a.dead:

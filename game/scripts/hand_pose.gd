@@ -12,6 +12,10 @@ static func shows_tool(action: String, held_kind: String) -> bool:
 	return false
 
 static func apply(a: Actor, p: Dictionary, action: String, target: Vector2, phase: float) -> void:
+	var many: int = a.hand_action.get("strokes", 1)
+	if many > 1 and phase > 0.0 and phase < CONTACT:      # working strokes, and the last one ends in the contact
+		var u := phase / CONTACT * many
+		phase = fposmod(u, 1.0) * CONTACT if u >= many - 1 else 0.12 + 0.76 * fposmod(u, 1.0)
 	if phase <= 0.0 or phase >= 1.0: return
 	var d := (target - a.position) / Art.M
 	var point := Basis(Vector3.UP, a.heading - PI / 2.0) * Vector3(d.x, 0, d.y if a.spatial() else d.y / sin(Actor.TILT))

@@ -301,6 +301,10 @@ func _fetch(s: Stand, c: Vector2i) -> void:
 		s.stages[id] = _stage(id, t, spot)
 		var look: int = t.get("look", absi(id * 7919 + id / 7))
 		var dead: bool = main.mod.nature.dead.has(id)
+		# The most it has ever had is its size. What has been picked since then is missing, not smaller
+		var most: int = maxi(t.get("grown", 0 if t.has("sown") else int(Items.THINGS[t.kind].left)), maxi(1, t.left))
+		t.grown = most
+		var taken := 0 if t.kind == "tree" else clampi(ceili(7.0 * (1.0 - float(t.left) / most)), 0, 7)
 		var key := _key(t, look, main.island.felled(id), dead)
 		if key.is_empty() or not PLANTS.has_meta(key): continue
 		if not groups.has(key): groups[key] = PackedFloat32Array()
@@ -314,20 +318,15 @@ func _fetch(s: Stand, c: Vector2i) -> void:
 				spread = 0.87 + (look / 41 % 27) / 100.0
 				if t.left == 0 and b == World3.REDWOOD and t.has("solid"): size *= 1.77 if main.island.felled(id) else 1.4
 			"rock":
-				size = (0.62 + 0.095 * t.left) * (0.9 + (look % 23) / 100.0)
+				size = (0.62 + 0.095 * most) * (0.9 + (look % 23) / 100.0)
 				if b in [World3.BADLANDS, World3.VOLCANO, World3.GLACIER] and look % 5 == 0: size *= 1.35
 			"bush": pass
-			"tuft":
-				if t.left == 0: size *= 0.27
-				elif t.left == 1: size *= 0.74
-			_:
-				if t.left == 0: size *= 0.88 if s.underground else 0.28
-				else: size *= 0.72 + 0.28 * t.left / Items.THINGS[t.kind].left
-		if t.has("sown"): size *= 0.42 + 0.58 * t.left / Items.THINGS[t.kind].left
+			_: if t.left == 0 and s.underground: size *= 0.88
+		if t.has("sown"): size *= 0.42 + 0.58 * most / Items.THINGS[t.kind].left
 		var angle := TAU * (look % 991) / 991.0
 		var y: float = land.y_at(t.pos) - 0.031 if t.kind == "cave_fish" else land.floor_at(t.pos)
 		var flattens: bool = t.left <= 0 or t.kind in ["tuft", "bush", "reed", "bamboo", "mushroom"] or t.kind.begins_with("herb_")
-		_append(groups[key], t.pos, y, size, angle, tint, 0.0 if s.underground else t.climate, flattens, spread, 1 + roundi(16.0 * spot.dry) if spot and Nature.is_plant(t.kind) else 0)
+		_append(groups[key], t.pos, y, size, angle, tint, 0.0 if s.underground else t.climate, flattens, spread, 1 + roundi(16.0 * spot.dry) if spot and Nature.is_plant(t.kind) else 0, taken)
 		var r := 0.59
 		if t.kind == "tree":
 			if t.left > 0 and not dead: shade.append(Vector4(t.pos.x, t.pos.y, 2.13 * size, 0.29))
@@ -420,12 +419,13 @@ func _key(t: Dictionary, look: int, felled := false, dead := false) -> String:
 ## between the three transform rows and the four custom floats.
 ## The half-scale colour leaves room for warm, over-white biome tints.
 ## Red and green also carry how far this plant has withered, 1 fresh to 17 dead, above the colour.
+## Green also holds how much has been picked or broken off, in sevenths.
 ## 0 is ground cover, which follows the drought of the land.
-func _append(rows: PackedFloat32Array, p: Vector2, height: float, size: float, angle: float, tint: Color, climate: float, flattens := false, spread := 1.0, wither := 0) -> void:
+func _append(rows: PackedFloat32Array, p: Vector2, height: float, size: float, angle: float, tint: Color, climate: float, flattens := false, spread := 1.0, wither := 0, taken := 0) -> void:
 	var x := cos(angle) * size * spread
 	var z := sin(angle) * size * spread
 	rows.append_array([x, 0.0, z, p.x / METRE, 0.0, size, 0.0, height, -z, 0.0, x, p.y / METRE,
-		1.0, 1.0, 1.0, 1.0, minf(tint.r * 0.5, 0.95) + (wither >> 1), minf(tint.g * 0.5, 0.95) + (wither & 1), tint.b * 0.5, clampf(climate, -0.99, 0.99) * 0.25 + (0.75 if flattens else 0.25)])
+		1.0, 1.0, 1.0, 1.0, minf(tint.r * 0.5, 0.95) + (wither >> 1), minf(tint.g * 0.5, 0.95) + (wither & 1) + taken * 2, tint.b * 0.5, clampf(climate, -0.99, 0.99) * 0.25 + (0.75 if flattens else 0.25)])
 
 func _batch(s: Stand, key: String, rows: PackedFloat32Array, shadow := true, current: MultiMeshInstance3D = null) -> MultiMeshInstance3D:
 	if not current:

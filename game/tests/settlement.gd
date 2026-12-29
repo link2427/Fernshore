@@ -210,7 +210,7 @@ func catalogue() -> void:
 		return
 	var row: UIRow
 	for entry: UIRow in book.rows.get_children():
-		if entry.title.text == "Log wall": row = entry
+		if entry.title.text == "Wattle wall": row = entry
 	if not row:
 		check("wall in catalogue", false)
 		await done("catalogue")

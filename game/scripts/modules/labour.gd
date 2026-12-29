@@ -5,6 +5,8 @@ extends Module
 const HandPose := preload("res://scripts/hand_pose.gd")
 const TIME := {"pickup": 0.56, "pluck": 0.52, "reach": 0.55, "chop": 0.77, "mine": 0.68,
 	"work": 0.58, "use": 0.44, "drink": 0.86, "eat": 0.63, "strike": 0.47, "cast": 0.69, "dig": 0.72}
+## Strokes for each piece that comes off, the last one frees it
+const STROKES := {"chop": 2, "mine": 3, "reach": 2, "pluck": 3, "pickup": 3, "dig": 2}
 const GROUND := ["pile", "laid"]
 const CLICKABLE := GROUND + ["big_log"]
 const HEAVY := ["chop", "mine", "dig", "strike", "cast"]
@@ -205,13 +207,24 @@ func _water(a: Actor) -> Vector2:
 func eat(a: Actor, what: String) -> void:
 	if _free(a): _start(a, {"do": "eat"}, "eat", a.position, 0.0, what)
 
+func _strokes(a: Actor, r: Dictionary, action: String) -> int:
+	var hunt: Module = main.mod.hunt
+	match r.do:
+		"gather": return STROKES.get(action, 1)
+		"meat", "butcher":
+			var n := 5 if hunt.blade(a) else 7
+			if main.mod.craft.skill(a, "butchering") > 0.5: n -= 1
+			return n
+	return 1
+
 func _start(a: Actor, r: Dictionary, action: String, target: Vector2, stand_off := 0.0, item := "") -> void:
 	var gap := a.position.distance_to(target)
 	var approach := maxf(0.0, gap - stand_off - 2.0) if stand_off > 0.0 and main.can_move(a) and not a.traits.has("boat") and not a.traits.has("ride") else 0.0
-	var duration: float = TIME[action]
+	var strokes := _strokes(a, r, action)
+	var duration: float = TIME[action] * strokes
 	var h := {"verb": r.do, "id": r.get("id", 0), "action": action, "target": target, "tool": a.hold,
 		"duration": duration, "phase": 0.0, "age": -approach / 78.0, "distance": approach, "from": a.position, "stand_off": stand_off,
-		"item": item, "offering": item != "", "reeling": a.traits.has("line"), "touched": false}
+		"item": item, "offering": item != "", "reeling": a.traits.has("line"), "touched": false, "strokes": strokes}
 	a.busy = duration - h.age
 	main.tell_all("hands_start", [a.id, h])
 	# The original request stays on the host. Clients can't specify an effect,
@@ -226,7 +239,7 @@ func step_in(way: Vector2, dt: float) -> bool:
 	a.speed = Vector2.ZERO
 	a.running = false
 	a.moving = h.distance > 0.0 and h.age < 0.0
-	if h.distance > 0.0:
+	if h.distance > 0.0 and h.age < 0.3:      # the step towards it, not a way to walk there
 		var u := smoothstep(0.0, 1.0, 1.0 + h.age * 78.0 / h.distance)
 		var dest: Vector2 = h.from + (h.from as Vector2).direction_to(h.target) * h.distance * u
 		var forward := a.position.direction_to(h.target)
@@ -245,6 +258,8 @@ func step(dt: float) -> void:
 		h.age += dt
 		var was: float = h.phase
 		h.phase = clampf(h.age / h.duration, 0.0, 1.0)
+		var many: int = h.get("strokes", 1)
+		if many > 1 and not h.touched and floori(was * many / HandPose.CONTACT) < floori(h.phase * many / HandPose.CONTACT) and h.phase < HandPose.CONTACT: _stroke(a, h)
 		if h.verb != "eat" and not h.touched: a.face(h.target - a.position)
 		if was < 0.34 and h.phase >= 0.34 and h.action in HEAVY and HandPose.shows_tool(h.action, a.held_kind()):
 			main.mod.sound.play("swing", a.position, 0.90 if h.action == "chop" else 1.08, 0.55, a.id)
@@ -256,6 +271,18 @@ func step(dt: float) -> void:
 		elif h.phase >= 1.0:
 			a.hand_action = {}
 	_repeat(dt)
+
+## One of the strokes before the piece comes free
+func _stroke(a: Actor, h: Dictionary) -> void:
+	var at: Vector2 = h.target
+	if h.verb in ["meat", "butcher"]:
+		main.mod.fx.burst("drops", at.lerp(a.position, 0.35), (a.position - at).normalized(), 0.35)
+		main.mod.sound.play("cut", at, 0.85, 0.45)
+	elif h.action == "chop": main.mod.sound.play("chop", at, 1.0, 0.7)
+	elif h.action == "mine":
+		main.mod.fx.burst("stones", at + Vector2(0, -7), Vector2.UP, 0.4)
+		main.mod.sound.play("stone_hit", at, 1.0, 0.6)
+	else: main.mod.sound.play("leaves", at, 1.1, 0.45)
 
 func _same(before: Dictionary, now: Dictionary) -> bool:
 	for k: String in ["do", "id", "cell", "who", "how", "to", "pos"]:

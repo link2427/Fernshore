@@ -81,6 +81,9 @@ func step(dt: float, moving: bool, running: bool) -> void:
 		work = maxf(0.0, work - 0.12 * dt)
 		protein = maxf(0.0, protein - 0.06 * dt * hunger)
 		muscle += 0.0065 * clampf((48.0 - muscle) / 20.0, 0.0, 1.0) * dt
+	elif work > 0.0:      # sore, and nothing to mend it with: it slowly breaks down
+		work = maxf(0.0, work - 0.03 * dt)
+		muscle -= ((1.5 if fat > LEAN else 4.0) if energy <= 0.0 else 1.5 if protein <= 0.0 else 0.7) / DAY * dt
 	elif energy <= 0.0: muscle -= (1.5 if fat > LEAN else 4.0) / DAY * dt
 	elif protein <= 0.0: muscle -= 1.5 / DAY * dt
 	elif work <= 0.0 and muscle > 25.0: muscle -= 0.4 / DAY * dt
@@ -104,7 +107,8 @@ func news() -> PackedStringArray:
 	elif energy > STORE_ABOVE: n.append("More food than you use: gaining fat")
 	if growing(): n.append("Gaining muscle")
 	elif protein <= 0.0: n.append("No protein: losing muscle, healing slowly")
-	elif work > 0.0 and protein <= 15.0: n.append("Eat protein to grow the muscle you trained")
+	elif work > 0.0 and protein <= 15.0: n.append("Sore and short of protein: losing muscle")
+	elif work > 0.0 and energy <= HUNGRY: n.append("Sore and short of energy: losing muscle")
 	elif work <= 0.0: n.append("Work or run to gain muscle")
 	if water < 20.0: n.append("Very thirsty")
 	return n

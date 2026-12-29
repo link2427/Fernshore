@@ -31,7 +31,7 @@ func build(kind: String, busy: bool) -> void:
 
 func _mallet(p: Vector3) -> void:
 	log_rod(p+Vector3(-.23,0,.097),p+Vector3(.192,0,-.091),.027,OAK)
-	beam(p+Vector3(.14,0,-.197),p+Vector3(.239,0,.012),.089,.103,IRON,METAL)
+	beam(p+Vector3(.14,0,-.197),p+Vector3(.239,0,.012),.089,.103,STEEL,METAL)
 	tie(p+Vector3(-.144,0,.054),.028,Vector3(.923,0,-.385),4)
 
 func _shop(herbal: bool) -> void:
@@ -69,9 +69,7 @@ func _shop(herbal: bool) -> void:
 			log_rod(p,p+Y*.141,.065,BARK)
 			tie(p+Y*.072,.075,Y,4,RED if i%2 else CORD)
 		_mallet(Vector3(.075,.885,.123))
-		box(Vector3(-.604,.86,.148),.246,.103,.351,IRON,METAL)
-		log_rod(Vector3(-.605,.832,.204),Vector3(-.605,.832,.512),.046,STEEL,METAL)
-		log_rod(Vector3(-.737,.746,.513),Vector3(-.473,.927,.513),.022,IRON,METAL)
+		pebble(Vector3(-.604,.88,.148),.246,.12,.351,ROCK)
 		split_wood(Vector3(.331,.236,0),.44,3)
 
 func _loom() -> void:
@@ -180,15 +178,10 @@ func _mill() -> void:
 
 
 func _anvil(p: Vector3) -> void:
-	lathe(p,[0.,.34,.146,.294,.572,.277],BARK,WOOD,10)
-	for h: float in [.146,.447]:
-		log_rod(p+Y*h,p+Y*(h+.064),.3,IRON,METAL,1.,10)
-	box(p+Y*.612,.517,.086,.357,IRON,METAL)
-	box(p+Y*.721,.302,.17,.236,IRON,METAL)
-	box(p+Y*.831,.581,.114,.31,IRON,METAL)
-	box(p+Y*.904,.604,.053,.331,STEEL,METAL)
-	log_rod(p+Vector3(.248,.829,0),p+Vector3(.597,.88,0),.117,IRON,METAL,.074)
-	_mallet(p+Vector3(-.047,.973,0))
+	pebble(p+Y*.23,.74,.5,.62,ROCK,STONE,9)
+	pebble(p+Y*.62,.62,.36,.5,SLATE,STONE,9)
+	log_rod(p+Y*.77,p+Y*.81,.24,SLATE,STONE,.94,9)
+	_mallet(p+Vector3(-.047,.86,0))
 
 func _oven(kind: String) -> void:
 	var kiln := kind == "kiln"
@@ -238,7 +231,7 @@ func _forge(large: bool) -> void:
 	for i in 6:
 		for j in 3:
 			masonry(Vector3((j-1)*.42,.758+i*.211,-.439),.414,.202,.277,BRICK)
-	box(Y*.692,1.408,.123,1.297,IRON,METAL)
+	box(Y*.692,1.408,.123,1.297,SLATE,STONE,.05)
 	stones(Vector3(0,.735,.132),.463,12,1,.176,SLATE)
 	for i in 19:
 		var p := Vector3(0,.796,.119)+radial(i*TAU/19.)*r(.132,.367)
@@ -256,7 +249,7 @@ func _forge(large: bool) -> void:
 		box(Vector3(0,1.893,-.172),1.46,.189,1.061,SLATE,STONE)
 		lathe(Vector3(0,1.986,-.241),[0.,.556,.334,.276,.752,.243,.843,.319],BRICK,STONE,8)
 		log_rod(Vector3(0,2.823,-.241),Vector3(0,2.839,-.241),.208,ASH,0)
-		for s: float in BOTH: box(Vector3(s*.634,1.173,.31),.111,1.349,.121,IRON,METAL)
+		for s: float in BOTH: box(Vector3(s*.634,1.173,.31),.111,1.349,.121,BARK)
 
 func _shipyard() -> void:
 	platform(Y*.114,3.294,1.782,10,OAK)

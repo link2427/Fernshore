@@ -170,10 +170,67 @@ func _people() -> void:
 				effects.glow(ground(a.position, up + .59), .34*a.much("glow"), Color("59f0c8"))
 			var tip: Vector3 = a.torch_tip()
 			if tip.is_finite(): effects.flame(ground(a.position, up) + tip, .58)
+		if a.dead and not a.person(): _come_apart(a, holder)
+	_pull(get_process_delta_time())
 	for id: int in bodies.keys():
 		if not seen.has(id):
 			bodies[id].queue_free()
 			bodies.erase(id)
+
+## A limb that has been cut from a carcass is missing there, and comes away towards whoever cut it
+func _come_apart(a: Actor, holder: Node3D) -> void:
+	var much: float = a.traits.get("opened", 0.0)
+	var paint: ShaderMaterial = a.figure.paint
+	var was: float = paint.get_meta("opened", -1.0)
+	if was == much: return
+	paint.set_meta("opened", much)
+	var parts := Gait.parts(a.figure.rig)
+	var off := 0
+	var stumps := PackedVector4Array()
+	var rest: Array = Pose.bones(a.figure.rig, Pose.rest(a.figure.rig))
+	for i in parts.size():
+		if much < (i + 1.0) / (parts.size() + 1.2): break
+		var mask := 0
+		for bone: int in parts[i]: mask |= 1 << bone
+		off |= mask
+		var root: Array = rest[parts[i][0]]
+		stumps.append(Vector4(root[0].x, root[0].y, root[0].z, root[2] * 1.75))
+		if was >= 0.0 and was < (i + 1.0) / (parts.size() + 1.2) and holder.get_child_count() > 0: _piece(a, holder, mask)
+	paint.set_shader_parameter("severed", off)
+	paint.set_shader_parameter("stump_count", stumps.size())
+	while stumps.size() < 5: stumps.append(Vector4.ZERO)
+	paint.set_shader_parameter("stumps", stumps)
+	paint.set_shader_parameter("opened", much)
+
+var pieces := []               # [node, where from, whose hands, age]
+
+func _piece(a: Actor, holder: Node3D, mask: int) -> void:
+	var body: MeshInstance3D = holder.get_child(0)
+	var n := MeshInstance3D.new()
+	n.mesh = body.mesh
+	n.custom_aabb = AABB(Vector3(-4, -3, -4), Vector3(8, 7, 8))
+	var look: ShaderMaterial = a.figure.paint.duplicate()
+	look.set_shader_parameter("severed", 0)
+	look.set_shader_parameter("alone", mask)
+	n.material_override = look
+	add_child(n)
+	n.transform = holder.transform * body.transform
+	var who: Actor = null
+	for p: Actor in main.players():
+		if not p.dead and (who == null or p.position.distance_to(a.position) < who.position.distance_to(a.position)): who = p
+	pieces.append([n, n.position, who.position if who and who.position.distance_to(a.position) < 160.0 else a.position + Vector2(20, 14), 0.0, a.position])
+
+func _pull(dt: float) -> void:
+	for i in range(pieces.size() - 1, -1, -1):
+		var o: Array = pieces[i]
+		o[3] += dt
+		var u := smoothstep(0.0, 1.0, minf(1.0, o[3] / 1.1))
+		var way: Vector3 = (ground(o[2]) - ground(o[4])) * 0.8
+		o[0].position = o[1] + way * u + Vector3.UP * (0.34 * sin(u * PI))
+		if o[3] > 2.6: o[0].material_override.set_shader_parameter("fading", smoothstep(2.6, 3.4, o[3]))
+		if o[3] > 3.4:
+			o[0].queue_free()
+			pieces.remove_at(i)
 
 func particles(kind: String, at: Vector2, way: float, wide: float, fly: Vector2, size: float, c: Color) -> void:
 	if effects: effects.spawn(kind, at, way, wide, fly, size, c)

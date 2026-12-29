@@ -10,6 +10,7 @@ var count := 0
 var live := []
 var free_pictures: Array[Sprite3D] = []
 var lit := []
+var landed := []               # drops of blood that reached the ground this frame
 var rng := RandomNumberGenerator.new()
 
 func setup(stage: Node3D) -> void:
@@ -53,10 +54,10 @@ func start(dt: float) -> void:
 	fire.set_shader_parameter("tick", scene.elapsed)
 	for i in range(live.size()-1, -1, -1):
 		var o: Dictionary = live[i]
-		o.age += dt
+		o.age += dt * (1.0 + 9.0 * scene.main.mod.sky.rain if o.blood else 1.0)      # rain washes it away
 		var n: Sprite3D = o.node
 		var t: float = o.age / o.life
-		if t >= 1.0 or i < live.size() - 500:
+		if t >= 1.0 or i < live.size() - 800:
 			live.remove_at(i)
 			n.hide()
 			free_pictures.append(n)
@@ -66,12 +67,25 @@ func start(dt: float) -> void:
 			n.position += o.v * dt
 			o.v.x *= exp(-o.drag * dt)
 			o.v.z *= exp(-o.drag * dt)
-			if n.position.y < o.bottom and o.v.y < 0.0:
+			if o.kind == "drops" and n.position.y < o.bottom and o.v.y < 0.0:      # it lands, and that is where the stain is
+				landed.append([Vector2(n.position.x, n.position.z) * Art.M, Vector2(o.v.x, o.v.z), o.scale])
+				o.age = o.life
+				n.hide()
+			elif n.position.y < o.bottom and o.v.y < 0.0:
 				n.position.y = o.bottom
 				o.v *= Vector3(.48,-.18,.48)
 			n.rotation.z += o.spin * dt
+		if o.blood:      # fresh and red, then dark, then a brown stain in the ground
+			var dry := smoothstep(4.0, 110.0, o.age)
+			n.modulate = Color(o.tint.r * lerpf(1.0, 0.42, dry), lerpf(o.tint.g, 0.035, dry), lerpf(o.tint.b, 0.022, dry), n.modulate.a)
+			if o.soak > 0.0: n.pixel_size = o.scale * lerpf(0.22, 1.0, 1.0 - pow(1.0 - clampf(o.age / o.soak, 0.0, 1.0), 2.4))
 		if o.grow != 1.0: n.pixel_size = o.scale * lerpf(1., o.grow, t)
 		if t > o.hold: n.modulate.a = o.alpha * (1.0 - smoothstep(o.hold, 1., t))
+	for l: Array in landed:
+		if scene.main.mod.boats.water(l[0]): continue
+		var along: Vector2 = l[1]
+		spawn("blood", l[0], along.angle(), 1.0, Vector2.ZERO, rng.randf_range(1.6, 4.6) * (2.0 if rng.randf() < 0.12 else 1.0), Color(0.34, 0.013, 0.013, 0.88))
+	landed.clear()
 	for c: Vector2i in scene.main.mod.sky.flames:
 		flame(scene.ground(scene.main.mod.sky.middle(c), .25), 2.95)
 
@@ -125,6 +139,6 @@ func spawn(kind: String, at: Vector2, way: float, wide: float, fly: Vector2, siz
 		var z: Vector3 = (scene.ground(at + along.orthogonal()) - scene.ground(at - along.orthogonal())).normalized()
 		n.basis = Basis(x, -z, z.cross(x).normalized()).orthonormalized()
 	n.position = p
-	live.append({"node":n,"age":0.0,"air":air,"bottom":scene.terrain.y_at(at)+.02,"v":v,
+	live.append({"kind":kind,"blood":kind in ["blood","pool"],"tint":c,"soak":motion.get("soak",0.0),"node":n,"age":0.0,"air":air,"bottom":scene.terrain.y_at(at)+.02,"v":v,
 		"life":params[1], "alpha":c.a, "scale":n.pixel_size, "gravity":gravity,
 		"drag":motion.get("drag", 1.), "grow":motion.get("grow",1.), "spin":motion.get("spin",.0)*rng.randf_range(-3,3), "hold":motion.get("hold",.0)})

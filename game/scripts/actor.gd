@@ -52,6 +52,7 @@ var turn: int:                 # the same in eighths: 0 right, 2 towards you, 4 
 var moving := false
 var running := false
 var dead := false
+var limp: Ragdoll              # how the limbs of a dead animal lie
 var hold := ""
 var hp := 100.0
 var local := false             # moved by this computer, so not smoothed
@@ -391,8 +392,20 @@ func _show(dt: float) -> void:
 	else:
 		p = Gait.of(figure.rig, walk, go * (1.0 - fall), run, hit, since, dip, low, threat) if not dead else Gait.rest(figure.rig)
 	var bank := 0.0 if dead else figure.motion.adjust(self, p, dt, figure.unit)
+	var over_ := 1.0 - pow(1.0 - fall, 2.0) if not dead else fall * fall
+	if dead and Ragdoll.fits(figure.rig):
+		var at := figure.lies(heading, bank, over_)
+		if not limp:
+			limp = Ragdoll.new()
+			if fall < 0.5 and shown.has("j"):      # from the stride it died in
+				var last: Dictionary = p.duplicate()
+				last.j = shown.j
+				limp.start(figure.rig, last, at)
+			else: for i in 40: limp.step(figure.rig, p, at, 0.1)      # it has lain here for a while
+		limp.step(figure.rig, p, at, dt)
+	elif not dead: limp = null
 	shown = p
-	figure.pose(p, heading, bank, 1.0 - pow(1.0 - fall, 2.0) if not dead else fall * fall)
+	figure.pose(p, heading, bank, over_)
 
 func _hide() -> void:
 	art.texture = null

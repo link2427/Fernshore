@@ -2,8 +2,8 @@ class_name Survivor extends RefCounted
 ## The indices in saves and on the wire are permanent. New choices go on the end.
 
 const CLOTH := [
-	Color("976347"), Color("4e798b"), Color("65754c"), Color("9d4539"), Color("b3985e"), Color("76506b"),
-	Color("39434b"), Color("d6c9ac"), Color("27655e"), Color("22364e"), Color("d2683c"), Color("653337"),
+	Color("8a6547"), Color("6f7470"), Color("6b6a48"), Color("8b4c35"), Color("a48c5b"), Color("6d5350"),
+	Color("4a4540"), Color("bfae8c"), Color("56604f"), Color("3f4347"), Color("a8693f"), Color("5f3f33"),
 ]
 const OPTIONS := {
 	"frame": ["Balanced", "Slender", "Broad", "Curved", "Stocky"],

@@ -27,6 +27,13 @@ varying vec3 normal_rest;
 varying vec3 eye;
 varying float height;
 varying float occlusion;
+uniform int severed = 0;        // bones of the parts that have been cut off, as bits
+uniform int alone = 0;          // or the only ones that are drawn
+uniform float fading = 0.0;
+uniform int stump_count = 0;
+uniform vec4 stumps[5];
+uniform float opened = 0.0;     // how much of the carcass is taken: hide, then meat down to the ribs
+varying float cut;
 varying mat3 skin;              // from the resting body to the world
 // Baked scales, creases and pores (tools/hide): rg slope, b height, a one shade per scale
 uniform sampler2D leather : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -74,8 +81,12 @@ void vertex() {
 	}
 	occlusion = 1.0 / (1.0 + blocked * 1.1);
 	vec4 a = vec4(0), b = vec4(0), c = vec4(0);
+	cut = 0.0;
 	for (int i = 0; i < 4; i++) {
 		int k = int(CUSTOM0[i] + 0.5) * 3;
+		int bit = 1 << (k / 3);
+		if ((severed & bit) != 0) cut += CUSTOM1[i];
+		if (alone != 0 && (alone & bit) == 0) cut += CUSTOM1[i];
 		a += bones[k] * CUSTOM1[i];
 		b += bones[k + 1] * CUSTOM1[i];
 		c += bones[k + 2] * CUSTOM1[i];
@@ -111,6 +122,8 @@ float folds(vec3 p, vec3 d, float many, float wander) {
 }
 
 void fragment() {
+	if (cut > 0.5) discard;
+	if (fading > 0.0 && fract(52.98 * fract(dot(floor(FRAGCOORD.xy), vec2(0.0671, 0.00584)))) < fading) discard;
 	vec3 n = normalize(normal_world);
 	vec3 v = normalize(eye);
 	vec3 p = vec3(abs(rest.x), rest.y - hip, rest.z);
@@ -196,10 +209,39 @@ void fragment() {
 	if (mat == 11) { col = vec3(0.94,0.61,0.14); gloss = 0.6; }
 	if (mat == 12) { col = vec3(0.023,0.018,0.012); gloss = 0.4; }
 	if (mat == 13) col = vec3(1.0);
+	float raw = 0.0;      // hide gone
+	float bone = 0.0;
+	if (opened > 0.0 || alone != 0) {
+		float torn = grain(rest * 13.0 + phase) * 0.55 + grain(rest * 34.0) * 0.2;
+		if (!FRONT_FACING || cut > 0.30) raw = 1.0;
+		for (int i = 0; i < stump_count; i++) {
+			float d = distance(rest, stumps[i].xyz) / max(0.01, stumps[i].w);
+			raw = max(raw, smoothstep(1.0, 0.92, d + torn * 0.5));
+			bone = max(bone, smoothstep(0.20, 0.15, d));
+		}
+		if (mat < 7 && mat != 2 && mat != 3 && alone == 0) {
+			// It is opened along the flank and the belly first. The head and feet keep their hide
+			float body = smoothstep(0.02, 0.10, abs(rest.z - face.z)) * step(rest.z, face.z);
+			float line = abs(rest.y - hip + 0.05) * 1.5 + abs(rest.z) * 0.62 + torn * 0.42;
+			raw = max(raw, body * smoothstep(0.05, 0.0, line - opened * 1.75));
+			float ribs = smoothstep(0.52, 0.80, sin(rest.z * 40.0 + rest.y * 7.0 + torn * 2.2)) * smoothstep(0.55, 0.38, abs(rest.z)) * smoothstep(0.98, 0.80, abs(normal_rest.y));
+			float spine = smoothstep(0.93, 0.99, normal_rest.y) * smoothstep(0.2, 0.5, grain(vec3(0.0, 0.0, rest.z * 26.0)));
+			bone = max(bone, raw * max(ribs, spine) * smoothstep(0.50, 0.85, opened + torn * 0.15));
+		}
+		if (raw > 0.0) {
+			float fibre = grain(vec3(rest.x * 70.0, rest.y * 70.0, rest.z * 9.0));
+			vec3 meat = mix(vec3(0.27, 0.075, 0.062), vec3(0.44, 0.170, 0.135), fibre);
+			meat = mix(meat, vec3(0.62, 0.47, 0.37), smoothstep(0.52, 0.86, grain(rest * vec3(15.0, 15.0, 8.0) + 4.0) * 0.7 + fibre * 0.3) * 0.5);      // fat
+			meat = mix(meat, vec3(0.20, 0.03, 0.03), 0.4 * smoothstep(0.4, 0.95, opened));
+			meat = mix(meat, mix(vec3(0.60, 0.51, 0.40), vec3(0.40, 0.21, 0.16), smoothstep(0.35, 0.75, torn)) * (0.75 + 0.3 * fibre), bone * 0.85);
+			col = mix(col, meat, raw);
+			gloss = mix(gloss, 0.42 * (1.0 - bone * 0.6), raw);
+		}
+	}
 	float edge = 1.0 - clamp(dot(n, v), 0.0, 1.0);
 	float wear = 0.5;
 	bool scaly = lifelike && !downy && (mat < 2 || (mat > 3 && mat < 7));
-	if (scaly) {
+	if (scaly && raw < 0.6) {
 		vec3 rn = normalize(normal_rest);
 		vec3 at = vec3(rest.x + 0.31 * step(0.0, rest.x), rest.yz);
 		float s1, s2;

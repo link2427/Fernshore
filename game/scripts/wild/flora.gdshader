@@ -26,6 +26,7 @@ varying float cold;
 varying float ash;
 varying float reveal;
 varying vec3 tone;
+varying float fresh;   // newly broken stone
 varying flat float gone; // above 0 this leaf has fallen
 
 float chance(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.5); }
@@ -48,13 +49,36 @@ void vertex() {
 	bool wood = mode < 0.06;
 	// How far this plant is gone, and this leaf of it: they do not all go at once
 	vec2 above = floor(INSTANCE_CUSTOM.rg);
-	float step_of = above.x * 2.0 + above.y;
+	float taken = floor(above.y * 0.5) / 7.0;
+	float step_of = above.x * 2.0 + mod(above.y, 2.0);
 	float patchy = textureLod(noise_tex, root.xz * 0.043, 0.0).r - 0.5;
 	float w = step_of > 0.5 ? (step_of - 1.0) / 16.0 : clamp(parched * (1.0 + patchy * 0.9) * 0.94, 0.0, 1.0);
 	float own = chance(floor(local * (grass ? 9.0 : 4.6)) + floor(root * 3.0));
 	float dying = clamp(w + (own - 0.5) * 1.5 * w * (1.0 - w) + (grass ? 0.16 : 0.05) * w * (1.0 - w) * 4.0 * min(1.0, h), 0.0, 1.0);
 	gone = leaf ? smoothstep(0.42, 1.0, w) * (grass ? 0.62 : 0.93) - own : -1.0;
 	if (mode > 0.68 && mode < 0.8 && h > 1.6) gone = smoothstep(0.12, 0.55, w) * 1.02 - own; // blossom falls first
+	fresh = 0.0;
+	if (leaf && taken > 0.0) {
+		// Whole stems and leaves are missing. Cut grass and herbs leave stubble
+		float clump = chance(floor(local * 5.0) + floor(root * 5.0) + 3.0);
+		if (grass && taken > 0.95) VERTEX.y = root.y + min(h, 0.10 + 0.12 * clump);
+		else gone = max(gone, taken * 0.92 - clump);
+	}
+	if (mode > 0.08 && mode < 0.2 && taken > 0.0) {
+		// Each piece leaves a flat fracture. The stone around it keeps its size
+		float size = length(MODEL_MATRIX[1].xyz);
+		for (int i = 0; i < 4; i++) {
+			if (taken < float(i) * 0.25 + 0.05) break;
+			float a = chance(floor(root * 7.0) + float(i)) * 1.3 + float(i) * 2.2;
+			vec3 face = normalize(vec3(cos(a), 0.55 + 0.75 * chance(root + float(i)), sin(a)));
+			float over = dot(VERTEX - root, face) - size * (0.80 - 0.06 * float(i));
+			if (over > 0.0) {
+				VERTEX -= face * over;
+				NORMAL = normalize(mix(NORMAL, face, 0.88));
+				fresh = 1.0;
+			}
+		}
+	}
 	if (leaf && w > 0.0) {
 		vec2 out_ = local.xz;
 		float limp = smoothstep(0.08, 0.85, dying);
@@ -173,6 +197,7 @@ void fragment() {
 		float flecks = smoothstep(0.14, 0.34, mottling + exposure * 0.11 - abs(cold) * 0.5);
 		c = mix(c, c * vec3(0.86, 1.15, 0.71), flecks * (rock ? 0.83 : 0.54));
 		c *= 1.0 + mottling * 0.49;
+		if (rock) c = mix(c, vec3(dot(c, vec3(0.34, 0.53, 0.13))) * vec3(1.42, 1.38, 1.30), fresh * 0.75);
 	} else {
 		c *= 1.0 + mottling * 0.18;
 	}

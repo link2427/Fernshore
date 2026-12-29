@@ -139,16 +139,17 @@ func _body(build: String, jewel: int) -> void:
 		[1320, chest + 5, deep, 22], [1376, minf(205, chest + 8), deep * 0.82, 18], [1408, minf(168, chest * 0.88), 83, 16],
 		[1425, 84, 70, 15, 0.77], [1426, 20, 17, 20, 0.58]], SHIRT, 48, 3.6)
 	_joint(0)
-	_loft([[hem - 2, width + 2, width * 0.79 + 2, 16], [hem + 8, width + 2, width * 0.79 + 1, 16],
+	_loft([[hem - 40, width + 5, width * 0.79 + 5, 16], [hem - 2, width + 5, width * 0.79 + 5, 16], [hem + 8, width + 2, width * 0.79 + 1, 16],
 		[hem + 22, width + 1, width * 0.79, 16]], TRIM, 48, 3.6)
 	_joint(0, 1, 0.10)
 	_loft([[945, waist + 14, belly + 12, 5, 0.70], [949, waist + 17, belly + 15, 5], [993, waist + 16, belly + 14, 5], [996, waist + 13, belly + 11, 5]], HIDE)
-	_oval(Vector3(0, 971, belly + 19), Vector3(36, 27, 8), GOLD)
-	_oval(Vector3(0, 971, belly + 25), Vector3(25, 16, 5), HIDE)
-	_oval(Vector3(0, 971, belly + 30), Vector3(8, 8, 4), GOLD)
+	# A knotted thong and a bone toggle
+	_oval(Vector3(0, 971, belly + 20), Vector3(19, 17, 11), HIDE, 1.2)
+	_cord([Vector3(-26, 978, belly + 25), Vector3(0, 971, belly + 32), Vector3(26, 964, belly + 25)], [3, 7, 3], IVORY)
+	for s: float in [-1.0, 1.0]: _cord([Vector3(4 * s, 962, belly + 22), Vector3(13 * s, 900, belly + 36), Vector3(17 * s, 838, belly + 48)], [5, 4, 3], HIDE)
 	_oval(Vector3(-waist - 10, 917, 62), Vector3(48, 67, 63), HIDE)
 	_oval(Vector3(-waist - 12, 948, 70), Vector3(49, 36, 61), HIDE, 1.17)
-	_oval(Vector3(-waist - 10, 929, 129), Vector3(9, 9, 5), GOLD)
+	_oval(Vector3(-waist - 10, 929, 129), Vector3(9, 9, 5), IVORY)
 	_joint(1, 2)
 	_loft([[1350, 79, 64, 23, 0.68, 0], [1420, 57, 55, 26, 0.77, 0.28], [1465, 50, 51, 33, 0.84, 0.67],
 		[1512, 54, 58, 42, 0.57, 0.93], [1555, 54, 52, 43, 0.52, 1]], SKIN, 20)
@@ -200,10 +201,10 @@ func _arm(bones: Array, k: int, side: float, thick: float) -> void:
 	_limb(bones, k + 1, thick, [[-0.10, 8, k, 0.7], [-0.04, 34, k, 0.6], [0, 40, k, 0.5], [0.15, 44], [0.33, 40], [0.61, 30], [0.77, 27], [0.88, 29], [1, 20]], SKIN)
 	if look.outfit != 2:
 		var end := 0.92 if look.outfit == 3 else 0.53
-		_limb(bones, k, thick, [[-0.21, 10, 1, 0.75], [-0.18, 43, 1, 0.6], [-0.11, 61, 1, 0.54], [-0.04, 71, 1, 0.5], [0.10, 75, 1, 0.32], [end - 0.17, 66], [end - 0.10, 69], [end, 64], [end, 43]], SHIRT)
+		_limb(bones, k, thick, [[-0.21, 10, 1, 0.75], [-0.18, 40, 1, 0.6], [-0.11, 54, 1, 0.54], [-0.04, 62, 1, 0.5], [0.10, 67, 1, 0.32], [end - 0.17, 66], [end - 0.10, 69], [end, 64], [end, 43]], SHIRT)
 		_limb(bones, k, thick, [[end - 0.11, 69], [end - 0.09, 71], [end, 68], [end + 0.01, 62]], TRIM)
 	_limb(bones, k + 1, thick, [[0.54, 31], [0.55, 36], [0.75, 33], [0.78, 30]], HIDE)
-	_limb(bones, k + 1, thick, [[0.65, 35], [0.68, 35]], GOLD)
+	_limb(bones, k + 1, thick, [[0.62, 36], [0.64, 38], [0.66, 36]], IVORY)
 	_joint(k + 1)
 	var palm: Vector3 = bones[k + 1][1] * 1000.0
 	var d: Vector3 = (bones[k + 1][1] - bones[k + 1][0]).normalized()
@@ -219,11 +220,11 @@ func _leg(bones: Array, k: int, thick: float) -> void:
 	_limb(bones, k, thick, [[-0.1, 60, 0, 0.8], [0.06, 82, 0, 0.43], [0.25, 84], [0.50, 78], [0.75, 69], [0.90, 60], [1, 60, k + 1, 0.5], [1.1, 41, k + 1, 0.8]], PANTS)
 	_limb(bones, k + 1, thick, [[-0.1, 48, k, 0.75], [0, 60, k, 0.5], [0.07, 56], [0.14, 62], [0.26, 65], [0.38, 59], [0.60, 52], [0.85, 40]], PANTS)
 	_limb(bones, k + 1, thick, [[0.45, 61], [0.51, 63], [0.56, 57], [0.65, 52], [0.81, 47], [0.89, 51], [1, 51, k + 2, 0.5], [1.04, 49, k + 2, 0.7]], HIDE)
-	_limb(bones, k + 1, thick, [[0.43, 66], [0.44, 69], [0.51, 67], [0.52, 63]], TRIM)
+	_limb(bones, k + 1, thick, [[0.40, 66], [0.43, 74], [0.53, 73], [0.58, 64]], TRIM)
 	_joint(k + 2)
 	offset = bones[k + 2][0] * 1000.0
 	_loft([[-66, 52, 117, 48], [-54, 54, 122, 48], [-27, 54, 120, 48], [-10, 51, 112, 43], [0, 49, 80, 22], [28, 46, 48, -6], [51, 38, 40, -5]], HIDE, 18)
-	_loft([[-70, 51, 119, 50], [-67, 56, 124, 50], [-53, 56, 124, 50]], DARK, 18)
+	_loft([[-70, 50, 116, 50], [-68, 54, 122, 50], [-62, 54, 122, 50]], DARK, 18)
 	offset = Vector3.ZERO
 
 ## Skull sections from chin to crown, with independent changes to jaw, cheekbones and chin.

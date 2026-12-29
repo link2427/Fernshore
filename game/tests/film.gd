@@ -1,9 +1,15 @@
 extends "res://tests/stride.gd"
 ## A short film of the game, to show what is new. Not a test. Godot writes it with --write-movie.
-## --bot=film:run and --bot=film:drought
+## --bot=film:run, --bot=film:camp and --bot=film:drought
 
 var caption: Label
 var numbers: Label
+var showing := false
+
+func _process(_dt: float) -> void:
+	if not showing or not main.me: return
+	var d: Dictionary = main.mod.medical.of(main.me).adapt
+	numbers.text = "Work burns energy and makes muscles sore:  energy %d   sore arm %.1f%%" % [main.me.body.energy, d.sore.right_arm * 100.0]
 
 func clear_eyes() -> void:      # the one who watches is dead, so that nothing runs from them: without the look of it
 	for k: String in ["gone", "low", "fear"]: main.mod.fx.look.set_shader_parameter(k, 0.0)
@@ -91,6 +97,92 @@ func run() -> void:
 		if not go: king.moving = king.mind.v > 0.0
 		look_at_place(main.me.position.lerp(king.position, 0.12), 1.25)
 		await get_tree().process_frame
+	print("[film] failures: 0")
+	get_tree().quit()
+
+## A hut, two people, a kill that goes limp and is taken apart, and a herd that keeps out of each other's way
+func camp() -> void:
+	ready_field()
+	var spot := open_field()
+	titles()
+	main.hud.game.hide()
+	main.animals.refill = 1e9
+	look_at_place(spot, 3.4)
+	main.set_process(true)
+	for k: String in Items.ORDER: main.mod.craft.of(main.me).seen[k] = true
+	for k: String in Catalogue.SKILLS: main.mod.craft.of(main.me).skills[k] = 0.4
+	main.me.bag = {"digging_stick": 1, "axe": 1}
+	var things := [["hut", Vector2(-20, -84)], ["firepit", Vector2(-92, 10)], ["tanning_rack", Vector2(-120, -60)], ["bench", Vector2(-92, 52)]]
+	for r: Array in things:
+		var b := main.mod.build as Module
+		main.ask("build_put", [r[0], b.snap(r[0], spot + r[1], 0), 0, {}])
+	for o: Dictionary in main.mod.objects.all.values():
+		if not Buildings.KINDS.has(o.kind): continue
+		o.data.left = {}
+		main.mod.build._finish(o)
+		if Buildings.KINDS[o.kind].has("burn"): o.data.burn = main.mod.build.now() + 400.0
+		main.mod.objects.changed(o.id)
+	var friend: Actor = main.add_player(2, "Bryn")
+	friend.position = spot + Vector2(66, 34)
+	friend.goal = friend.position
+	main.me.bag = {"axe": 1}
+	main.hold("axe")
+	main.me.position = spot + Vector2(10, 40)
+	main.me.goal = main.me.position
+	caption.text = ""
+	await wait(3.0)
+	caption.text = "Hides, wattle and mud, stone and lashed poles"
+	await wait(5.0)
+	var a: Actor = main.animals.make("bellower", spot + Vector2(56, 66), 5.0)
+	a.mind.stuck = 99.0
+	await wait(1.0)
+	caption.text = "The dead go limp, and blood lands on the ground"
+	for i in 3:
+		main.tell_all("hurt", [a.id, a.position + Vector2(-6, 2), 16, "cut", Vector2(-1, 0.4).rotated(i * 0.9)])
+		await wait(0.35)
+	main.animals._die(a, main.me)
+	await wait(4.5)
+	caption.text = "Meat, hide and bone come off piece by piece"
+	main.me.position = a.position + Vector2(-24, -6)
+	main.me.goal = main.me.position
+	showing = true
+	for i in 26:
+		if a.mind.loot.is_empty(): break
+		if i > 4: for k: String in a.mind.loot.keys(): a.mind.loot[k] = maxi(1, a.mind.loot[k] - 1)      # the film skips a few cuts
+		main.ask("use", ["butcher", a.id])
+		await until(func() -> bool: return main.me.hand_action.is_empty(), 6.0)
+		if i > 8: break
+	print("[film] opened ", a.traits.get("opened"))
+	await wait(1.5)
+	showing = false
+	numbers.text = ""
+	caption.text = "Hold right-click to look further that way"
+	var push := func(down: bool) -> void:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_RIGHT
+		e.pressed = down
+		e.position = get_viewport().get_visible_rect().size * Vector2(0.97, 0.6)
+		e.global_position = e.position
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+	push.call(true)
+	await wait(2.4)
+	push.call(false)
+	await wait(1.6)
+	main.drop_actor(a.id)
+	caption.text = "Dinosaurs are solid: they push each other aside"
+	main.me.dead = true
+	main.me.back = 1e9
+	main.me.hide()
+	friend.hide()
+	look_at_place(spot + Vector2(130, 130), 2.0)
+	await wait(0.3)
+	var herd := []
+	for i in 5: herd.append(main.animals.make("bellower", main.me.position + Vector2.from_angle(i * 1.26) * 16.0, 5.0))
+	herd.append(main.animals.make("mirehorn", main.me.position, 6.0))
+	for b: Actor in herd: b.mind.tame = {}
+	main.animals._count_all()
+	await wait(6.0)
 	print("[film] failures: 0")
 	get_tree().quit()
 

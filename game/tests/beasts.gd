@@ -317,9 +317,10 @@ func bodies() -> void:
 	main.me.hold = "axe"
 	var id := a.id
 	for i in 18:
-		if not main.actors.has(id): break
+		if a.mind.loot.is_empty(): break
 		await use_hands()
-	check("a blade gets everything", have("bone") > 0 and have("sinew") > 0 and have("animal_fat") > 0 and not main.actors.has(id), main.me.bag)
+	check("a blade gets everything", have("bone") > 0 and have("sinew") > 0 and have("animal_fat") > 0 and a.mind.loot.is_empty(), main.me.bag)
+	check("bare bones stay", main.actors.has(id) and main.in_reach(main.me).get("id", 0) != id)
 	# others eat too
 	var b := put("fernback", Vector2(500, 0))
 	main.animals.hurt(b, 999.0, main.me)

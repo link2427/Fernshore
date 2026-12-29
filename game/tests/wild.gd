@@ -24,7 +24,7 @@ func inputs() -> void:
 			near_tree = t
 	await stand(near_tree.pos + Vector2(0, 13))
 	press(KEY_G, true)
-	await wait(1.18)
+	await until(func() -> bool: return have("stick") >= 2, 5.0)
 	check("Held action repeats at the same tree",have("stick") >= 2)
 	var other := {}
 	for t: Dictionary in main.island.things.values():

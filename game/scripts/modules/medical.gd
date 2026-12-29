@@ -282,7 +282,9 @@ func movement(p: Dictionary, reasons: Variant = null) -> float:
 	if p.blood < 60.0:
 		n *= 0.85
 		if reasons != null: reasons.append("Blood loss −15%")
-	return maxf(0.28, n * (1.0 + Vitals.legs(p.adapt) * 0.07))
+	var stiff := Vitals.sore(p.adapt, ["left_leg", "right_leg"])
+	if reasons != null and stiff > 0.35: reasons.append("Sore legs −%d%%" % roundi(stiff * 10.0))
+	return maxf(0.28, n * (1.0 + Vitals.legs(p.adapt) * 0.07) * (1.0 - 0.10 * stiff))
 
 func stamina(a: Actor) -> float:
 	var p := of(a)
@@ -290,7 +292,7 @@ func stamina(a: Actor) -> float:
 	n *= clampf(0.3 + p.blood / 120.0, 0.4, 1.0) * (1.0 - clampf((p.tired - 60.0) / 100.0, 0.0, 0.4))
 	if p.calm < 30.0: n *= 0.88
 	for i: String in p.ill: n *= lerpf(1.0, ILLS[i].breath, p.ill[i])
-	return n * (1.0 + Vitals.legs(p.adapt) * 0.15)
+	return n * (1.0 + Vitals.legs(p.adapt) * 0.15) * (1.0 - 0.12 * Vitals.sore(p.adapt, Vitals.LIMBS))
 
 static func two_hands(a: Actor) -> bool:
 	return a.hold in TWO_HANDS or Items.DATA.get(a.hold, {}).get("hands", 1) == 2
@@ -302,7 +304,7 @@ func strength(a: Actor) -> float:
 	var off := "right_arm" if p.adapt.left else "left_arm"
 	var loss := _on(p, [lead]) * (0.75 if both else 0.55) + _on(p, [off]) * (0.75 if both else 0.14)
 	var trained: float = lerpf(p.adapt.limbs[lead], p.adapt.limbs[off], 0.5 if both else 0.0)
-	var n := (1.0 - minf(loss, 0.75)) * (1.0 + 0.18 * trained)
+	var n := (1.0 - minf(loss, 0.75)) * (1.0 + 0.18 * trained) * (1.0 - 0.15 * Vitals.sore(p.adapt, [lead, off] if both else [lead]))
 	for m: Array in p.marks:
 		if m[1] == "finger" and (m[0] == lead or both): n *= 0.94
 	if p.tired > 85.0: n *= 0.9
@@ -877,6 +879,14 @@ func effects() -> Array:
 	if p.wet > 0.25: list.append({"icon": "wet", "name": "Wet", "bad": p.wet})
 	if p.tired > 65.0: list.append({"icon": "sleep", "name": "Tired" if p.tired < 90.0 else "Exhausted", "bad": p.tired / 100.0})
 	if p.calm < 35.0: list.append({"icon": "fear", "name": "Afraid", "bad": 1.0 - p.calm / 50.0})
+	var stiff := []
+	for pair: Array in [["Arms", ["left_arm", "right_arm"], 15], ["Legs", ["left_leg", "right_leg"], 10]]:
+		var n: float = Vitals.sore(p.adapt, pair[1])
+		if n > 0.15: stiff.append(["down", "%s −%d%%" % [pair[0], ceili(n * pair[2])]])
+	if not stiff.is_empty():
+		var b: Body = main.me.body
+		stiff.append(["up", "Growing stronger"] if b.energy >= Body.HUNGRY and b.protein > 15.0 else ["down", "Needs protein and energy"])
+		list.append({"icon": "pain", "name": "Sore muscles", "bad": Vitals.sore(p.adapt, Vitals.LIMBS) * 0.6, "tip": stiff})
 	if p.adapt.aftercare > 0.0: list.append({"icon": "blood", "name": "Recovering", "bad": p.adapt.aftercare / 60.0, "tip": [["down", "20%% less strength for %d s" % ceili(p.adapt.aftercare)]]})
 	return list
 

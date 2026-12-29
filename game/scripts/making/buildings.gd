@@ -1,7 +1,7 @@
 class_name Buildings extends RefCounted
 ## Everything that can be built, as one table, and how its pictures are put on the ground.
 
-const STYLES := ["Golden oak", "Whitewash", "Pine green", "Red cedar", "Tarred oak"]
+const STYLES := ["Bare wood", "Lime wash", "Moss green", "Red ochre", "Charcoal"]
 const CELL := Vector2(52, 40)      # one square of the building grid: two metres by two, seen at an angle
 const LINE := 6                    # how much a workplace can have waiting
 
@@ -12,7 +12,7 @@ const Catalog := preload("res://scripts/making/settle_catalog.gd")
 static var KINDS := Catalog.join({
 	"leanto": {"name": "Lean-to", "group": "Shelter", "need": {"#shaft": 6, "#cover": 6, "#binding": 2}, "turns": 2, "room": 34.0, "hp": 60.0, "cover": {"size": Vector2(34, 26), "roof": 0.8, "walls": 0.45, "warm": 2.0}},
 	"floor": {"name": "Floor", "group": "Shelter", "need": {"wood": 2}, "snap": "cell", "flat": true, "hp": 120.0},
-	"wall": {"name": "Log wall", "group": "Shelter", "need": {"wood": 4, "#binding": 1}, "snap": "edge", "turns": 2, "block": true, "hp": 160.0},
+	"wall": {"name": "Wattle wall", "group": "Shelter", "need": {"wood": 4, "#binding": 1}, "snap": "edge", "turns": 2, "block": true, "hp": 160.0},
 	"stone_wall": {"name": "Stone wall", "group": "Shelter", "need": {"stone": 8, "clay": 2}, "snap": "edge", "turns": 2, "block": true, "hp": 420.0, "skill": ["building", 0.05]},
 	"window": {"name": "Window", "group": "Shelter", "need": {"wood": 4, "#binding": 1}, "snap": "edge", "turns": 2, "block": true, "hp": 120.0},
 	"door": {"name": "Door", "group": "Shelter", "need": {"wood": 5, "#binding": 2}, "snap": "edge", "turns": 2, "block": true, "opens": true, "hp": 130.0},
@@ -22,7 +22,7 @@ static var KINDS := Catalog.join({
 	"cellar": {"name": "Ice cellar", "group": "Shelter", "need": {"wood": 6, "stone": 10}, "room": 44.0, "solid": 26.0, "holds": 160.0, "hp": 500.0, "cold": 2.0, "tool": "dig", "reach": 58.0},
 	"bed": {"name": "Bed", "group": "Shelter", "need": {"wood": 3, "straw": 4, "#skin": 1}, "turns": 2, "room": 20.0, "hp": 80.0},
 	"table": {"name": "Table", "group": "Shelter", "need": {"wood": 5}, "room": 22.0, "solid": 16.0, "hp": 90.0},
-	"chest": {"name": "Storage chest", "group": "Shelter", "need": {"wood": 6, "#binding": 2}, "room": 15.0, "solid": 11.0, "holds": 200.0, "hp": 120.0},
+	"chest": {"name": "Bark chest", "group": "Shelter", "need": {"wood": 6, "#binding": 2}, "room": 15.0, "solid": 11.0, "holds": 200.0, "hp": 120.0},
 
 	"firepit": {"name": "Fire pit", "group": "Fire and food", "need": {"stone": 8, "stick": 4}, "room": 20.0, "solid": 12.0, "at": ["campfire"], "burn": 900.0, "hp": 200.0, "flame": [0, 3, 30, 46], "smoke": 1.0, "heat": 14.0},
 	"hearth": {"name": "Hearth", "group": "Fire and food", "need": {"stone": 16, "clay": 6}, "room": 22.0, "solid": 18.0, "at": ["campfire", "hearth"], "burn": 1800.0, "hp": 500.0, "flame": [0, 8, 20, 26], "heat": 20.0, "skill": ["building", 0.04]},
@@ -37,14 +37,14 @@ static var KINDS := Catalog.join({
 	"plot": {"name": "Field", "group": "Fire and food", "need": {}, "snap": "cell", "flat": true, "hp": 60.0, "tool": "dig"},
 
 	"knapping_stone": {"name": "Knapping stone", "group": "Work", "need": {"stone": 4, "stick": 1}, "room": 18.0, "solid": 9.0, "at": ["knapping_stone"], "hp": 300.0},
-	"workbench": {"name": "Workbench", "group": "Work", "need": {"wood": 6, "#blade": 1, "#binding": 2}, "room": 22.0, "solid": 16.0, "at": ["workbench"], "hp": 120.0},
+	"workbench": {"name": "Work slab", "group": "Work", "need": {"wood": 6, "#blade": 1, "#binding": 2}, "room": 22.0, "solid": 16.0, "at": ["workbench"], "hp": 120.0},
 	"tanning_rack": {"name": "Tanning rack", "group": "Work", "need": {"#shaft": 6, "#binding": 4}, "room": 24.0, "solid": 10.0, "at": ["tanning_rack"], "wide": 2, "hp": 60.0, "full": true},
 	"loom": {"name": "Loom", "group": "Work", "need": {"wood": 4, "thread": 2, "stone": 4}, "room": 20.0, "solid": 14.0, "at": ["loom"], "hp": 80.0},
 	"herb_table": {"name": "Herb table", "group": "Work", "need": {"wood": 4, "stone": 2, "#binding": 1}, "room": 20.0, "solid": 14.0, "at": ["herb_table"], "hp": 80.0},
 	"kiln": {"name": "Kiln", "group": "Work", "need": {"clay": 12, "stone": 8}, "room": 20.0, "solid": 17.0, "at": ["kiln"], "wide": 2, "burn": 900.0, "hp": 250.0, "flame": [0, 15, 12, 14], "smoke_out": [0, -26], "heat": 8.0},
-	"forge": {"name": "Forge", "group": "Work", "need": {"stone": 14, "clay": 6, "leather": 2}, "room": 28.0, "solid": 20.0, "at": ["forge"], "burn": 900.0, "hp": 400.0, "flame": [3, -11, 22, 22], "heat": 10.0, "skill": ["smithing", 0.02]},
-	"anvil": {"name": "Anvil", "group": "Work", "need": {"wood": 2, "stone": 6, "copper": 1}, "room": 16.0, "solid": 11.0, "at": ["anvil"], "hp": 500.0},
-	"shipyard": {"name": "Shipyard", "group": "Work", "need": {"wood": 14, "rope": 3}, "room": 44.0, "solid": 28.0, "at": ["shipyard"], "hp": 260.0, "reach": 64.0},
+	"forge": {"name": "Smelting hearth", "group": "Work", "need": {"stone": 14, "clay": 6, "leather": 2}, "room": 28.0, "solid": 20.0, "at": ["forge"], "burn": 900.0, "hp": 400.0, "flame": [3, -11, 22, 22], "heat": 10.0, "skill": ["smithing", 0.02]},
+	"anvil": {"name": "Hammer stone", "group": "Work", "need": {"wood": 2, "stone": 6, "copper": 1}, "room": 16.0, "solid": 11.0, "at": ["anvil"], "hp": 500.0},
+	"shipyard": {"name": "Boat frame", "group": "Work", "need": {"wood": 14, "rope": 3}, "room": 44.0, "solid": 28.0, "at": ["shipyard"], "hp": 260.0, "reach": 64.0},
 
 	"palisade": {"name": "Palisade", "group": "Defence", "need": {"wood": 4}, "snap": "edge", "turns": 2, "block": true, "hp": 260.0},
 	"gate": {"name": "Gate", "group": "Defence", "need": {"wood": 7, "rope": 1}, "snap": "edge", "turns": 2, "block": true, "opens": true, "hp": 220.0},

@@ -132,6 +132,9 @@ void fragment() {
 	} else if (m == 5 || m == 13) c = vec3(0.13, 0.085, 0.067);
 	else if (m == 6 || m == 7 || m == 9) {
 		c = m == 6 ? cloth : m == 7 ? legs : trim;
+		// Skins and nettle cloth, coloured with earth, bark and berries: nothing is bright
+		c = mix(vec3(dot(c, vec3(0.34, 0.52, 0.14))) * vec3(1.16, 0.96, 0.73), c, 0.42) * 0.92;
+		float seam = 0.0;
 		if (m == 6 && rest.z > 21.0 && abs(rest.x) < 186.0) {
 			float braid = outfit == 1 ? rest.x - (rest.y - 1180.0) * 0.59 : outfit == 3 ? abs(rest.x) - 27.0 : rest.x;
 			float border = band(braid, outfit == 1 ? 18.0 : 10.0) * smoothstep(960.0, 1020.0, rest.y);
@@ -141,12 +144,17 @@ void fragment() {
 			if (outfit == 2) c *= 0.82 + 0.18 * noise(xy * 0.12);
 			if (outfit != 1 && rest.y > 1000.0 && rest.y < 1380.0) {
 				float loop = band(length(vec2(braid, mod(rest.y, 65.0) - 32.5)), 5.0);
-				c = mix(c, vec3(0.85, 0.64, 0.33), loop);
+				c = mix(c, vec3(0.80, 0.70, 0.50), loop * 0.0);
+				float lace = band(abs(braid) - abs(mod(rest.y, 44.0) - 22.0) * 0.62, 1.7) * band(braid, 13.0);
+				c = mix(c, vec3(0.70, 0.56, 0.38), lace);      // laced with sinew
 			}
 		}
 		if (m == 9) {
 			vec2 thread = vec2(rest.y, atan(rest.x, rest.z - 20.0) * 162.0);
-			c *= 0.85 + 0.24 * smoothstep(-0.15, 0.15, cos(thread.x * 0.49 + 1.6 * abs(sin(thread.y * 0.13))));
+			float hairs = noise(vec2(thread.y * 0.42 + sin(thread.x * 0.05) * 3.0, thread.x * 0.035));
+			c *= 0.62 + 0.62 * hairs;      // fur
+			float bottom = outfit == 1 ? 718.0 : outfit == 2 ? 770.0 : outfit == 3 ? 541.0 : 660.0;
+			if (rest.y < bottom + 34.0 && abs(rest.x) < 330.0 && rest.y > bottom - 4.0 && rest.y < bottom + 34.0 * hash(vec2(floor(thread.y * 0.16), 3.0))) discard;
 		}
 		if (m == 6) {
 			float waist = band(rest.y - 1000.0, 55.0);
@@ -154,16 +162,32 @@ void fragment() {
 			c *= 1.0 - 0.16 * exp(-abs(rest.y - 972.0) / 46.0);
 			c *= 1.0 - 0.28 * exp(-length(vec2(rest.x, rest.y - 1430.0)) / 126.0);
 		}
-		c *= 0.87 + 0.16 * grain + 0.09 * noise(xy * 0.084);
+		if (m == 6) {
+			// Pieced together from several skins
+			vec2 cell = vec2(rest.x * 0.0074 + 0.5 + 0.35 * noise(xy * 0.018), rest.y * 0.0061 + 0.4 * noise(xy.yx * 0.016));
+			vec2 to = abs(fract(cell) - 0.5);
+			float line = max(to.x, to.y);
+			c *= 0.84 + 0.30 * hash(floor(cell) + 5.0);
+			seam = smoothstep(0.478, 0.490, line);
+			c *= 1.0 - 0.36 * seam;
+			c = mix(c, vec3(0.66, 0.55, 0.38), smoothstep(0.450, 0.462, line) * (1.0 - seam) * step(0.45, fract((rest.x + rest.y) * 0.055)) * 0.6);
+		} else if (m == 7) {
+			// Strips wound crosswise around the leg
+			float across = abs(abs(rest.x) - 105.0) * 0.55;
+			float wrap = min(abs(mod(rest.y + across, 84.0) - 42.0), abs(mod(rest.y - across, 84.0) - 42.0));
+			c = mix(c, leather * 0.86, 1.0 - smoothstep(5.0, 6.5, wrap));
+			c *= 1.0 - 0.28 * band(wrap - 7.0, 1.0);
+		}
+		c *= 0.80 + 0.20 * grain + 0.24 * noise(xy * 0.034) * (0.6 + 0.4 * noise(xy * 0.11));
 		gloss = 0.012;
 	} else if (m == 8) {
 		c = leather * (0.82 + 0.3 * noise(xy * 0.09) + 0.12 * grain);
 		gloss = 0.09;
 	} else if (m == 10) {
-		c = vec3(0.92, 0.66, 0.31);
-		gloss = 0.7;
-	} else if (m == 11) c = vec3(0.94, 0.87, 0.70);
-	else if (m == 12) { c = vec3(0.21, 0.72, 0.69); gloss = 0.6; }
+		c = vec3(0.70, 0.46, 0.22) * (0.8 + 0.3 * grain);      // amber
+		gloss = 0.35;
+	} else if (m == 11) c = vec3(0.84, 0.77, 0.61) * (0.88 + 0.16 * grain);
+	else if (m == 12) { c = vec3(0.36, 0.46, 0.37); gloss = 0.35; }
 	if (mud > 0.0) c = mix(c, vec3(0.27, 0.18, 0.12), smoothstep(1.2 - 0.65 * mud, 1.4 - 0.65 * mud, noise(xy * 0.012) * 0.77 + clamp(1.0 - rest.y * 0.0007, 0.0, 1.0) * 0.76));
 	c *= (1.0 - 0.25 * wet) * UV.y;
 	gloss += 0.40 * wet;

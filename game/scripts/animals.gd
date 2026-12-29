@@ -251,7 +251,16 @@ func ready(a: Actor) -> void:
 	show(a, "fracture", m.fracture > 0.0, false)
 	show(a, "split", m.split, {})
 	show(a, "limp", snappedf(m.limp, 0.1) if not a.dead else 0.0, 0.0)
-	if a.dead: show(a, "bare", bare(a), false)
+	if a.dead:
+		show(a, "bare", bare(a), false)
+		show(a, "opened", opened(a), 0.0)
+
+## How much of a carcass has been taken: 0 whole, 1 only bones
+func opened(a: Actor) -> float:
+	var whole := 0
+	var full: Dictionary = Species.of(a.kind).loot
+	for k: String in full: whole += full[k] if a.mind.age >= Species.GROWN else maxi(1, roundi(full[k] * lerpf(0.3, 1.0, a.mind.age / Species.GROWN)))
+	return snappedf(clampf(1.0 - float(a.meat) / maxi(1, whole), 0.0, 1.0), 0.02)
 
 func size_of(a: Actor) -> float:
 	return lerpf(0.36, 1.0, clampf(a.mind.age / Species.GROWN, 0.0, 1.0))
@@ -668,6 +677,7 @@ func step(dt: float) -> void:
 		m.went = false
 		_act(a, t)
 		if not m.went: _coast(a, t)
+		_apart(a, t)
 		# The local UI can warn a pursued player without exposing the host's
 		# whole animal mind to other peers. Animal IDs are negative.
 		var chasing: bool = m.prey > 0 and m.stuck <= 0.0 and m.tame.is_empty() and m.do in ["threat", "chase", "charge", "circle", "flank", "stalk", "strike"]
@@ -1866,6 +1876,56 @@ func go(a: Actor, way: Vector2, speed: float, t: float, straight := false) -> bo
 	a.moving = false
 	m.v = 0.0
 	return false
+
+## Bodies are solid. They are as long as the trunk, so a giant is not a circle. Each gives way by how much lighter it is.
+func _apart(a: Actor, t: float) -> void:
+	var m := a.mind
+	if m.near > 1200.0 or a.dead or a.traits.get("alt", 0) > 0 or a.traits.has("carried") or m.tame.has("rider"): return
+	# Who is in the way is looked up a few times a second, the push itself is spread over every frame
+	m["look"] = m.get("look", rng.randf() * 0.12) - t
+	if m.look <= 0.0:
+		m.look = 0.12
+		m["give"] = _crowded(a)
+	var give: Vector2 = m.get("give", Vector2.ZERO)
+	if give == Vector2.ZERO: return
+	var step := give.limit_length((70.0 + m.v * 1.3) * t)      # shoved aside, never thrown
+	m.give = give - step
+	if not _may(a, a.position + step): return
+	a.position += step
+	a.goal = a.position
+
+## How far it has to move to be clear of the others
+func _crowded(a: Actor) -> Vector2:
+	var m := a.mind
+	var mine := trunk(a)
+	var mass: float = Species.of(a.kind).mass * pow(a.traits.get("size", 1.0), 3.0)
+	var give := Vector2.ZERO
+	for b: Actor in near(a.position, mine[2] + mine[3] + 210.0):
+		if b == a or b.kind == "player" or b.dead: continue
+		var reach_: float = mine[2] + mine[3] + Species.of(b.kind).wide * 1.5 + Species.of(b.kind).pic[0] * Art.M * 0.2
+		if a.position.distance_squared_to(b.position) > reach_ * reach_: continue
+		if b.traits.get("alt", 0) > 0 or b.traits.has("carried") or b.mind.is_empty(): continue
+		var theirs := trunk(b)
+		var room: float = mine[3] + theirs[3]
+		if m.prey == b.id or b.mind.prey == a.id: room *= 0.7      # they are at each other
+		if m.mother == b.id or b.mind.mother == a.id: room *= 0.6
+		var far: float = mine[2] + theirs[2] + room
+		if a.position.distance_squared_to(b.position) > far * far: continue
+		var two := Geometry2D.get_closest_points_between_segments(mine[0], mine[1], theirs[0], theirs[1])
+		var gap: Vector2 = two[0] - two[1]
+		if gap.length() >= room: continue
+		var way := gap.normalized() if gap.length() > 0.5 else (a.position - b.position).normalized() if a.position != b.position else Vector2.from_angle(a.id * 2.4)
+		var weight: float = Species.of(b.kind).mass * pow(b.traits.get("size", 1.0), 3.0)
+		give += way * (room - gap.length()) * clampf(weight / (mass + weight), 0.06, 0.94)
+	return give
+
+## The two ends of its trunk, half its length and its radius
+func trunk(a: Actor) -> Array:
+	var s := Species.of(a.kind)
+	var size: float = a.traits.get("size", 1.0)
+	var half: float = maxf(0.0, s.pic[0] * Art.M * size * 0.15 - s.wide * size * 0.4)
+	var along := Vector2.from_angle(a.mind.get("dir", a.aim) if a.mind.get("v", 0.0) > 3.0 else a.aim) * half
+	return [a.position - along, a.position + along, half, s.wide * size * 0.8]
 
 ## Units a second gained each second. Weight takes longer to get going, and longer to stop
 static func push_of(s: Dictionary) -> float: return 165.0 / pow(s.mass, 0.25)

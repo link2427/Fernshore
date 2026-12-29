@@ -11,6 +11,7 @@ static func fresh() -> Dictionary:
 		"cold": 0.0, "heat": 0.0, "nerve": 0.0, "work": 0.0,
 		"grime": 0.0, "mud": 0.0, "tan": 0.0, "hair": 0.0, "beard": 0.0,
 		"blood": 0.0, "aftercare": 0.0,
+		"sore": {"left_arm": 0.0, "right_arm": 0.0, "left_leg": 0.0, "right_leg": 0.0},
 	}
 
 static func arm(d: Dictionary) -> String:
@@ -39,8 +40,11 @@ static func step(a: Actor, p: Dictionary, dt: float, sun: float, dirt: float, in
 	d.blood = maxf(0.0, d.blood - clean - days * 0.5)
 	var effort := a.body.pending_effort
 	a.body.pending_effort = 0.0
+	_mend(a, d, days, p.sleep > 0)
 	if a.traits.has("down") or p.sleep > 0 or p.faint > 0.0: return
 	var load := 1.0 if a.traits.has("carrying") or a.traits.has("hauling") else 0.0
+	if a.main and a.moving: load = maxf(load, 0.7 * smoothstep(8.0, 45.0, a.main.mod.craft.load_of(a)))      # a heavy pack
+	if load > 0.0 and a.moving: a.body.work = minf(100.0, a.body.work + 60.0 * load * days)
 	var stride := (1.6 if a.running else 0.5 + load if a.moving else 0.0) * days
 	d.grime = clampf(d.grime + 0.45 * stride + effort * 0.004 - clean, 0.0, 1.0)
 	d.cold = adapt(d.cold, smoothstep(13.0, 0.0, p.feel) * days * 1.5, dt)
@@ -54,7 +58,29 @@ static func step(a: Actor, p: Dictionary, dt: float, sun: float, dirt: float, in
 			n = (effort * (0.004 if two_hands else 0.006 if limb == arm(d) else 0.001)) + load * days
 		for w: Dictionary in p.wounds:
 			if w.part == limb: n *= 1.0 - w.bad
-		d.limbs[limb] = adapt(d.limbs[limb], n * fit, dt)
+		d.sore[limb] = minf(1.0, d.sore[limb] + n * (1.0 - 0.5 * d.limbs[limb]))      # trained muscle takes more
+		d.limbs[limb] = adapt(d.limbs[limb], n * fit * 0.5, dt)
+
+## Work leaves a muscle sore. With protein and energy it mends and comes back stronger, faster asleep.
+## Without them it stays sore for days and weakens.
+static func _mend(a: Actor, d: Dictionary, days: float, asleep: bool) -> void:
+	var b := a.body
+	var fed: bool = b.energy >= Body.HUNGRY and b.protein > 15.0 and b.water > 20.0
+	for limb: String in LIMBS:
+		var sore: float = d.sore[limb]
+		var healed := minf(sore, days * ((1.8 if asleep else 0.9) if fed else 0.25))
+		d.sore[limb] = sore - healed
+		if fed:
+			d.limbs[limb] = minf(1.0, d.limbs[limb] + (1.0 - d.limbs[limb]) * healed * 0.5)
+			b.protein = maxf(0.0, b.protein - healed * 6.0)
+			b.energy = maxf(0.0, b.energy - healed * 45.0)
+		elif b.starving() or b.protein <= 15.0 or sore > 0.0:
+			d.limbs[limb] = maxf(0.0, d.limbs[limb] - days * (0.30 if b.starving() else 0.12) * (1.0 + sore))
+
+static func sore(d: Dictionary, limbs: Array) -> float:
+	var n := 0.0
+	for k: String in limbs: n += d.get("sore", {}).get(k, 0.0)
+	return n / limbs.size()
 
 static func look(a: Actor, p: Dictionary) -> Dictionary:
 	var d: Dictionary = p.adapt

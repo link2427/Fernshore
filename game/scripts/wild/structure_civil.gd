@@ -104,23 +104,20 @@ func _wall(kind: String, w: float, open: bool) -> void:
 		box(Y*2.152,w,.048,.2,PINE)
 	if not is_door:
 		box(Y*.12,w,.2,.203,BARK)
-	for i in (5 if low else 10):
-		var y := .101+(i+.5)*.204
-		if is_door or (window and i in [4,5,6,7]):
-			var width := w*.5-half_gap-.11
-			for s: float in BOTH:
-				if width > 0.:
-					box(Vector3(s*(half_gap+width*.5+.022),y,0),width,.201,.11,vary(OAK))
-		else:
-			box(Y*y,w-.184,.201,.114,vary(OAK))
+	var beside := w*.5-half_gap-.11
+	if is_door:
+		for s: float in BOTH: daub(s*(half_gap+beside*.5+.022),.1+(.51 if low else 1.02),beside,1.02 if low else 2.04)
+	elif window:
+		for s: float in BOTH: daub(s*(half_gap+beside*.5+.022),1.33,beside,.84)
+		daub(0,.51,w-.184,.8)
+		daub(0,1.95,w-.184,.38)
+	else: daub(0,1.13,w-.184,2.06)
 	if window:
 		for y: float in [.92,1.75]:
 			box(Y*y,half_gap*2+.21,.102,.26,PINE)
-		box(Y*1.33,.041,.84,.06,BARK)
-		box(Y*1.39,half_gap*2,.047,.06,BARK)
-		for s: float in BOTH:
-			box(Vector3(s*(half_gap-.059),1.34,.068),.12,.77,.043,BLUE,LINEN)
-			beam(Vector3(.06,.29,s*.088),Vector3(w*.5-.16,.87,s*.088),.064,.104,BARK)
+		# A skin to let down over the opening, rolled up and tied
+		log_rod(Vector3(-half_gap,1.69,.12),Vector3(half_gap,1.69,.12),.066,BLUE,LINEN,.95,7)
+		for s: float in BOTH: tie(Vector3(s*half_gap*.6,1.69,.12),.07,X,3)
 	elif is_door:
 		var saved := frame
 		frame *= Transform3D(Basis(Y,-PI*.49 if open else 0.),X*(-half_gap))
@@ -128,23 +125,18 @@ func _wall(kind: String, w: float, open: bool) -> void:
 		var n := 5 if low else 7
 		for i in n:
 			var x := (i+.5)*2*half_gap/n
-			if gate:
-				log_rod(Vector3(x,.127,0),Vector3(x,2.1,0),half_gap/n,vary(CEDAR))
-			else:
-				box(Vector3(x,.128+door_h*.5,0),half_gap*2/n-(.057 if low else .007),door_h,.087,vary(PINE if low else CEDAR))
+			log_rod(Vector3(x,.127,0),Vector3(x,.128+door_h+r(-.03,.03),0),half_gap/n*(.6 if low else 1.),vary(CEDAR,.16),WOOD,.93,6)
 		for s: float in BOTH:
-			beam(Vector3(.065,.27,.082*s),Vector3(half_gap*2-.065,door_h-.031,.082*s),.059,.106,BARK)
 			for y: float in [.25,door_h-.018]:
 				box(Vector3(half_gap,y,.098*s),2*half_gap,.103,.045,BARK if low else IRON,METAL if not low else WOOD)
 				for x: float in [.091,half_gap*2-.091]:
 					rivet(Vector3(x,y,.121*s),s*Z,.026,BRASS)
-			ring(Vector3(half_gap*2-.16,door_h*.58,s*.094),.061,.016,BRASS)
+			ring(Vector3(half_gap*2-.16,door_h*.58,s*.094),.061,.013,CORD,Z,REED)
 		frame = saved
 	else:
-		for s: float in BOTH:
-			beam(Vector3(.119,1.21,s*.076),Vector3(w*.5-.092,2.151,s*.076),.083,.16,BARK)
-			beam(Vector3(-.119,1.21,s*.076),Vector3(-w*.5+.092,2.151,s*.076),.083,.16,BARK)
-			box(Vector3(0,1.11,s*.082),w,.126,.087,BARK)
+		for y: float in [.72,1.55]:
+			for s: float in BOTH: log_rod(Vector3(-w*.5+.05,y,s*.1),Vector3(w*.5-.05,y+.03*s,s*.1),.038,vary(BARK),WOOD,.85,6)
+			for s: float in BOTH: tie(Vector3(s*(w*.5-.1),y,.02),.13,X,3)
 
 func _stonework(kind: String, w: float) -> void:
 	if kind in ["foundation","path"]:
@@ -163,7 +155,7 @@ func _stonework(kind: String, w: float) -> void:
 		var n := 9 if kind == "stone_wall" else 3
 		var h := RISE/9.
 		var depth := .27 if n == 9 else .53
-		box(Y*h*n*.5,w-.074,h*n-.12,depth*.78,SLATE,STONE)
+		box(Y*h*n*.5,w-.074,h*n-.12,depth*.78,DAUB.darkened(.35),0)
 		for j in n:
 			var count := 4+j%2
 			for i in count:
@@ -222,9 +214,9 @@ func _roof(tile: bool, row: int, depth: int, data: Dictionary) -> void:
 			for j in width:
 				var x := ((j+.5)/width-.5)*2.
 				var ahead := Vector3(x,.062,s*(.062+r(-.029,.029)))
-				var col := vary(BRICK if tile else STRAW,.15)
+				var col := vary(CEDAR if tile else STRAW,.2)
 				var outer := edge+ahead
-				beam(outer,inner+X*x,2./width-.003,.121,col,STONE if tile else THATCH)
+				beam(outer,inner+X*x,2./width-.003,.121,col,WOOD if tile else THATCH)
 				if not tile:
 					var h := Vector3(r(-.06,.06),.064,0)
 					log_rod(outer+h+Z*s*r(.02,.089),inner+X*x+h,.026,vary(STRAW,.25),THATCH,.55,5)
@@ -234,7 +226,7 @@ func _roof(tile: bool, row: int, depth: int, data: Dictionary) -> void:
 		if eave:
 			box(start-Y*.102,2.,.143,.145,BARK)
 		if from_edge+span >= depth*.5 and s > 0:
-			log_rod(end+Y*.097-X,end+Y*.097+X,.117,SLATE if tile else OAK,STONE if tile else WOOD)
+			log_rod(end+Y*.097-X,end+Y*.097+X,.117,BARK if tile else OAK,WOOD)
 			if not tile:
 				for x: float in [-.82,.82]: tie(end+Y*.096+X*x,.116,X)
 
@@ -243,7 +235,7 @@ func _awning() -> void:
 		box(Vector3(s*.89,1.06,.04),.088,2.12,.09,BARK)
 		beam(Vector3(s*.89,2.052,0),Vector3(s*.89,2.38,-CELL),.083,.07,OAK)
 	for i in 9:
-		var tint := RED if i%2 == 0 else SAND
+		var tint := vary(BLUE,.10)
 		var x := (i-4)*.224
 		var p := Vector3(x,2.106,.094)
 		beam(p,Vector3(x,2.26,-CELL*.56),.223,.047,tint,LINEN)

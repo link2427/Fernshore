@@ -1,4 +1,6 @@
 extends RefCounted
+## Nobody here has metal fittings, sawn boards or cut blocks: timber is round or split with wedges, joints are lashed
+## with rawhide, walls are wattle and daub or fieldstone, roofs are reed and bark.
 ## One indexed, flat-shaded surface per structure. Dimensions are in metres.
 ## alpha/10 tags the finish. UV.x runs along the grain on timbers and thatch.
 
@@ -10,28 +12,29 @@ const LINEN := 5
 const WATER := 6
 const THATCH := 7
 const FIREWOOD := 8
-const OAK := Color("ad7041")
-const PINE := Color("d09958")
-const CEDAR := Color("985132")
-const BARK := Color("66402e")
+const OAK := Color("8a6b4a")
+const PINE := Color("a58c66")
+const CEDAR := Color("6d5440")
+const BARK := Color("54433a")
 const DARK := Color("462f29")
-const CORD := Color("e0b974")
-const SAND := Color("ead5a3")
-const GOLD := Color("dd9e40")
-const STRAW := Color("cd9d43")
-const BRICK := Color("b65c3c")
-const CLAY := Color("d27d49")
-const ROCK := Color("857e74")
-const SLATE := Color("52565b")
+const CORD := Color("b49b6e")
+const DAUB := Color("8c7656")
+const SAND := Color("c3ad86")
+const GOLD := Color("b58d4e")
+const STRAW := Color("a08d5c")
+const BRICK := Color("8f7152")
+const CLAY := Color("a5764f")
+const ROCK := Color("857d71")
+const SLATE := Color("635f58")
 const ASH := Color("2c2627")
-const IRON := Color("494654")
-const STEEL := Color("9aadb3")
-const BRASS := Color("d7a04a")
-const RED := Color("bd4431")
-const BLUE := Color("307a80")
-const GREEN := Color("699438")
+const IRON := Color("5b4434")
+const STEEL := Color("6b6e6b")
+const BRASS := Color("d5c7a6")
+const RED := Color("8c4a32")
+const BLUE := Color("86694b")
+const GREEN := Color("66793c")
 const MOSS := Color("727c3e")
-const POOL := Color("479495")
+const POOL := Color("55807c")
 const X := Vector3.RIGHT
 const Y := Vector3.UP
 const Z := Vector3.BACK
@@ -100,6 +103,8 @@ func face(a: Vector3, b: Vector3, c: Vector3, d: Vector3, tint: Color, finish: i
 
 # A bevelled rectangular profile or a sawn round, swept between two points.
 func _beam(a: Vector3, b: Vector3, w: float, h: float, tint: Color, finish: int, sides: int, taper: float, bevel: float) -> void:
+	if finish == METAL:      # rawhide where others would use iron, polished stone for blades, bone for fittings
+		finish = STONE if tint == STEEL else 0 if tint == BRASS else REED
 	var axis := a.direction_to(b)
 	var u := (X if absf(axis.y) > .99 else Y.cross(axis).normalized())
 	u = (u - axis*u.dot(axis)).normalized()
@@ -129,6 +134,9 @@ func _beam(a: Vector3, b: Vector3, w: float, h: float, tint: Color, finish: int,
 			face(hi[0],hi[j],hi[k],hi[k],cap,finish)
 
 func beam(a: Vector3, b: Vector3, w: float, h: float, tint := OAK, finish := WOOD, bevel := .012) -> void:
+	if finish == WOOD and maxf(w,h) < minf(w,h)*1.75 and a.distance_to(b) > maxf(w,h)*1.6:      # a trunk, thinner at one end
+		_beam(a,b,w*.53,h*.53,vary(tint,.09),finish,7,r(.86,.98),0.)
+		return
 	_beam(a,b,w*.5,h*.5,tint,finish,0,1.,bevel)
 
 func box(p: Vector3, w: float, h: float, d: float, tint := OAK, finish := WOOD, bevel := .012) -> void:
@@ -166,6 +174,7 @@ func radial(angle: float) -> Vector3:
 
 # Turned pottery, stone and cloth. Profile pairs are height and radius.
 func lathe(p: Vector3, profile: Array, tint: Color, finish := 0, sides := 10, scale_xz := Vector2.ONE, jitter := 0.) -> void:
+	if finish == METAL: finish = STONE if tint == STEEL else 0
 	var prev: Array[Vector3] = []
 	var offset := Vector2(r(0,8),r(0,8))
 	for j in range(0,profile.size(),2):
@@ -192,7 +201,7 @@ func pebble(p: Vector3, w: float, h: float, d: float, tint := ROCK, finish := ST
 func masonry(p: Vector3, w: float, h: float, d: float, tint := ROCK, mossy := true) -> void:
 	var saved := frame
 	frame *= Transform3D(Basis(Y,r(-.05,.05))*Basis(Z,r(-.036,.036)),p)
-	box(Vector3.ZERO,w,h,d,vary(tint,.18),STONE,.044)
+	lathe(Vector3.ZERO,[-h*.53,.36,-h*.30,.55,h*.24,.56,h*.53,.36],vary(tint,.2),STONE,8,Vector2(w*1.06,d*1.06),.13)
 	if mossy and rng.randf() < .2:
 		pebble(Vector3(r(-.24,.24)*w,.36*h,.39*d),w*.6,h*.22,d*.28,MOSS,0,5)
 	frame = saved
@@ -202,7 +211,8 @@ func masonry(p: Vector3, w: float, h: float, d: float, tint := ROCK, mossy := tr
 func platform(p: Vector3, w: float, d: float, count: int, tint := PINE, h := .085) -> void:
 	for i in count:
 		var z := d * ((i+.5)/count - .5)
-		box(p+Z*z+Y*r(-.006,.006),w+r(-.012,.012),h,d/count-.008,vary(tint))
+		var from := p+Z*z+Y*r(-.008,.008)
+		_beam(from-X*(w*.5+r(-.03,.03)),from+X*(w*.5+r(-.03,.03)),h*.56,d/count*.53,vary(tint,.16),WOOD,6,r(.92,1.),0.)
 
 func legs(p: Vector3, w: float, h: float, d: float, thick := .1, tint := BARK) -> void:
 	for i: float in BOTH:
@@ -210,7 +220,46 @@ func legs(p: Vector3, w: float, h: float, d: float, thick := .1, tint := BARK) -
 			box(p+Vector3(i*w*.5,h*.5,j*d*.5),thick,h,thick,vary(tint))
 
 func rivet(p: Vector3, axis := Z, rad := .025, tint := IRON) -> void:
-	log_rod(p-axis*.008,p+axis*.019,rad,tint,METAL,.74,6)
+	log_rod(p-axis*.008,p+axis*.024,rad,CORD if tint == BRASS else BARK,REED if tint == BRASS else WOOD,.74,5)      # a peg or a knot
+
+## Poles woven between stakes and plastered with clay and straw. It has fallen off in places
+func daub(x: float, y: float, w: float, h: float) -> void:
+	if w <= .03 or h <= .03: return
+	var n := maxi(2,roundi(w/.24))
+	var bare := .0
+	if w > .9 and h > .7: bare = r(.16,.3)      # rain has washed the foot of it out, and the woven poles show
+	box(Vector3(x,y+bare*.5,0),w,h-bare,.13,DAUB,0,.03)
+	for i in roundi(w*h*3.):      # patched with more clay
+		for s: float in BOTH:
+			var at := Vector3(x+r(-.3,.3)*w,y+bare*.5+r(-.4,.4)*(h-bare),s*.064)
+			var saved := frame
+			frame *= Transform3D(Basis(X,PI*.5*s),at)
+			lathe(Vector3.ZERO,[-.004,minf(r(.14,.24),w*.3),.012,minf(r(.08,.13),w*.2)],vary(DAUB,.05),0,9,Vector2(1.,r(.6,.9)),.2)
+			frame = saved
+	if bare > 0.:
+		for i in 7:
+			for s: float in BOTH: pebble(Vector3(x+w*((i+r(.2,.8))/7.-.5),y-h*.5+bare+r(-.02,.04),s*.045),w*.15,r(.05,.13),.06,DAUB,0,6)
+	for j in maxi(2,roundi(h/.1)):
+		var at := y-h*.5+(j+.5)*h/maxi(2,roundi(h/.1))
+		log_rod(Vector3(x-w*.5,at,.02 if j%2 else -.02),Vector3(x+w*.5,at+r(-.02,.02),-.02 if j%2 else .02),.024,vary(BARK,.2),WOOD,.9,5)
+	for i in n+1:
+		var at := x+w*(float(i)/n-.5)
+		log_rod(Vector3(at,y-h*.5,0),Vector3(at,y+h*.5,0),.032,vary(OAK),WOOD,.9,5)
+
+## A skin with its ragged outline, lying at p
+func pelt(p: Vector3, w: float, d: float, tint := BLUE, high := .03) -> void:
+	var rim: Array[Vector3] = []
+	for i in 18:
+		var a := i*TAU/18.
+		var out := .40+.13*pow(absf(sin(a*2.)),2.)+r(-.025,.025)
+		rim.append(p+Vector3(cos(a)*w*out*1.05,0,sin(a)*d*out*1.05))
+	for i in 18:
+		var a := rim[i]
+		var b := rim[(i+1)%18]
+		var ia := p.lerp(a,.6)+Y*high
+		var ib := p.lerp(b,.6)+Y*high
+		face(p+Y*high*1.2,ib,ia,ia,vary(tint,.07),LINEN)
+		face(ia,ib,b,a,vary(tint.darkened(.12),.07),LINEN)
 
 func bench(p: Vector3, w: float, h: float, d: float, count := 4, tint := PINE) -> void:
 	legs(p,w-.24,h-.09,d-.21,.11)
@@ -231,17 +280,10 @@ func pot(p: Vector3, w: float, h: float, tint := CLAY, lid := false) -> void:
 		log_rod(p+Y*h,p+Y*(h+.055),neck,PINE,WOOD,.85)
 		tie(p+Y*(h+.003),neck*1.12,Y,2)
 
-func barrel(p: Vector3, radius: float, h: float, filled := false, tint := OAK) -> void:
-	lathe(p,[0.,radius*.88,h*.5,radius,h-.037,radius*.89,h,radius*.88],tint,WOOD,14)
-	for fy: float in [.09,.78,.96]:
-		var rr := radius*(1.036-.24*absf(fy-.5))
-		log_rod(p+Y*(h*fy-.025),p+Y*(h*fy+.025),rr,IRON,METAL,1.,14)
-	log_rod(p+Y*h,p+Y*(h+.003),radius*.8,POOL if filled else DARK,WATER if filled else 0,1.,14)
-	ring(p+Y*(h+.009),radius*.865,.018,BARK,Y,WOOD,14)
-	for i in 14:
-		var edge := radial(i*TAU/14.)*radius
-		for s: float in BOTH:
-			cord(p+edge+Y*(h*.5),p+edge*.88+Y*(h*(.5+s*.5)),.007,BARK)
+func barrel(p: Vector3, radius: float, h: float, filled := false, tint := CLAY) -> void:
+	pot(p,radius*2.06,h,CLAY)
+	for i in 5: pebble(p+radial(i*TAU/5.)*radius*.8+Y*.05,.24,.17,.22)
+	log_rod(p+Y*(h+.004),p+Y*(h+.012),radius*.52,POOL if filled else DARK,WATER if filled else 0,1.,12)
 
 func basket(p: Vector3, radius: float, h: float, tint := STRAW) -> void:
 	lathe(p,[0.,radius*.67,h*.75,radius,h,radius*.95],tint,REED,12)
@@ -295,7 +337,7 @@ func gable(p: Vector3, w: float, d: float, rise: float, tint := STRAW, slate := 
 		for i in n:
 			var x := X*w*((i+.5)/n-.5)
 			var tip := end+x+Z*r(-.05,.05)
-			beam(top+x,tip,w/n+.004,.108,vary(tint),STONE if slate else THATCH)
+			beam(top+x,tip,w/n+.004,.108,vary(CEDAR if slate else tint),WOOD if slate else THATCH)
 			if not slate:
 				var a := tip + Vector3(r(-.05,.05),.065,0)
 				log_rod(a,top+x+Y*.045,.034,vary(tint,.26),THATCH,.54,5)

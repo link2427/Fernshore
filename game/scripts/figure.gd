@@ -186,6 +186,15 @@ func in_palm(item: String, hand: Vector3, width: float) -> void:
 	palm.position = hand + Vector3(0, 0.026, 0.027)
 	palm.show()
 
+## How the whole figure lies, for pose()
+func lies(heading: float, lean: float, fall: float) -> Transform3D:
+	var turn := Basis(Vector3.UP, PI / 2.0 - heading)
+	var roll := Basis(Vector3.BACK, 1.45 * fall + lean)
+	var down: Array = [0.95, 0.16] if kind == "player" else Gait.side(rig)
+	var mid: float = down[0] * fall
+	var way := Transform3D(turn * roll, turn * (Vector3(0, down[1] * fall, 0) + roll * Vector3(0, -mid, 0) + Vector3(0, mid * (1.0 - fall), 0)))
+	return way.scaled_local(proportions)
+
 ## heading: the way it faces on the ground. fall: 0 upright, 1 lying on its side
 func pose(p: Dictionary, heading: float, lean: float, fall: float) -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -211,12 +220,7 @@ func pose(p: Dictionary, heading: float, lean: float, fall: float) -> void:
 			elif part != "head": grip = Transform3D(Basis(p.chest as Quaternion), p.j[0].lerp(p.j[1], 0.95 if part == "chest" else 0.36))
 			for i in 2: on[k][i].transform = grip
 		elif k not in ["held", "left", "parcel", "upper", "lower", "arrow"]: on[k][2].set_shader_parameter("bones", m)
-	var turn := Basis(Vector3.UP, PI / 2.0 - heading)
-	var roll := Basis(Vector3.BACK, 1.45 * fall + lean)
-	var down: Array = [0.95, 0.16] if kind == "player" else Gait.side(rig)
-	var mid: float = down[0] * fall
-	at = Transform3D(turn * roll, turn * (Vector3(0, down[1] * fall, 0) + roll * Vector3(0, -mid, 0) + Vector3(0, mid * (1.0 - fall), 0)))
-	at = at.scaled_local(proportions)
+	at = lies(heading, lean, fall)
 	turn3.transform = at
 	aside.transform = at.translated(Vector3(cell * (1.0 - SHIFT), 0, 0))
 	for slot: String in ["held", "left", "parcel"]:

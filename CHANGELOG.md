@@ -11,6 +11,12 @@ The part under a version's number is shown in the launcher and on its release pa
 - Without rain the ground dries out. Pools and rivers sink and crack, plants wither, and animals starve, die of thirst or move on. Rain brings the land back.
 - A tree that has gone too long without water dies for good and stays standing as dead wood. Seedlings come up around it.
 - Rare wildfires start in parched land, mostly from dry lightning. They run with the wind and stop at water, bare ground and rain. Animals flee them.
+- Animals are solid. Big ones shove small ones aside. The dead go limp and come to rest on the ground.
+- Blood falls, stains the ground, darkens and washes away in rain. A dead animal lies in a pool.
+- Harvesting takes several strokes for each piece. Carcasses lose legs and tail and end as ribs. Plants and rocks lose pieces at full size.
+- Work, running and heavy loads leave muscles sore. With protein and energy they grow back stronger. Without, they waste away.
+- Hold the right mouse button to look further towards the pointer.
+- People wear stitched hides and fur. Houses are wattle, mud, fieldstone, reed and bark, lashed with rawhide.
 - Older islands still open. Everybody playing together needs this version.
 
 ## 0.7
