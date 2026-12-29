@@ -272,6 +272,7 @@ func _stage(id: int, t: Dictionary, spot: Thing) -> int:
 	# when its node arrives even if the amount of growth stayed the same.
 	var flags := roundi(spot.dry * 16.0) if spot else 50
 	if t.kind == "tree" and main.island.felled(id): flags += 20
+	if main.mod.nature.dead.has(id): flags += 60
 	return t.left * 100 + flags
 
 ## Track growth, harvest, drought, new seedlings and winter dormancy. Only the
@@ -299,7 +300,8 @@ func _fetch(s: Stand, c: Vector2i) -> void:
 		var spot := main.spots.get(id) as Thing
 		s.stages[id] = _stage(id, t, spot)
 		var look: int = t.get("look", absi(id * 7919 + id / 7))
-		var key := _key(t, look, main.island.felled(id))
+		var dead: bool = main.mod.nature.dead.has(id)
+		var key := _key(t, look, main.island.felled(id), dead)
 		if key.is_empty() or not PLANTS.has_meta(key): continue
 		if not groups.has(key): groups[key] = PackedFloat32Array()
 		var tint := spot.own_colour if spot else Color.WHITE
@@ -328,7 +330,7 @@ func _fetch(s: Stand, c: Vector2i) -> void:
 		_append(groups[key], t.pos, y, size, angle, tint, 0.0 if s.underground else t.climate, flattens, spread, 1 + roundi(16.0 * spot.dry) if spot and Nature.is_plant(t.kind) else 0)
 		var r := 0.59
 		if t.kind == "tree":
-			if t.left > 0: shade.append(Vector4(t.pos.x, t.pos.y, 2.13 * size, 0.29))
+			if t.left > 0 and not dead: shade.append(Vector4(t.pos.x, t.pos.y, 2.13 * size, 0.29))
 			r = 0.92
 		elif t.kind in ["rock", "bush", "giantcap"]: r = 1.08
 		if t.kind != "cave_fish": shade.append(Vector4(t.pos.x, t.pos.y, r * size, 0.55))
@@ -392,7 +394,7 @@ func _tree(t: Dictionary, look: int) -> String:
 	if Thing.bare and Art.family(crown) in ["ginkgo", "archaeanthus"]: return "bare" + crown.right(1)
 	return crown
 
-func _key(t: Dictionary, look: int, felled := false) -> String:
+func _key(t: Dictionary, look: int, felled := false, dead := false) -> String:
 	if Island.cave and Island.cave.zone(t.pos):
 		if Caves.ORES.has(t.kind):
 			return "cave_%s%d" % [Caves.ORES[t.kind], look % 2] if t.left > 0 else "cave_spent"
@@ -400,9 +402,10 @@ func _key(t: Dictionary, look: int, felled := false) -> String:
 			if t.left <= 0: return "cave_stub" if t.kind in ["giantcap", "glowcap", "icespike"] else "cave_spent"
 			return "cave_%s%d" % [t.kind, look % (2 if t.kind == "icespike" else 3)]
 		if t.kind == "cave_fish": return "cave_fish%d" % (look % 2) if t.left > 0 else ""
+	if dead and t.kind != "tree": return ""
 	match t.kind:
 		"tree":
-			if t.left <= 0: return ("stump" if felled else "bare") + str(look % 3)
+			if t.left <= 0 or dead: return ("stump" if felled else "bare") + str(look % 3)
 			return _tree(t, look)
 		"bush": return "bush%d_%d" % [look % 3, clampi(t.left, 0, 3)]
 		"rock": return "rock%d" % (look % 4)

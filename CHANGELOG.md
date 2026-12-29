@@ -2,6 +2,16 @@
 
 The part under a version's number is shown in the launcher and on its release page.
 
+## 0.8
+
+- Dinosaurs move with weight. They push off, lean into wide turns and need room to stop. Giants take longest.
+- Tyrannosaurus has a new, more lifelike body and hide.
+- Plants live on sunlight, water, soil and stored energy. They pay for leaves first, then fruit, then seed. Point at one to see what it lacks.
+- Without rain the ground dries out. Pools and rivers sink and crack, plants wither, and animals starve, die of thirst or move on. Rain brings the land back.
+- A tree that has gone too long without water dies for good and stays standing as dead wood. Seedlings come up around it.
+- Rare wildfires start in parched land, mostly from dry lightning. They run with the wind and stop at water, bare ground and rain. Animals flee them.
+- Older islands still open. Everybody playing together needs this version.
+
 ## 0.7
 
 - Explore 3D islands and caves with shifting light, transparent water and seasonal vegetation. Customize your survivor and compare 1,242 Cretaceous species in the field guide with K.

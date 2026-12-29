@@ -28,7 +28,7 @@ var basin_wait := 0.0
 
 const BEGAN := 0.10            # the first morning is in the middle of spring
 const LENGTH := {"fire": 0.8, "flood": 0.5, "eruption": 0.45, "meteors": 0.3, "eclipse": 0.07, "plague": 2.0, "migration": 0.6}
-const CHANCE := {"fire": [0.02, 0.10, 0.04, 0.0], "flood": [0.09, 0.02, 0.05, 0.0], "eruption": [0.015, 0.015, 0.015, 0.015], "meteors": [0.02, 0.04, 0.03, 0.03],
+const CHANCE := {"fire": [0.02, 0.06, 0.03, 0.0], "flood": [0.09, 0.02, 0.05, 0.0], "eruption": [0.015, 0.015, 0.015, 0.015], "meteors": [0.02, 0.04, 0.03, 0.03],
 	"eclipse": [0.015, 0.015, 0.015, 0.015], "plague": [0.0, 0.02, 0.02, 0.01], "migration": [0.07, 0.0, 0.10, 0.0]}      # every quarter of a day
 const BURNS := {"forest": 0.34, "redwood": 0.16, "plains": 0.26, "badlands": 0.05, "bamboo": 0.26, "alpine": 0.10, "tar": 0.40, "swamp": 0.03, "snow": 0.06}
 const CELL := 72.0             # size of a burning place
@@ -47,6 +47,7 @@ var layer := CanvasLayer.new()
 var air := ColorRect.new()
 var shimmer := ColorRect.new()
 var flash := 0.0
+var fire_since := 0.0          # when the oldest fire that still burns began (host)
 var bolts := []                # [where, seconds left, shape]
 var bolt_wait := 6.0
 var meteor_wait := 4.0
@@ -317,7 +318,30 @@ func start_event(name: String, where := Vector2.INF) -> void:
 	if where == Vector2.INF: where = _far_spot(name)
 	if where == Vector2.INF: return
 	main.tell_all("sky_event", [name, {"at": now(), "until": now() + LENGTH[name], "where": where}])
-	if name == "fire": ignite(where)
+	if name == "fire":
+		if season != SUMMER or rng.randf() < 0.75: _dry_storm(where)
+		else: ignite(where)      # rotting leaves can smoulder until they catch in the heat
+
+## Thunder without rain: the drops dry up on the way down, the lightning does not
+func _dry_storm(where: Vector2) -> void:
+	_bolt(where, 1.0)
+	for i in rng.randi_range(1, 3):
+		var p := where + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(250.0, 900.0)
+		get_tree().create_timer(rng.randf_range(2.0, 12.0)).timeout.connect(_bolt.bind(p, 0.25))
+
+func _bolt(p: Vector2, catches: float) -> void:
+	if not main.playing or not main.hosting: return
+	for id: int in main.island.near(p, 160.0):      # it looks for the tallest thing around
+		if main.island.things[id].kind == "tree":
+			p = main.island.things[id].pos
+			break
+	main.tell_all("sky_bolt", p)
+	for b: Actor in main.players():
+		if not b.dead and b.position.distance_to(p) < 50.0: main.harm(b, 45.0, true, {"kind": "burn"})
+	if rng.randf() < catches: ignite(p)
+
+## How readily things burn: 0 in wet land to 1 at the end of a drought
+func tinder() -> float: return parched() * (1.0 - clampf(rain * 1.4 + snow, 0.0, 1.0))
 
 func end_event() -> void: main.tell_all("sky_event", ["", {}])
 
@@ -348,6 +372,7 @@ func host_tick() -> void:
 		elif near_fire(a.position, 52.0): _scald(a, 5.0)
 	if storm > 0.4 or here.get("storm", 0.0) > 0.4:
 		if rng.randf() < 0.035 * storm: _strike()
+	if event == "eruption" and rng.randf() < 0.004 * tinder(): ignite(info.where + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(600.0, 2500.0))      # glowing stones
 	if event == "meteors" and main.dark() > 0.3:
 		meteor_wait -= 0.5
 		if meteor_wait <= 0.0:
@@ -362,7 +387,7 @@ func _roll() -> void:
 	for k: String in CHANCE:
 		if rng.randf() > CHANCE[k][season] * main.mod.rules.set_to.get("weather", 1.0): continue
 		if k == "meteors" and main.dark() < 0.2 or k == "eclipse" and main.dark() > 0.0: continue
-		if k == "fire" and here.get("rain", 0.0) > 0.1: continue
+		if k == "fire" and (here.get("rain", 0.0) > 0.1 or rng.randf() > tinder() * 1.2 - 0.2): continue      # only parched land catches
 		start_event(k)
 		return
 
@@ -373,21 +398,14 @@ func _scald(a: Actor, n: float) -> void:
 func _strike() -> void:
 	var a: Actor = main.players().pick_random()
 	var p: Vector2 = a.position + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(120.0, 900.0)
-	for id: int in main.island.near(p, 160.0):      # it looks for the tallest thing around
-		if main.island.things[id].kind == "tree":
-			p = main.island.things[id].pos
-			break
-	main.tell_all("sky_bolt", p)
-	for b: Actor in main.players():
-		if not b.dead and b.position.distance_to(p) < 50.0: main.harm(b, 45.0, true, {"kind": "burn"})
-	if rng.randf() < 0.35 and rain < 0.7: ignite(p)
+	_bolt(p, 0.35 * lerpf(0.05, 1.0, tinder()) if rain < 0.7 else 0.0)
 
 func _landed(p: Vector2) -> void:
 	if not main.playing: return
 	main.mod.objects.add("meteorite", p, {"left": 3})
 	for a: Actor in main.players():
 		if not a.dead and a.position.distance_to(p) < 70.0: main.harm(a, 35.0, true, {"kind": "burn"})
-	if rng.randf() < 0.3: ignite(p)
+	if rng.randf() < 0.3 * lerpf(0.3, 1.0, tinder()): ignite(p)
 
 func _meteorite(o: Dictionary) -> Node2D:
 	var n := Node2D.new()
@@ -423,7 +441,9 @@ func near_fire(p: Vector2, far: float) -> bool:
 	return false
 
 func ignite(p: Vector2) -> void:
-	if can_burn(p) > 0.0: _light([cell(p)])
+	if can_burn(p) <= 0.0: return
+	if burning.is_empty(): fire_since = now()
+	_light([cell(p)])
 
 func can_burn(p: Vector2) -> float:
 	if memory.at(p, Memory.BURN) > 0.25: return 0.0
@@ -433,9 +453,7 @@ func can_burn(p: Vector2) -> float:
 func _light(list: Array) -> void:
 	var ids := []
 	for c: Vector2i in list:
-		for id: int in main.island.near(middle(c), CELL * 0.7):
-			var t: Dictionary = main.island.things[id]
-			if t.left > 0 and t.kind != "rock" and Items.THINGS[t.kind].get("burns", t.kind in ["tree", "bush", "tuft"] or t.kind.begins_with("herb")): ids.append(id)
+		for id: int in main.mod.nature.burned(middle(c), CELL * 0.7): if id not in ids: ids.append(id)
 	main.tell_all("sky_fire", [list, ids])
 	for id: int in ids:
 		if main.island.changed.has(id): main.island.changed[id][1] = Items.THINGS[main.island.things[id].kind].back * rng.randf_range(2.0, 4.0)
@@ -443,7 +461,10 @@ func _light(list: Array) -> void:
 func _spread() -> void:
 	if burning.is_empty(): return
 	var new := {}
-	var wet := 1.0 - clampf(rain * 1.4 + snow, 0.0, 1.0)
+	# Green, moist land hardly carries a fire. Even a big one tires after a third of a day, and sooner at night
+	var wet: float = (1.0 - clampf(rain * 1.4 + snow, 0.0, 1.0)) * lerpf(0.04, 0.85, parched()) * (1.0 - 0.4 * main.dark()) * clampf(1.6 - (now() - fire_since) * 5.0, 0.0, 1.0)
+	for a: Actor in main.actors.values():
+		if a.kind != "player" and not a.dead and near_fire(a.position, 44.0): main.animals.singe(a)
 	for c: Vector2i in burning:
 		if burning.size() + new.size() > MOST_FIRES: break
 		for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:

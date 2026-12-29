@@ -128,13 +128,17 @@ func drought() -> void:
 		a.mind.rest = 100.0
 		herd.append(a)
 	var days := 0.0
-	for i in 30 * 37:
+	const BOLT := 560
+	const RAIN := 800
+	for i in 1140:
 		main.clock = 0.42 + 0.06 * sin(i * 0.004)
-		var step := 7.5 if i > 60 else 1.0
-		if i == 700:
-			sky.forced = {"rain": 0.9, "snow": 0.0, "storm": 0.0, "fog": 0.0}
-			main.animals.refill = 0.0
-		if i == 930: sky.forced = {"rain": 0.0, "snow": 0.0, "storm": 0.0, "fog": 0.0, "cloud": 0.1}
+		var step := 1.0 if i <= 60 or i >= BOLT and i < RAIN else 9.5 if i < BOLT else 8.0
+		if i == BOLT: sky._bolt(mid + Vector2(250, -60), 1.0)
+		if i > BOLT and i < RAIN and i % 5 == 0:
+			sky.host_step(0.4)
+			sky._spread()
+		if i == RAIN: sky.forced = {"rain": 0.9, "snow": 0.0, "storm": 0.0, "fog": 0.0}
+		if i == RAIN + 190: sky.forced = {"rain": 0.0, "snow": 0.0, "storm": 0.0, "fog": 0.0, "cloud": 0.1}
 		days += step / main.DAY
 		sky._basin(step)
 		n.host_step(step)
@@ -154,8 +158,12 @@ func drought() -> void:
 			if main.island.things.has(id) and main.island.things[id].kind != "tree" and main.island.things[id].pos.distance_to(mid) < 900.0:
 				green += n.life[id][1]
 				many += 1
-		caption.text = "Life around the pool" if i < 60 else "No rain" if i < 330 else "The pool dries up and the plants lose their leaves" if i < 520 else "Then the animals go hungry and thirsty" if i < 700 else "Rain brings back the water and the plants"
-		numbers.text = "Day %d    Water %d%%    Leaves %d%%    Animals %d" % [1 + int(days), roundi(sky.reserve * 100.0), roundi(100.0 * green / maxi(1, many)), alive]
+		var stand := 0
+		for id: int in n.dead: if main.island.things.has(id) and main.island.things[id].kind == "tree" and main.island.things[id].pos.distance_to(mid) < 900.0: stand += 1
+		var young := 0
+		for id: int in main.island.sown: if main.island.sown[id][1].distance_to(mid) < 900.0: young += 1
+		caption.text = "Life around the pool" if i < 60 else "No rain" if i < 250 else "The pool dries up, plants wither and animals starve" if i < BOLT else "Dry lightning starts a wildfire" if i < RAIN else "Rain puts it out" if i < RAIN + 90 else "Dead trees stay dead. Seeds come up around them"
+		numbers.text = "Day %d    Water %d%%    Leaves %d%%    Animals %d    Dead trees %d    Seedlings %d" % [1 + int(days), roundi(sky.reserve * 100.0), roundi(100.0 * green / maxi(1, many)), alive, stand, young]
 		if OS.has_environment("SHOTS") and i % 70 == 10: get_viewport().get_texture().get_image().save_png("user://dry_%04d.png" % i)
 		look_at_place(mid + Vector2(0, 20), 1.25)
 		await get_tree().process_frame

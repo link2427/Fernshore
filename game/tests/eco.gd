@@ -1,5 +1,5 @@
 extends "res://tests/bot.gd"
-# parts: plants, energy, water, needs, sowing, days1, days2, days3, drought
+# parts: plants, energy, water, needs, sowing, days1, days2, days3, drought, death, wildfire
 ## Soil, plants and what animals need. days1 to 3 let a piece of land live for days, without people.
 
 func done() -> void:
@@ -98,6 +98,136 @@ func energy() -> void:
 	check("rain brings it back", n.leaf_of(bush) > 0.9, n.life[bush])
 	check("sand is no place for a bush", Nature.makes(Nature.NEEDS.bush, 1.0, [1.0, 1.0], 1.0, "sand") < Nature.makes(Nature.NEEDS.bush, 1.0, [1.0, 1.0], 1.0, "loam"))
 	check("reeds want it wetter than grass", Nature.makes(Nature.NEEDS.reed, 1.0, [0.35, 1.0], 1.0, "loam") < Nature.makes(Nature.NEEDS.tuft, 1.0, [0.35, 1.0], 1.0, "loam"))
+	await done()
+
+## A tree that has died stays dead, and something young takes its place
+func death() -> void:
+	main.host_game("Hosty", 4242)
+	alone()
+	var n: Nature = main.mod.nature
+	var isl: Island = main.island
+	n._round()
+	var tree := -1
+	for id: int in isl.things: if isl.things[id].kind == "tree" and isl.things[id].left > 1 and n.active.has(isl.cell_of(isl.things[id].pos)): tree = id
+	var at: Vector2 = isl.things[tree].pos
+	var c := isl.cell_of(at)
+	var wood: int = isl.things[tree].left
+	n.cell(c)
+	var live := func(days: float, water: float, reserve: float) -> void:
+		main.clock = 0.5
+		main.mod.sky.reserve = reserve
+		n.skies = {isl.chunk_of(n.middle(c)): [0.0, 1.0]}
+		for i in int(days * main.DAY / 5.0):
+			n.soil[c][0] = water
+			n.soil[c][1] = 0.8
+			n.time += 5.0
+			n._live(c, n.soil[c], 5.0)
+	live.call(2.0, 0.0, 0.5)
+	check("deep roots carry it through a dry spell", n.leaf_of(tree) > 0.9, n.life.get(tree))
+	live.call(2.0, 0.0, 0.0)
+	check("a long drought takes its leaves", n.leaf_of(tree) < 0.5 and not n.dead.has(tree), n.life.get(tree))
+	live.call(2.5, 0.0, 0.0)
+	check("then it dies and stands as dead wood", n.dead.has(tree) and isl.things[tree].left == wood, [n.dead, isl.things[tree]])
+	var before := isl.sown.size()
+	n._live(c, n.soil[c], 5.0)
+	live.call(4.0, 0.7, 1.0)
+	check("rain does not wake it", n.dead.has(tree) and n.leaf_of(tree) == 0.0)
+	# the ground around it is as moist
+	for x in range(-3, 4): for y in range(-3, 4): n.cell(c + Vector2i(x, y))
+	for i in 4000:
+		if n.dead[tree] == 2: break
+		for q: Vector2i in n.soil: n.soil[q] = [0.7, 0.8, n.soil[q][2], n.time]
+		n._heirs(tree, isl.things[tree], n.soil[c], 1.0, 5.0)
+	print("[death] seedlings ", isl.sown.size() - before, " heir ", n.dead[tree])
+	check("something young comes up", isl.sown.size() > before, isl.sown.size())
+	var number: int = main.number
+	main.save()
+	main.stop()
+	main.set_process(true)
+	main.host_game("Hosty", 0, number)
+	main.set_process(false)
+	main.island.need(main.island.chunk_of(at))
+	check("a save keeps it dead", main.mod.nature.dead.has(tree) and main.mod.nature.leaf_of(tree) == 0.0)
+	await done()
+
+## Rare fires in parched land: started by nature, stopped by rain
+func wildfire() -> void:
+	main.host_game("Hosty", 4242)
+	alone()
+	var sky: Weather = main.mod.sky
+	var n: Nature = main.mod.nature
+	n._round()
+	var starts := func(reserve: float) -> int:
+		sky.reserve = reserve
+		sky.season = Weather.SUMMER
+		sky.here = {"rain": 0.0}
+		var many := 0
+		for i in 4000:      # a thousand summer days
+			if sky.rng.randf() <= Weather.CHANCE.fire[Weather.SUMMER] and sky.rng.randf() <= sky.tinder() * 1.2 - 0.2: many += 1
+		return many
+	var green: int = starts.call(0.85)
+	var dry: int = starts.call(0.05)
+	print("[wildfire] in 1000 summer days: wet land ", green, ", parched land ", dry)
+	check("none in green land", green == 0, green)
+	check("rare even in a drought", dry > 60 and dry < 360, dry)
+	sky.forced = {"rain": 0.0, "snow": 0.0, "storm": 0.0, "wind": Vector2(0.3, 0.0)}
+	var burn := func(reserve: float) -> int:
+		sky.memory = Memory.new()
+		sky.burning.clear()
+		sky.reserve = reserve
+		sky.rain = 0.0
+		sky.snow = 0.0
+		main.clock = 0.5
+		var spot := Vector2.INF
+		for i in 600:
+			var p: Vector2 = main.me.position + Vector2.from_angle(i * 2.4) * (300.0 + i * 3.0)
+			if sky.can_burn(p) > 0.2 and [Vector2(200, 0), Vector2(-200, 0), Vector2(0, 200), Vector2(0, -200)].all(func(o: Vector2) -> bool: return sky.can_burn(p + o) > 0.2):
+				spot = p
+				break
+		sky.ignite(spot)
+		var most := 0
+		var ever := {}
+		var steps := 0
+		while not sky.burning.is_empty() and steps < 3000:
+			sky.host_step(0.5)
+			sky._spread()
+			main.clock += 0.5 / main.DAY
+			if main.clock >= 1.0:
+				main.clock -= 1.0
+				main.days += 1
+			for c: Vector2i in sky.burning: ever[c] = true
+			steps += 1
+		print("[wildfire] reserve %.2f: %d places burned in %.1f minutes" % [reserve, ever.size(), steps / 120.0])
+		return ever.size()
+	var small: int = burn.call(0.8)
+	check("in moist land it goes out by itself", small < 12, small)
+	var trees := 0
+	var big: int = burn.call(0.05)
+	check("in parched land it runs", big > 25, big)
+	check("and ends", sky.burning.is_empty(), sky.burning.size())
+	for id: int in n.dead: if main.island.things.has(id) and main.island.things[id].kind == "tree": trees += 1
+	check("it leaves dead trees", trees > 0, trees)
+	# an animal runs from it
+	var at := Vector2.INF
+	sky.memory = Memory.new()
+	for i in 600:
+		var p: Vector2 = main.me.position + Vector2.from_angle(i * 2.4) * (300.0 + i * 3.0)
+		if sky.can_burn(p) > 0.2 and main.island.walkable(p + Vector2(120, 0)):
+			at = p
+			break
+	var a: Actor = main.animals.make("bellower", at + Vector2(120, 0), 5.0)
+	sky.ignite(at)
+	main.animals._think(a, 0.2)
+	check("animals run from it", a.mind.do == "leave" and a.mind.way.dot(a.position - at) > 0.0, [a.mind.do, a.mind.way])
+	var hp := a.hp
+	a.position = sky.middle(sky.cell(at))
+	main.animals.singe(a)
+	check("and flames hurt them", a.hp < hp or a.dead)
+	sky.rain = 1.0
+	for i in 60:
+		sky.host_step(0.5)
+		sky._spread()
+	check("rain puts it out", sky.burning.is_empty(), sky.burning.size())
 	await done()
 
 ## Pools and rivers sink without rain

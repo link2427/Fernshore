@@ -139,6 +139,17 @@ func step(dt: float) -> void:
 		var stand := _model("fire%d" % id, "campfire", f.position, {})
 		if f.fuel > 0:
 			scene.effects.flame(stand.position + Architecture.flame("campfire"), clampf(f.fuel / 25.,.36,1.15))
+	var sky: Weather = main.mod.sky
+	if not sky.burning.is_empty():      # a wildfire, nearest places first while there is room
+		var shown := 0
+		for c: Vector2i in sky.burning:
+			var middle := sky.middle(c)
+			if middle.distance_to(here) > 900.0: continue
+			for k in 3:
+				var at := middle + Vector2.from_angle(k * 2.1 + absi(hash(c)) % 7) * (12.0 + 8.0 * k)
+				scene.effects.flame(Vector3(at.x / Art.M, scene.terrain.y_at(at), at.y / Art.M), (1.2 + 0.4 * (absi(hash(c + Vector2i(k, 0))) % 5) / 4.0) * clampf(sky.burning[c] / 4.0, 0.35, 1.0))
+			shown += 1
+			if shown > 70: break
 	var i := 0
 	if not build.preview().is_empty():
 		for level in 2: planned[level] = build.frame.covers[level].duplicate()

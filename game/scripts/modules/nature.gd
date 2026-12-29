@@ -33,6 +33,7 @@ const LOSES := {"sand": 1.5, "stony": 1.25, "ash": 1.1, "loam": 1.0, "clay": 0.8
 const LEAFY := {"tree": 2.6, "bamboo": 1.0, "bush": 0.6, "reed": 0.5}      # what all its leaves are worth, in cells of grass
 
 var life := {}                 # plant -> [energy 0 to 1.5, leaves 0 to 1]
+var dead := {}                 # plants that died where they stood: 1, or 2 once something young has come up for them
 var leaves := {}               # a friend's: plant -> leaves and energy in two bytes
 var rng := RandomNumberGenerator.new()
 var time := 0.0
@@ -63,7 +64,7 @@ func begin() -> void:
 	if card == null: _make_card()
 
 func clear() -> void:
-	for d: Dictionary in [soil, fixed, active, skies, parched, seen, life, leaves]: d.clear()
+	for d: Dictionary in [soil, fixed, active, skies, parched, seen, life, leaves, dead]: d.clear()
 	turn.clear()
 	ground_near = []
 	time = 0.0
@@ -81,7 +82,7 @@ static func warmth(degrees: float) -> float: return clampf((degrees + 4.0) / 16.
 static func shade(island: Island, c: Vector2i) -> float:
 	var n := 0
 	for id: int in island.cells.get(c, []):
-		if island.things[id].kind == "tree" and island.things[id].left > 0: n += 1
+		if island.things[id].kind == "tree" and island.things[id].left > 0 and not island.things[id].get("dead", false): n += 1
 	return minf(0.7, n * 0.22)
 
 func middle(c: Vector2i) -> Vector2: return (Vector2(c) + Vector2(0.5, 0.5)) * Island.CELL
@@ -115,6 +116,7 @@ func at(p: Vector2) -> Array: return cell(main.island.cell_of(p))
 
 ## Does this plant grow by the rules here? Others, far from everybody, just come back after a while
 func tends(id: int) -> bool:
+	if dead.has(id): return true      # nothing grows on it again
 	var t: Dictionary = main.island.things.get(id, {})
 	return not t.is_empty() and is_plant(t.kind) and active.has(main.island.cell_of(t.pos))
 
@@ -217,6 +219,10 @@ func _each(kind: String) -> float: return Items.THINGS[kind].back / Items.THINGS
 func _plant(id: int, s: Array, sun: float, low: float, vigour: float, earth: String, dt: float, hardy := 1.0) -> void:
 	var t: Dictionary = main.island.things[id]
 	if not is_plant(t.kind) or covered(t): return
+	if dead.has(id):
+		t.dead = true
+		_heirs(id, t, s, hardy, dt)
+		return
 	var o: Dictionary = NEEDS.get(t.kind, HERB)
 	if not life.has(id): life[id] = [rng.randf_range(0.35, 0.8), 1.0]
 	var b: Array = life[id]
@@ -242,7 +248,7 @@ func _plant(id: int, s: Array, sun: float, low: float, vigour: float, earth: Str
 				_leave(id, t.left + 1)
 				s[0] -= 0.012
 				s[1] -= 0.015
-	elif b[0] > 1.0 and rng.randf() < dt * made * 0.00014:
+	elif b[0] > 1.0 and rng.randf() < dt * made * 0.00030:
 		b[0] -= 0.5
 		_spread(t)
 	b[0] = clampf(b[0], 0.0, 1.5)
@@ -253,11 +259,58 @@ func _plant(id: int, s: Array, sun: float, low: float, vigour: float, earth: Str
 	parched[id] = parched.get(id, 0.0) + dt
 	if parched[id] < 0.25 * o.roots * main.DAY: return
 	parched[id] = 0.0
-	if t.left > (1 if t.kind == "tree" else 0): _leave(id, t.left - 1)
-	elif id >= FIRST_SOWN:
-		life.erase(id)
+	if t.kind != "tree" and t.left > 0: _leave(id, t.left - 1)
+	else:
 		s[1] += 0.03      # it feeds what comes after it
-		main.tell_all("unsow", id)
+		die([id])
+
+## The end of a plant. A tree stays standing as dead wood, small ones crumble. None of them grows again
+func die(ids: Array) -> void:
+	var gone := []
+	for id: int in ids:
+		var t: Dictionary = main.island.things.get(id, {})
+		if t.is_empty() or dead.has(id): continue
+		life.erase(id)
+		parched.erase(id)
+		if id >= FIRST_SOWN and (t.kind != "tree" or t.left < 2): main.tell_all("unsow", id)
+		else: gone.append(id)
+	if not gone.is_empty(): main.tell_all("dead", gone)
+
+func _dies(id: int, how := 1) -> void:
+	dead[id] = how
+	if main.island.things.has(id): main.island.things[id].dead = true
+
+## Seeds lie in the ground where a plant has died. Once it is moist enough, one of them comes up.
+func _heirs(id: int, t: Dictionary, s: Array, hardy: float, dt: float) -> void:
+	if dead[id] > 1 or s[0] < WET * hardy * 0.7 or s[1] < 0.3 or rng.randf() > dt * 0.0009: return
+	if _spread(t, 40.0, 130.0): dead[id] = 2
+
+## Fire goes over a place. Grass and small plants burn off and come up again from their roots, most trees die.
+func burned(p: Vector2, far: float) -> Array:
+	var bare := []
+	var killed := []
+	var i: Island = main.island
+	for id: int in i.near(p, far):
+		var t: Dictionary = i.things[id]
+		if t.left <= 0 or t.kind == "rock" or not Items.THINGS[t.kind].get("burns", t.kind in ["tree", "bush", "tuft"] or t.kind.begins_with("herb")): continue
+		if t.kind == "tree":
+			if dead.has(id) and rng.randf() < 0.5: bare.append(id)      # dead wood burns to the ground
+			elif rng.randf() < 0.6: killed.append(id)
+			else: life[id] = [0.35, 0.0]
+		elif id >= FIRST_SOWN: killed.append(id)
+		else:
+			bare.append(id)
+			life[id] = [0.25, 0.0]
+	var c := i.cell_of(p)
+	for x in range(-1, 2):
+		for y in range(-1, 2):
+			var q := c + Vector2i(x, y)
+			if not soil.has(q) or middle(q).distance_to(p) > far + 20.0: continue
+			soil[q][0] *= 0.7
+			soil[q][1] = minf(1.0, soil[q][1] + 0.12)      # ash
+			soil[q][2] = minf(soil[q][2], 0.03)
+	die(killed)
+	return bare
 
 ## How much a plant can make here, 0 to 1
 static func makes(o: Dictionary, shine: float, s: Array, hardy: float, earth: String) -> float:
@@ -265,13 +318,17 @@ static func makes(o: Dictionary, shine: float, s: Array, hardy: float, earth: St
 	return minf(light_in, minf(enough(s[0], WET * hardy * o.wet), enough(s[1], RICH * o.food))) * (1.0 if earth in o.likes else 0.6)
 
 ## 0 bare to 1 in full leaf, on either computer
-func leaf_of(id: int) -> float: return life[id][1] if main.hosting and life.has(id) else (leaves.get(id, 0xFFFF) >> 8) / 255.0
-func energy_of(id: int) -> float: return life[id][0] / 1.5 if main.hosting and life.has(id) else (leaves.get(id, 0xFF80) & 0xFF) / 255.0
+func leaf_of(id: int) -> float:
+	if dead.has(id): return 0.0
+	return life[id][1] if main.hosting and life.has(id) else (leaves.get(id, 0xFFFF) >> 8) / 255.0
+func energy_of(id: int) -> float:
+	if dead.has(id): return 0.0
+	return life[id][0] / 1.5 if main.hosting and life.has(id) else (leaves.get(id, 0xFF80) & 0xFF) / 255.0
 
 ## An animal strips leaves; returns how much it got, in the measure of graze()
 func browse(id: int, want: float) -> float:
 	var t: Dictionary = main.island.things.get(id, {})
-	if t.is_empty(): return 0.0
+	if t.is_empty() or dead.has(id): return 0.0
 	if not life.has(id): life[id] = [0.5, 1.0]
 	var much: float = LEAFY.get(t.kind, 0.5)
 	var got := minf(want, maxf(0.0, life[id][1] - 0.08) * much)
@@ -299,19 +356,22 @@ func gathered(_a: Actor, t: Dictionary) -> void:      # what was picked takes it
 		if is_plant(t.kind) and main.island.changed.has(id): main.island.changed[id][1] = _each(t.kind)
 
 ## A full-grown plant drops a seed. It only comes up where there is room, water and food.
-func _spread(t: Dictionary) -> void:
-	var p: Vector2 = t.pos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(45.0, 380.0)
+func _spread(t: Dictionary, least := 45.0, most := 380.0) -> bool:
+	var p: Vector2 = t.pos + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(least, most)
 	var i: Island = main.island
-	if t.kind == "coconut" or i.sown.size() >= MOST_SOWN or i.ground(p) not in [Island.GRASS, Island.FOREST] or i.biome(p) != i.biome(t.pos) or i.cliff(p) != 0 or p.distance_to(i.start) < 60.0: return
-	if i.wet(p, i.ponds_of(i.chunk_of(p))) > (-0.45 if t.kind != "reed" else -0.05) or i.near(p, 38.0).size() > 0 or i.near(p, 130.0).size() > 9: return
+	if t.kind == "coconut" or i.sown.size() >= MOST_SOWN or i.ground(p) not in [Island.GRASS, Island.FOREST] or i.biome(p) != i.biome(t.pos) or i.cliff(p) != 0 or p.distance_to(i.start) < 60.0: return false
+	if i.wet(p, i.ponds_of(i.chunk_of(p))) > (-0.45 if t.kind != "reed" else -0.05) or not i.near(p, 38.0).filter(_stands).is_empty() or i.near(p, 130.0).filter(_stands).size() > 9: return false
 	var c := i.cell_of(p)
-	if not soil.has(c) or soil[c][0] < 0.2 * modest(c) or soil[c][1] < 0.3: return
-	if t.kind != "tree" and shade(i, c) > 0.4: return
+	if not soil.has(c) or soil[c][0] < 0.2 * modest(c) or soil[c][1] < 0.3: return false
+	if t.kind != "tree" and shade(i, c) > 0.4: return false
 	for f: Thing in main.fires.values():
-		if f.position.distance_to(p) < 80.0: return
-	if not main.mod.objects.near(p, 110.0).is_empty(): return      # not in somebody's house
+		if f.position.distance_to(p) < 80.0: return false
+	if not main.mod.objects.near(p, 110.0).is_empty(): return false      # not in somebody's house
 	main.tell_all("sow", [next_id, t.kind, p.round(), t.climate, t.get("biome", -1)])
 	next_id += 1
+	return true
+
+func _stands(id: int) -> bool: return main.island.things[id].kind == "tree" or not dead.has(id)
 
 ## An animal bites grass here; returns how much it got
 func graze(p: Vector2, want: float) -> float:
@@ -360,10 +420,12 @@ func told(what: String, d: Variant) -> bool:
 			if main.scenery.shown.has(main.island.chunk_of(d[2])): main.scenery.waiting.append(d[0])
 		"unsow":
 			main.island.unsow(d)
+			dead.erase(d)
 			if main.spots.has(d):
 				main.spots[d].queue_free()
 				main.spots.erase(d)
 				main.faded.erase(d)
+		"dead": for id: int in d: _dies(id)
 		"needs": seen = d
 		_: return false
 	return true
@@ -379,8 +441,10 @@ func needs_of(b: Actor) -> Dictionary:
 	if m.is_empty(): return {}
 	return {"id": b.id, "food": clampf((m.full + 120.0) / 3.0, 0.0, 100.0), "water": clampf(m.wet, 0.0, 100.0), "rest": m.rest, "wind": m.wind, "do": m.do, "young": m.age < Species.GROWN}
 
-func world_for(_a: Actor) -> Variant: return main.island.sown
-func world_got(d: Variant) -> void:
+func world_for(_a: Actor) -> Variant: return {"sown": main.island.sown, "dead": dead}
+func world_got(all: Variant) -> void:
+	for id: int in all.get("dead", {}): _dies(id, all.dead[id])
+	var d: Dictionary = all.sown
 	for id: int in d: main.island.sow(id, d[id][0], d[id][1], d[id][2], d[id][3])
 
 func save_world() -> Variant:
@@ -389,7 +453,7 @@ func save_world() -> Variant:
 	for c: Vector2i in soil:
 		cells.append(c)
 		n.append_array([soil[c][0], soil[c][1], soil[c][2]])
-	return {"cells": cells, "soil": n, "plants": PackedInt64Array(life.keys()), "life": _lives(), "next": next_id, "sown": main.island.sown.duplicate(true)}
+	return {"cells": cells, "soil": n, "plants": PackedInt64Array(life.keys()), "life": _lives(), "next": next_id, "dead": dead.duplicate(), "sown": main.island.sown.duplicate(true)}
 
 func _lives() -> PackedFloat32Array:
 	var n := PackedFloat32Array()
@@ -401,7 +465,7 @@ func load_world(d: Variant) -> void:
 	for i in plants.size(): life[plants[i]] = [d.life[i * 2], d.life[i * 2 + 1]]
 	for i in d.cells.size(): soil[d.cells[i]] = [d.soil[i * 3], d.soil[i * 3 + 1], d.soil[i * 3 + 2], time]
 	next_id = d.next
-	world_got(d.sown)
+	world_got(d)
 
 # ------------------------------------------------------------ on screen
 func step(dt: float) -> void:
@@ -526,7 +590,7 @@ func _show_card(dt: float) -> void:
 		var o: Dictionary = NEEDS.get(best.kind, HERB)
 		var leaf := leaf_of(its)
 		var earth: String = EARTH.get(main.island.biome(best.pos), "loam")
-		var about := "Bare" if leaf < 0.1 else "Withering" if leaf < 0.6 and s[0] < DRY * hardy * 1.5 else "Too cold" if warm < 0.4 else "Too dry" if s[0] < WET * hardy * o.wet * 0.6 else "Poor soil" if s[1] < RICH * o.food * 0.6 else "Resting" if sun < 0.1 and o.sun > 0.0 else "Too shady" if o.sun > 0.0 and sun < o.sun * 0.5 and main.dark() < 0.1 else "Growing leaves" if leaf < 0.95 else "Full-grown" if best.left >= Items.THINGS[best.kind].left else "Growing"
+		var about := "Dead" if dead.has(its) else "Bare" if leaf < 0.1 else "Withering" if leaf < 0.6 and s[0] < DRY * hardy * 1.5 else "Too cold" if warm < 0.4 else "Too dry" if s[0] < WET * hardy * o.wet * 0.6 else "Poor soil" if s[1] < RICH * o.food * 0.6 else "Resting" if sun < 0.1 and o.sun > 0.0 else "Too shady" if o.sun > 0.0 and sun < o.sun * 0.5 and main.dark() < 0.1 else "Growing leaves" if leaf < 0.95 else "Full-grown" if best.left >= Items.THINGS[best.kind].left else "Growing"
 		fill_card(NAMES.get(best.kind, Items.NAMES.get(best.kind, "Plant")), about + " · " + earth.capitalize(), [["Sun", 100.0 * (enough(sun, o.sun) if o.sun > 0.0 else 1.0)], ["Water", 100.0 * enough(s[0], WET * hardy * o.wet)], ["Soil", 100.0 * enough(s[1], RICH * o.food)], ["Energy", energy_of(its) * 100.0]])
 	var m: Vector2 = main.hud.game.get_local_mouse_position() + Vector2(22, 18)
 	if m.x + card.size.x > main.hud.game.size.x - 8.0: m.x -= card.size.x + 44.0

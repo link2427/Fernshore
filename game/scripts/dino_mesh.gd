@@ -143,6 +143,22 @@ func loft(rows: Array, mat := 0, sides := 16, steps := 3) -> void:
 			normals.append(side.cross(along).normalized())
 	_stitch(first, rings, sides, mat)
 
+## Raises or lowers the surface made since `first` along its normals, by height.call(point, normal).
+func sculpt(first: int, height: Callable) -> void:
+	for i in range(first, points.size()): points[i] += normals[i] * float(height.call(points[i], normals[i]))
+	for i in range(first, points.size()): normals[i] = Vector3.ZERO
+	var from := indices.size()
+	while from > 0 and indices[from - 1] >= first: from -= 1
+	for i in range(from, indices.size(), 3):
+		var a := indices[i]
+		var b := indices[i + 1]
+		var c := indices[i + 2]
+		var n := (points[c] - points[a]).cross(points[b] - points[a])
+		normals[a] += n
+		normals[b] += n
+		normals[c] += n
+	for i in range(first, points.size()): normals[i] = normals[i].normalized()
+
 func egg(center: Vector3, radii: Vector3, bone: Variant, mat := 0, rotation := Vector3.ZERO, sides := 12) -> void:
 	var first := points.size()
 	var rings := maxi(5, sides / 2 + 1)
@@ -217,6 +233,7 @@ const PIGMENT := {
 	"Borealopelta": ["522b20", "9f5836", "d7b988", "b97743"],
 	"Sinosauropteryx": ["6a331c", "b66633", "f2d9ae", "c28147"],
 	"Microraptor": ["10131a", "232c38", "2c3543", "395472"],
+	"Tyrannosaurus": ["40342a", "836b50", "b8a283", "7d4430"],
 	"Psittacosaurus": ["473326", "85664d", "dbbe94", "ae7248"],
 }
 
@@ -230,6 +247,7 @@ static func colour(paint: ShaderMaterial, kind_name: String) -> void:
 		paint.set_shader_parameter(keys[i], Vector3(c.r, c.g, c.b))
 	paint.set_shader_parameter("pattern", h / 41 % 4)
 	paint.set_shader_parameter("phase", float(h % 997) * 0.1)
+	paint.set_shader_parameter("lifelike", info.genus == "Tyrannosaurus")
 	paint.set_shader_parameter("sheen", info.genus == "Microraptor")
 	var rest := Pose.rest(info.rig)
 	paint.set_shader_parameter("hip", rest.j[0].y)

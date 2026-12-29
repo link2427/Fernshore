@@ -595,7 +595,18 @@ func noise(at: Vector2, far: float, by: Actor = null) -> void:
 func calm_player(p: Actor) -> bool: return p.dead or danger() <= 0.0
 
 ## How far fires keep it away here: [where, distance] or []
+## Flames close by hurt it, and it runs
+func singe(a: Actor) -> void:
+	hurt(a, Species.of(a.kind).hp * 0.035 + 2.0, null, {"kind": "burn"})
+
 func fire_near(a: Actor, p: Vector2, more := 0.0) -> Array:
+	var wild: Weather = main.mod.sky
+	if not wild.burning.is_empty() and wild.near_fire(p, 260.0):      # nothing alive stands still before a wildfire
+		var best := Vector2.INF
+		for c: Vector2i in wild.burning:
+			var q := wild.middle(c)
+			if q.distance_squared_to(p) < best.distance_squared_to(p): best = q
+		return [best, 300.0, true]
 	var fear: float = Species.of(a.kind).get("fire", 0.0)
 	if fear <= 0.0: return []
 	fear *= clampf(1.0 - a.mind.get("bold", 0.0) * 0.5, 0.45, 1.5)
@@ -759,7 +770,8 @@ func _think(a: Actor, t: float) -> void:
 	if not m.tame.is_empty():
 		if main.mod.taming.think(a, t): return
 	var burn := fire_near(a, a.position)      # out of a fire's circle first
-	if not burn.is_empty() and s.temper != "stand":
+	if burn.size() > 2 or not burn.is_empty() and s.temper != "stand":
+		if m.do in ["sleep", "brood"]: wake(a)
 		m.prey = 0
 		m.do = "leave"
 		m.way = (a.position - burn[0]).normalized()

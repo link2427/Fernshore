@@ -14,6 +14,7 @@ static func build(m: DinoMesh) -> void:
 	var small := m.rig == "palecrest"
 	var plumage := small or m.genus in DOWN
 	var wing := m.clade in ["raptor", "troodontid"]
+	var tyrant := m.genus == "Tyrannosaurus"
 	var bulk := 1.0 + (posmod(m.seed_value, 11) - 5) * 0.008
 	if small:
 		bulk *= 1.10 if m.genus in ["Utahraptor", "Achillobator", "Dakotaraptor"] else 0.90 if m.clade == "troodontid" else 1.0
@@ -26,9 +27,11 @@ static func build(m: DinoMesh) -> void:
 	else:
 		bulk *= 1.10 if m.genus in DEEP_JAW else 0.78 if m.genus in SLENDER else 0.88 if m.genus in LONGIROSTRINE or m.genus in DOWN else 1.0
 		if m.genus in SLENDER: m.proportions = Vector3(0.83, 1.06, 1.0)
-		_large_body(m, bulk, plumage)
+		if tyrant: Tyrant.body(m)
+		else: _large_body(m, bulk, plumage)
 	var first := m.points.size()
-	_head(m, small, plumage)
+	if tyrant: Tyrant.head(m)
+	else: _head(m, small, plumage)
 	var angle := 0.05 if small else 0.12
 	var pitch := Basis(Vector3.RIGHT, angle)
 	var hinge := m.start(4)
@@ -37,7 +40,10 @@ static func build(m: DinoMesh) -> void:
 		m.normals[i] = pitch * m.normals[i]
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
-		_leg(m, i, side, small, wing, bulk)
+		if tyrant:
+			Tyrant.leg(m, i, side)
+			_foot(m, i, side, small, wing, 0.125 * bulk)
+		else: _leg(m, i, side, small, wing, bulk)
 		_arm(m, side, small, wing, bulk)
 
 static func _large_body(m: DinoMesh, bulk: float, plumage: bool) -> void:
@@ -202,11 +208,10 @@ static func _leg(m: DinoMesh, i: int, s: float, small: bool, wing: bool, bulk: f
 	var thigh := 7 + i * 4
 	var shin := thigh + 1
 	var heel := thigh + 2
-	var foot := thigh + 3
 	var a := m.start(thigh)
 	var k := m.start(shin)
 	var h := m.start(heel)
-	var f := m.start(foot)
+	var f := m.start(thigh + 3)
 	var r := (0.089 if small else 0.125) * bulk
 	var leg_mat := 8 if small or m.genus in DOWN else 0
 	# Broad top of the femur narrows forward to the knee. The ankle is the rear bend.
@@ -227,6 +232,15 @@ static func _leg(m: DinoMesh, i: int, s: float, small: bool, wing: bool, bulk: f
 		[h, r * 0.29, r * 0.33, [shin, heel, 0.47]],
 		[h.lerp(f, 0.16), r * 0.24, r * 0.27, heel],
 	], leg_mat, 14)
+	_foot(m, i, s, small, wing, r)
+
+static func _foot(m: DinoMesh, i: int, s: float, small: bool, wing: bool, r: float) -> void:
+	var shin := 8 + i * 4
+	var heel := shin + 1
+	var foot := shin + 2
+	var k := m.start(shin)
+	var h := m.start(heel)
+	var f := m.start(foot)
 	m.loft([
 		[h.lerp(k, 0.10), r * 0.24, r * 0.23, [shin, heel, 0.30]],
 		[h, r * 0.38, r * 0.36, [shin, heel, 0.56]],

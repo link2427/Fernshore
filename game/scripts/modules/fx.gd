@@ -335,6 +335,14 @@ func _burning() -> void:
 	var lights := []
 	for f: Thing in main.fires.values(): if f.fuel > 0.0: lights.append([f.position + Vector2(0, -14), clampf(f.fuel / 150.0, 0.4, 1.0)])
 	for a: Actor in main.actors.values(): if a.flame and a.flame.visible: lights.append([a.position + a.flame.position, 0.25])
+	var sky: Weather = main.mod.sky
+	if not sky.burning.is_empty():
+		var cells: Array = sky.burning.keys()
+		for i in mini(4, cells.size()):
+			var p: Vector2 = sky.middle(cells[rng.randi() % cells.size()]) + Vector2(rng.randf_range(-34, 34), rng.randf_range(-34, 34))
+			if not seen(p): continue
+			burst("smoke", p + Vector2(0, -26), Vector2(sky.wind.x * 1.5, -1.0), 2.0)
+			if rng.randf() < 0.6: burst("ember", p, Vector2(sky.wind.x, -1.0))
 	for l: Array in lights:
 		if not seen(l[0]): continue
 		if rng.randf() < 0.55 * l[1]: burst("ember", l[0], Vector2(main.mod.sky.wind.x, -1.0))

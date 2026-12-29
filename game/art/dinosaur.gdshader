@@ -16,6 +16,7 @@ uniform float phase;
 uniform float hip;
 uniform bool sheen;
 uniform bool plumes;
+uniform bool lifelike; // weathered hide: folds, scutes, dust and broken colour
 varying vec3 rest;
 varying vec3 normal_world;
 varying vec3 normal_rest;
@@ -83,6 +84,11 @@ float scales(vec3 p) {
 	return smoothstep(0.0, 0.2, best.y - best.x) * 0.51 - min(0.8, best.x);
 }
 
+// Creases in loose skin: thin valleys between soft rolls, across the direction d
+float folds(vec3 p, vec3 d, float many, float wander) {
+	return pow(abs(sin(dot(p, d) * many + wander)), 0.42);
+}
+
 void fragment() {
 	vec3 n = normalize(normal_world);
 	vec3 v = normalize(eye);
@@ -102,12 +108,48 @@ void fragment() {
 	col = mix(col, dorsal * 0.72, marking * 0.82);
 	col = mix(col, belly, (1.0 - smoothstep(-0.62, -0.16, d + 0.11 * mottles)) * 0.89);
 	float gloss = 0.09;
+	float hide_relief = 0.0;
+	if (lifelike && mat != 2 && mat != 3 && mat < 7) {
+		float large = grain(p * 3.1 + phase * 1.7);
+		float fine_ = grain(p * 47.0);
+		float cloud = large * 0.5 + soft * 0.32 + mottles * 0.18;
+		float back = smoothstep(-0.10, 0.62, normal_rest.y * 0.55 + p.y * 1.5 + (cloud - 0.5) * 0.7);
+		col = mix(hide, dorsal, back * 0.86);
+		// Bars that have broken up, never a clean stripe
+		float bars = smoothstep(0.15, 0.85, sin(p.z * 21.0 + 5.0 * large + p.y * 4.0)) * smoothstep(0.34, 0.62, soft + 0.25 * mottles);
+		col = mix(col, dorsal * 0.66, bars * 0.52 * smoothstep(-0.5, 0.1, normal_rest.y + p.y));
+		col = mix(col, hide * 1.28, smoothstep(0.58, 0.76, mottles * 0.6 + fine_ * 0.4) * 0.30);
+		col = mix(col, belly, (1.0 - smoothstep(-0.95, -0.38, normal_rest.y + (cloud - 0.5) * 0.8)) * 0.72);
+		float skull = smoothstep(0.80, 0.92, p.z);
+		col = mix(col, dorsal * 0.82, skull * smoothstep(0.35, 0.65, soft + 0.2 * normal_rest.y) * 0.62);
+		col = mix(col, accent, skull * smoothstep(0.17, 0.24, p.y) * smoothstep(1.02, 0.92, p.z) * smoothstep(0.35, 0.7, mottles) * 0.55);
+		// Loose skin round the neck, the shoulder, before the thigh, behind the knee
+		float neck = smoothstep(0.36, 0.50, p.z) * smoothstep(0.88, 0.76, p.z);
+		float flank = smoothstep(0.24, 0.10, abs(p.z - 0.11)) * smoothstep(-0.32, -0.08, p.y) * smoothstep(0.16, 0.02, p.y);
+		float knee = smoothstep(0.10, 0.03, abs(p.y + 0.31)) + smoothstep(0.08, 0.02, abs(p.y + 0.55));
+		float tail = smoothstep(-0.30, -0.55, p.z);
+		float warp = 3.4 * soft + 1.3 * mottles;
+		hide_relief = neck * 0.95 * folds(p, vec3(0.2, -0.55, 0.85), 58.0, warp) + flank * 0.8 * folds(p, vec3(0.0, 0.45, 0.9), 66.0, warp)
+			+ knee * 0.8 * folds(p, vec3(0.0, 1.0, 0.25), 92.0, warp) + tail * 0.42 * folds(p, vec3(0.0, 0.12, 1.0), 74.0, warp * 0.6);
+		float lines = clamp(neck + flank + knee + tail, 0.0, 1.0);
+		hide_relief += (1.0 - lines) * 0.45 * folds(p, vec3(0.1, 0.8, 0.6), 48.0, 5.0 * soft + 2.2 * mottles);
+		// Rows of larger scutes on the back and the snout
+		float big = scales(p * 21.0 + soft * 0.4);
+		float armour = max(smoothstep(0.45, 0.85, normal_rest.y) * smoothstep(0.42, 0.6, cloud), skull * 0.8);
+		hide_relief += big * armour * 0.75;
+		col *= 0.80 + 0.24 * clamp(hide_relief, 0.0, 1.2) + 0.10 * big * armour;
+		// Old scars, and dust that climbs from the feet
+		float scar = smoothstep(0.018, 0.004, abs(sin(p.z * 6.3 + p.y * 9.0 + large * 2.0)) * 0.12 + abs(p.y - 0.02 - 0.3 * soft) * 0.10) * step(0.0, rest.x) * smoothstep(0.62, 0.74, large) * smoothstep(-0.1, 0.05, p.z);
+		col = mix(col, belly * 1.05, scar * 0.32);
+		col = mix(col, vec3(0.50, 0.39, 0.28), smoothstep(-0.42, -0.76, p.y + 0.12 * mottles) * 0.55);
+		gloss = 0.055 + 0.05 * fine_;
+	}
 	if (mat == 1) col = belly;
 	if (mat == 2) { col = mix(dorsal, vec3(0.13,0.10,0.08), 0.44); gloss = 0.21; }
 	if (mat == 3) { col = mix(vec3(0.74,0.61,0.43), vec3(0.94,0.87,0.69), soft); gloss = 0.18; }
 	if (mat == 4) col = mix(accent, accent * 0.54, marking * 0.7);
-	if (mat == 5) col = dorsal * 0.71;
-	if (mat == 6) { col = mix(hide, dorsal, 0.38 + 0.42 * soft); gloss = 0.23; }
+	if (mat == 5) col = dorsal * (lifelike ? 0.42 : 0.71);
+	if (mat == 6 && !lifelike) { col = mix(hide, dorsal, 0.38 + 0.42 * soft); gloss = 0.23; }
 	if (mat == 7) { col = vec3(0.33,0.11,0.10); gloss = 0.28; }
 	if (mat == 8) col = mix(col, dorsal, 0.15);
 	if (mat == 9) { col = vec3(0.058,0.04,0.034); gloss = 0.015; }
@@ -126,6 +168,9 @@ void fragment() {
 		relief = scales(detail + 0.68 * vec3(mottles, fleck * 0.4, 1.0 - mottles)) + fleck * 0.34;
 	}
 	relief *= fade;
+	if (lifelike) {
+		relief = relief * 0.75 + hide_relief * 1.35 * (1.0 - smoothstep(0.5, 2.0, length(fwidth(p * 60.0))));
+	}
 	if (mat < 9) {
 		col *= 1.0 + 0.17 * (soft - 0.5) + 0.15 * (mottles - 0.5) + 0.14 * relief;
 		n = normalize(n - 0.24 * (normalize(INV_VIEW_MATRIX[0].xyz) * dFdx(relief) - normalize(INV_VIEW_MATRIX[1].xyz) * dFdy(relief)));

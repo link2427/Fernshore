@@ -445,10 +445,14 @@ func fires() -> void:
 	go(p)
 	main.me.position = p + Vector2(-900, 0)
 	await wait(0.1)
+	sky.reserve = 0.9
+	sky._look_around(1.0)
+	check("wet land does not carry a fire", sky.tinder() < 0.05)
+	sky.reserve = 0.05      # after a long drought
 	sky.ignite(p)
 	check("it catches fire", sky.burning.size() == 1)
 	check("and spreads", await until(func() -> bool: return sky.burning.size() > 6, 25.0), sky.burning.size())
-	check("trees are gone", main.island.near(sky.middle(sky.cell(p)), 45.0).all(func(id: int) -> bool: return main.island.things[id].left == 0 or main.island.things[id].kind == "rock"))
+	check("nothing green is left", main.island.near(sky.middle(sky.cell(p)), 45.0).all(func(id: int) -> bool: return main.island.things[id].left == 0 or main.island.things[id].kind == "rock" or main.mod.nature.leaf_of(id) < 0.1))
 	main.me.position = p
 	check("ground is burned and does not burn twice", sky.memory.at(p, Memory.BURN) > 0.6 and sky.can_burn(p) == 0.0)
 	sky.force({"rain": 1.0, "storm": 0.0})
