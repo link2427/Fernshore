@@ -22,7 +22,9 @@ func close() -> void:
 	await wait(2.0)
 	main.set_process(false)
 	var n := 0
-	for way: float in [0.0, 0.7, 1.57, 2.5, -0.8, -1.57]:
+	var ways := [0.0, 0.7, 1.57, 2.5, -0.8, -1.57]
+	if "--few" in OS.get_cmdline_user_args(): ways = [0.0, 0.7]
+	for way: float in ways:
 		var a := put(kind, spot, way)
 		for i in 40:
 			tick(a, Vector2.from_angle(way), Species.of(kind).walk * 1.3, 1.0 / 30.0)

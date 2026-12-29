@@ -16,6 +16,10 @@ uniform float phase;
 uniform float hip;
 uniform bool sheen;
 uniform bool plumes;
+uniform int bend_count = 0;
+uniform vec4 bends[8];
+uniform vec4 bend_ways[8];
+uniform vec4 face;
 uniform bool lifelike; // weathered hide: folds, scutes, dust and broken colour
 varying vec3 rest;
 varying vec3 normal_world;
@@ -23,6 +27,22 @@ varying vec3 normal_rest;
 varying vec3 eye;
 varying float height;
 varying float occlusion;
+varying mat3 skin;              // from the resting body to the world
+// Baked scales, creases and pores (tools/hide): rg slope, b height, a one shade per scale
+uniform sampler2D leather : repeat_enable, filter_linear_mipmap_anisotropic;
+
+// The hide from three sides of the resting body, so it neither stretches nor slides. xyz slope, w height
+vec4 leathery(vec3 p, vec3 n, float size, out float shade) {
+	vec3 w = pow(abs(n), vec3(4.0));
+	w /= w.x + w.y + w.z;
+	vec4 a = texture(leather, p.zy * size);
+	vec4 b = texture(leather, p.xz * size + 0.37);
+	vec4 c = texture(leather, p.xy * size + 0.71);
+	shade = a.a * w.x + b.a * w.y + c.a * w.z;
+	vec2 sa = a.rg - 0.5, sb = b.rg - 0.5, sc = c.rg - 0.5;
+	return vec4(vec3(0.0, sa.y, sa.x) * w.x + vec3(sb.x, 0.0, sb.y) * w.y + vec3(sc.x, sc.y, 0.0) * w.z,
+		a.b * w.x + b.b * w.y + c.b * w.z);
+}
 
 float hash3(vec3 p) {
 	p = fract(p * vec3(0.129, 0.119, 0.163));
@@ -63,6 +83,7 @@ void vertex() {
 	vec4 p = vec4(VERTEX, 1.0);
 	VERTEX = vec3(dot(a, p), dot(b, p), dot(c, p));
 	normal_world = MODEL_NORMAL_MATRIX * vec3(dot(a.xyz, NORMAL), dot(b.xyz, NORMAL), dot(c.xyz, NORMAL));
+	skin = MODEL_NORMAL_MATRIX * transpose(mat3(a.xyz, b.xyz, c.xyz));
 	height = outside ? VERTEX.y : (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
 	eye = INV_VIEW_MATRIX[2].xyz;
 }
@@ -94,8 +115,9 @@ void fragment() {
 	vec3 v = normalize(eye);
 	vec3 p = vec3(abs(rest.x), rest.y - hip, rest.z);
 	int mat = int(UV.x + 0.5);
-	float soft = grain(p * 5.3 + phase);
-	float mottles = grain(p * 19.0 + phase);
+	vec3 own = lifelike ? vec3(rest.x + 3.0, p.yz) : p;      // the two sides of an animal are never alike
+	float soft = grain(own * 5.3 + phase);
+	float mottles = grain(own * 19.0 + phase);
 	float d = normal_rest.y * 0.45 + clamp(p.y * 1.8, -0.35, 0.34) + (soft - 0.5) * 0.4;
 	float shade = smoothstep(-0.25, 0.57, d);
 	float marking = 0.0;
@@ -109,67 +131,98 @@ void fragment() {
 	col = mix(col, belly, (1.0 - smoothstep(-0.62, -0.16, d + 0.11 * mottles)) * 0.89);
 	float gloss = 0.09;
 	float hide_relief = 0.0;
-	if (lifelike && mat != 2 && mat != 3 && mat < 7) {
-		float large = grain(p * 3.1 + phase * 1.7);
-		float fine_ = grain(p * 47.0);
+	bool downy = plumes && (mat < 2 || mat == 8);
+	if (lifelike && mat != 2 && mat != 3 && (mat < 7 || mat == 8)) {
+		float large = grain(own * 3.1 + phase * 1.7);
+		float fine_ = grain(own * 47.0);
 		float cloud = large * 0.5 + soft * 0.32 + mottles * 0.18;
 		float back = smoothstep(-0.10, 0.62, normal_rest.y * 0.55 + p.y * 1.5 + (cloud - 0.5) * 0.7);
 		col = mix(hide, dorsal, back * 0.86);
 		// Bars that have broken up, never a clean stripe
-		float bars = smoothstep(0.15, 0.85, sin(p.z * 21.0 + 5.0 * large + p.y * 4.0)) * smoothstep(0.34, 0.62, soft + 0.25 * mottles);
-		col = mix(col, dorsal * 0.66, bars * 0.52 * smoothstep(-0.5, 0.1, normal_rest.y + p.y));
-		col = mix(col, hide * 1.28, smoothstep(0.58, 0.76, mottles * 0.6 + fine_ * 0.4) * 0.30);
+		float bars = smoothstep(0.15, 0.85, sin(p.z * (17.0 + mod(phase, 9.0)) + 5.0 * large + p.y * 4.0)) * smoothstep(0.34, 0.62, soft + 0.25 * mottles);
+		float blots = smoothstep(0.50, 0.66, large * 0.55 + soft * 0.45);
+		float sign_ = pattern == 0 ? bars : pattern == 1 ? smoothstep(0.55, 0.72, 0.6 * mottles + 0.4 * soft) : pattern == 2 ? blots : 0.45 * bars + 0.4 * blots;
+		col = mix(col, dorsal * 0.66, sign_ * 0.60 * smoothstep(-0.5, 0.1, normal_rest.y + p.y));
+		col = mix(col, hide * 1.12, smoothstep(0.50, 0.80, mottles * 0.5 + fine_ * 0.5) * 0.22);
 		col = mix(col, belly, (1.0 - smoothstep(-0.95, -0.38, normal_rest.y + (cloud - 0.5) * 0.8)) * 0.72);
-		float skull = smoothstep(0.80, 0.92, p.z);
+		float skull = smoothstep(-0.06, 0.05, rest.z - face.z) * smoothstep(0.22, 0.12, abs(rest.y - face.y));
 		col = mix(col, dorsal * 0.82, skull * smoothstep(0.35, 0.65, soft + 0.2 * normal_rest.y) * 0.62);
-		col = mix(col, accent, skull * smoothstep(0.17, 0.24, p.y) * smoothstep(1.02, 0.92, p.z) * smoothstep(0.35, 0.7, mottles) * 0.55);
+		col = mix(col, accent, skull * smoothstep(0.02, 0.09, rest.y - face.y) * smoothstep(0.35, 0.7, mottles) * 0.36);
 		// Loose skin round the neck, the shoulder, before the thigh, behind the knee
-		float neck = smoothstep(0.36, 0.50, p.z) * smoothstep(0.88, 0.76, p.z);
-		float flank = smoothstep(0.24, 0.10, abs(p.z - 0.11)) * smoothstep(-0.32, -0.08, p.y) * smoothstep(0.16, 0.02, p.y);
-		float knee = smoothstep(0.10, 0.03, abs(p.y + 0.31)) + smoothstep(0.08, 0.02, abs(p.y + 0.55));
+		vec3 place = vec3(abs(rest.x), rest.yz);
 		float tail = smoothstep(-0.30, -0.55, p.z);
+		float flank = smoothstep(0.20, 0.06, abs(p.z - 0.08)) * smoothstep(-0.30, -0.08, p.y) * smoothstep(0.14, 0.02, p.y);
 		float warp = 3.4 * soft + 1.3 * mottles;
-		hide_relief = neck * 0.95 * folds(p, vec3(0.2, -0.55, 0.85), 58.0, warp) + flank * 0.8 * folds(p, vec3(0.0, 0.45, 0.9), 66.0, warp)
-			+ knee * 0.8 * folds(p, vec3(0.0, 1.0, 0.25), 92.0, warp) + tail * 0.42 * folds(p, vec3(0.0, 0.12, 1.0), 74.0, warp * 0.6);
-		float lines = clamp(neck + flank + knee + tail, 0.0, 1.0);
+		float lines = clamp(flank + tail, 0.0, 1.0);
+		hide_relief = flank * 0.7 * folds(p, vec3(0.0, 0.45, 0.9), 66.0, warp) + tail * 0.42 * folds(p, vec3(0.0, 0.12, 1.0), 74.0, warp * 0.6);
+		for (int i = 0; i < bend_count; i++) {
+			vec3 off = place - bends[i].xyz;
+			float near = exp(-dot(off, off) / (bends[i].w * bends[i].w)) * (1.0 - lines);
+			if (near < 0.04) continue;
+			hide_relief += near * 0.95 * folds(place, bend_ways[i].xyz, bend_ways[i].w, warp);
+			lines = min(1.0, lines + near);
+		}
 		hide_relief += (1.0 - lines) * 0.45 * folds(p, vec3(0.1, 0.8, 0.6), 48.0, 5.0 * soft + 2.2 * mottles);
 		// Rows of larger scutes on the back and the snout
 		float big = scales(p * 21.0 + soft * 0.4);
 		float armour = max(smoothstep(0.45, 0.85, normal_rest.y) * smoothstep(0.42, 0.6, cloud), skull * 0.8);
 		hide_relief += big * armour * 0.75;
+		if (downy) {      // tufts that lie along the body, each with a dark root and a worn, paler tip
+			vec3 lay = vec3(own.x, own.y + own.z * 0.22, own.z);
+			float tuft = grain(lay * vec3(44.0, 44.0, 12.0) + 2.5 * soft);
+			float strand = grain(lay * vec3(120.0, 120.0, 20.0) + 4.0 * tuft);
+			float coat = smoothstep(0.22, 0.78, tuft * 0.62 + strand * 0.38);
+			hide_relief = coat * 0.9;
+			col = mix(col * 0.80, mix(col, belly, 0.13) * 1.06, coat);
+		}
 		col *= 0.80 + 0.24 * clamp(hide_relief, 0.0, 1.2) + 0.10 * big * armour;
 		// Old scars, and dust that climbs from the feet
 		float scar = smoothstep(0.018, 0.004, abs(sin(p.z * 6.3 + p.y * 9.0 + large * 2.0)) * 0.12 + abs(p.y - 0.02 - 0.3 * soft) * 0.10) * step(0.0, rest.x) * smoothstep(0.62, 0.74, large) * smoothstep(-0.1, 0.05, p.z);
-		col = mix(col, belly * 1.05, scar * 0.32);
-		col = mix(col, vec3(0.50, 0.39, 0.28), smoothstep(-0.42, -0.76, p.y + 0.12 * mottles) * 0.55);
+		if (!downy) col = mix(col, belly * 1.05, scar * 0.32);
+		col = mix(col, vec3(0.50, 0.39, 0.28), smoothstep(0.30 * hip + 0.02, 0.0, rest.y + 0.10 * hip * mottles) * 0.55);
 		gloss = 0.055 + 0.05 * fine_;
 	}
 	if (mat == 1) col = belly;
 	if (mat == 2) { col = mix(dorsal, vec3(0.13,0.10,0.08), 0.44); gloss = 0.21; }
-	if (mat == 3) { col = mix(vec3(0.74,0.61,0.43), vec3(0.94,0.87,0.69), soft); gloss = 0.18; }
+	if (mat == 3) { col = mix(vec3(0.74,0.61,0.43), vec3(0.94,0.87,0.69), soft); gloss = 0.18; if (lifelike) col = mix(col * vec3(0.44, 0.41, 0.38), col * vec3(0.76, 0.75, 0.73), 0.35 + 0.4 * soft + 0.25 * grain(own * vec3(30.0, 30.0, 90.0))); }
 	if (mat == 4) col = mix(accent, accent * 0.54, marking * 0.7);
+	if (mat == 4 && lifelike) col = mix(mix(dorsal, hide, soft), accent, 0.12 + 0.34 * smoothstep(0.35, 0.7, mottles * 0.5 + soft * 0.5));
 	if (mat == 5) col = dorsal * (lifelike ? 0.42 : 0.71);
 	if (mat == 6 && !lifelike) { col = mix(hide, dorsal, 0.38 + 0.42 * soft); gloss = 0.23; }
 	if (mat == 7) { col = vec3(0.33,0.11,0.10); gloss = 0.28; }
-	if (mat == 8) col = mix(col, dorsal, 0.15);
+	if (mat == 8) col = mix(col, dorsal, lifelike ? 0.05 : 0.15);
 	if (mat == 9) { col = vec3(0.058,0.04,0.034); gloss = 0.015; }
-	if (mat == 10) col = mix(belly, vec3(1.0), 0.21);
+	if (mat == 10) col = lifelike ? mix(belly, hide, 0.60) * 0.85 : mix(belly, vec3(1.0), 0.21);
 	if (mat == 11) { col = vec3(0.94,0.61,0.14); gloss = 0.6; }
 	if (mat == 12) { col = vec3(0.023,0.018,0.012); gloss = 0.4; }
 	if (mat == 13) col = vec3(1.0);
 	float edge = 1.0 - clamp(dot(n, v), 0.0, 1.0);
+	float wear = 0.5;
+	bool scaly = lifelike && !downy && (mat < 2 || (mat > 3 && mat < 7));
+	if (scaly) {
+		vec3 rn = normalize(normal_rest);
+		vec3 at = vec3(rest.x + 0.31 * step(0.0, rest.x), rest.yz);
+		float s1, s2;
+		vec4 broad = leathery(at, rn, 1.15, s1);
+		vec4 close = leathery(at.zxy + 0.5, rn.zxy, 3.4, s2);
+		vec3 slope = broad.xyz * 1.5 + close.yzx * 0.9;
+		n = normalize(skin * normalize(rn - (slope - rn * dot(slope, rn))));
+		wear = broad.w * 0.62 + close.w * 0.38;
+		col *= (0.52 + 0.78 * wear) * (0.84 + 0.20 * s1 + 0.12 * s2);
+		gloss = 0.10 + 0.30 * smoothstep(0.55, 0.85, wear);
+	}
 	// Filter the surface detail as the camera recedes.
 	bool vane = mat == 8 || (plumes && mat < 2);
 	vec3 detail = p * (vane ? vec3(138.0, 148.0, 18.0) : vec3(64.0)) + soft;
 	float fade = 1.0 - smoothstep(0.32, 1.42, length(fwidth(detail)));
 	float fleck = grain(detail * 1.63) - 0.5;
 	float relief = fleck;
-	if (fade > 0.0 && !vane && mat < 7 && mat != 2 && mat != 3) {
+	if (fade > 0.0 && !vane && !scaly && mat < 7 && mat != 2 && mat != 3) {
 		relief = scales(detail + 0.68 * vec3(mottles, fleck * 0.4, 1.0 - mottles)) + fleck * 0.34;
 	}
 	relief *= fade;
 	if (lifelike) {
-		relief = relief * 0.75 + hide_relief * 1.35 * (1.0 - smoothstep(0.5, 2.0, length(fwidth(p * 60.0))));
+		relief = relief * (scaly ? 0.0 : 0.75) + hide_relief * 1.35 * (1.0 - smoothstep(0.5, 2.0, length(fwidth(p * 60.0))));
 	}
 	if (mat < 9) {
 		col *= 1.0 + 0.17 * (soft - 0.5) + 0.15 * (mottles - 0.5) + 0.14 * relief;
@@ -178,7 +231,11 @@ void fragment() {
 	}
 	float ao = mix(0.40, 1.0, smoothstep(-0.02, 0.27, height)) * occlusion;
 	if (outside) {
-		ALBEDO = col * (0.45 + 0.55 * ao);
+		if (lifelike) {
+			col = pow(max(col, vec3(0.0)), vec3(1.5)) * 1.42;
+			col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 0.78);
+		}      // the light works on linear colour
+		ALBEDO = col * (0.32 + 0.68 * ao);
 		NORMAL = normalize(mat3(VIEW_MATRIX) * n);
 		ROUGHNESS = clamp(0.88 - 0.86 * gloss, 0.24, 1.0);
 		SPECULAR = 0.24 + 0.44 * gloss;

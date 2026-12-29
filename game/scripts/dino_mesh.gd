@@ -3,6 +3,7 @@ class_name DinoMesh extends RefCounted
 ## Each section is [centre, half width, half depth, bone or [bone, bone, blend], optional bank in radians].
 const FORMAT := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
 const CACHE_LIMIT := 32
+const FEATHERED := ["bird", "alvarezsaur", "raptor", "troodontid", "oviraptorosaur", "ornithomimosaur", "therizinosaur"]
 static var cache := {}
 static var circles := {}
 
@@ -15,6 +16,7 @@ var length_m: float
 var j: PackedVector3Array
 var bones: Array
 var proportions := Vector3.ONE
+var fine := true               # more sections, so that muscles have room to show
 var points := PackedVector3Array()
 var normals := PackedVector3Array()
 var uv := PackedVector2Array()
@@ -104,6 +106,9 @@ func _stitch(first: int, rings: int, sides: int, mat: int) -> void:
 			shadow.append(b + sides)
 
 func loft(rows: Array, mat := 0, sides := 16, steps := 3) -> void:
+	if fine and mat == 0 and sides >= 14 and sides < 30:
+		sides = sides * 3 / 4 * 2
+		steps += 2
 	var first := points.size()
 	var rings := (rows.size() - 1) * steps + 1
 	var path := PackedVector3Array()
@@ -158,6 +163,69 @@ func sculpt(first: int, height: Callable) -> void:
 		normals[b] += n
 		normals[c] += n
 	for i in range(first, points.size()): normals[i] = normals[i].normalized()
+
+## Muscle and bone under the hide of every kind, from its own skeleton: long bellies that swell below the upper joint
+## and thin out into tendons, grooves between them, a spine between the muscles of the back, ribs, and hollows
+## before the thigh. Vertices follow the bone that moves them most, so this costs little.
+func flesh() -> void:
+	var trunk: Array = bones[0]
+	var rib: float = trunk[2]
+	var middle: Vector3 = (trunk[0] as Vector3).lerp(trunk[1], 0.5)
+	var plump := clade in ["sauropod", "titanosaur", "ankylosaur", "nodosaur", "stegosaur"]
+	var much := 0.85 if plump else 1.4
+	var moved := PackedByteArray()
+	moved.resize(points.size())
+	for i in points.size():
+		if uv[i].x > 0.5: continue
+		var w := i * 4
+		var top := 0
+		for k in range(1, 4): if weights[w + k] > weights[w + top]: top = k
+		var id := int(which[w + top])
+		if id >= bones.size(): continue
+		var b: Array = bones[id]
+		var a: Vector3 = b[0]
+		var along: Vector3 = b[1] - a
+		var long := along.length()
+		var p := points[i]
+		var n := normals[i]
+		var d := 0.0
+		if long > 0.05 and absf(along.y) > long * 0.5:      # a limb
+			var way := along / long
+			var t := (p - a).dot(way) / long
+			var off := p - a - way * (t * long)
+			var r := off.length()
+			var angle := atan2(off.x * signf(a.x), off.z)
+			var belly := exp(-pow((t - 0.28) / 0.30, 2.0))
+			var tendon := smoothstep(0.55, 0.85, t) * smoothstep(1.15, 0.95, t)
+			d = r * much * (belly * (0.085 * cos(angle * 3.0 + 0.5) - 0.05 * pow(maxf(0.0, cos(angle * 2.0 - 1.1)), 6.0)) + tendon * 0.07 * (pow(maxf(0.0, cos(angle * 2.0)), 3.0) - 0.4))
+		elif absf(along.z) > long * 0.5 or id == 0:      # trunk, neck and tail
+			var r := maxf(0.02, absf(p.x) if absf(n.x) > 0.7 else rib * 0.5)
+			var up := smoothstep(0.35, 0.95, n.y)
+			var x := absf(p.x) / rib
+			d = rib * much * up * (0.036 * exp(-pow(x / 0.075, 2.0)) - 0.020 * exp(-pow((x - 0.19) / 0.08, 2.0)) + 0.024 * exp(-pow((x - 0.40) / 0.15, 2.0)))
+			var side := smoothstep(0.35, 0.9, absf(n.x))
+			if id == 0:
+				var z := (p.z - middle.z) / rib
+				var y := (p.y - middle.y) / rib
+				var chest := smoothstep(0.0, 0.35, z) * smoothstep(1.35, 0.95, z)
+				d += rib * much * side * chest * smoothstep(0.75, 0.35, absf(y)) * 0.014 * sin((z + y * 0.35) * 26.0)
+				d -= rib * much * side * 0.055 * exp(-pow((z + 0.25) / 0.24, 2.0) - pow((y + 0.12) / 0.45, 2.0))
+			else:
+				d += minf(r, rib) * much * side * (0.045 * cos((p.y - a.y - along.y * clampf((p.z - a.z) / along.z, 0.0, 1.0)) / maxf(0.02, b[2]) * 4.2))
+		if d == 0.0: continue
+		points[i] = p + n * clampf(d, -rib * 0.11, rib * 0.11)
+		moved[i] = 1
+	for i in points.size(): if moved[i]: normals[i] = Vector3.ZERO
+	for i in range(0, indices.size(), 3):
+		var a := indices[i]
+		var b := indices[i + 1]
+		var c := indices[i + 2]
+		if not moved[a] and not moved[b] and not moved[c]: continue
+		var n := (points[c] - points[a]).cross(points[b] - points[a])
+		if moved[a]: normals[a] += n
+		if moved[b]: normals[b] += n
+		if moved[c]: normals[c] += n
+	for i in points.size(): if moved[i]: normals[i] = normals[i].normalized()
 
 func egg(center: Vector3, radii: Vector3, bone: Variant, mat := 0, rotation := Vector3.ZERO, sides := 12) -> void:
 	var first := points.size()
@@ -217,17 +285,19 @@ static func model(k: String) -> Dictionary:
 			"ornithopod", "iguanodont", "pachycephalosaur", "hadrosaur", "lambeosaur", "other": Ornithopods.build(m)
 			"bird", "alvarezsaur", "oviraptorosaur", "ornithomimosaur", "therizinosaur": Plumage.build(m)
 			_: Theropods.build(m)
+		if m.genus != "Tyrannosaurus" and m.clade not in FEATHERED: m.flesh()
 		if cache.size() >= CACHE_LIMIT: cache.erase(cache.keys()[0])
 		cache[k] = m._pack()
 	return cache[k]
 
+# Earth colours only: the light of the scene turns a cool grey into blue.
 # Back, flanks, belly and display colour. Fossil-based exceptions are documented in tools/cretaceous.
 const COLOURS := [
-	["34352c", "897953", "d6c69c", "b25a36"], ["282b2d", "706f64", "c9bd9f", "c76737"],
-	["3b302a", "926349", "dbbe90", "d39742"], ["262d2c", "59716a", "c5bb97", "ad5033"],
-	["392f28", "79654a", "d0ac7f", "99523a"], ["252828", "5f5a50", "c6bda5", "bf8c42"],
-	["34332a", "717650", "c0b386", "a0462b"], ["302425", "814b38", "c99d6b", "d8873f"],
-	["202730", "51616c", "bdc0b1", "b17539"], ["382b23", "ac7844", "e4ce9f", "80392a"],
+	["3f3528", "84704f", "b9a684", "8a4a2c"], ["38322b", "746452", "b09d80", "885233"],
+	["45342a", "8a6349", "bd9f7c", "9c6a34"], ["3a352b", "706550", "ab9d7d", "7c4a33"],
+	["4a3a2b", "7d6850", "b79c78", "7f4d33"], ["382d23", "6b5640", "ac9572", "85603a"],
+	["3d3726", "75694a", "ad9d76", "7c4630"], ["3f2d28", "7a5140", "b48d69", "a0622f"],
+	["3a3027", "705c48", "ac9778", "7f583b"], ["4b392a", "937049", "c6af86", "713a2b"],
 ]
 const PIGMENT := {
 	"Borealopelta": ["522b20", "9f5836", "d7b988", "b97743"],
@@ -247,7 +317,28 @@ static func colour(paint: ShaderMaterial, kind_name: String) -> void:
 		paint.set_shader_parameter(keys[i], Vector3(c.r, c.g, c.b))
 	paint.set_shader_parameter("pattern", h / 41 % 4)
 	paint.set_shader_parameter("phase", float(h % 997) * 0.1)
-	paint.set_shader_parameter("lifelike", info.genus == "Tyrannosaurus")
+	paint.set_shader_parameter("lifelike", true)
+	paint.set_shader_parameter("leather", preload("res://art/hide.png"))
+	# Hide folds where this skeleton bends: [joint, reach], and the way the bone runs there
+	var places := PackedVector4Array()
+	var ways := PackedVector4Array()
+	var bends := Pose.bones(info.rig, Pose.rest(info.rig))
+	for i in range(1, mini(bends.size(), 17)):
+		var bone: Array = bends[i]
+		var at: Vector3 = bone[0]
+		var way: Vector3 = bone[1] - at
+		if way.length() < 0.04 or at.x < -0.01 or places.size() >= 8: continue
+		places.append(Vector4(at.x, at.y, at.z, clampf(bone[2] * 1.7, 0.05, 0.20)))
+		way = way.normalized()
+		ways.append(Vector4(way.x, way.y, way.z, clampf(9.0 / maxf(0.05, bone[2]), 48.0, 130.0)))
+	paint.set_shader_parameter("bend_count", places.size())
+	while places.size() < 8:
+		places.append(Vector4.ZERO)
+		ways.append(Vector4.ZERO)
+	paint.set_shader_parameter("bends", places)
+	paint.set_shader_parameter("bend_ways", ways)
+	var brow: Vector3 = Pose.rest(info.rig).j[1 if info.rig in ["thornwall", "longshade", "mirehorn", "bellower"] else 2]
+	paint.set_shader_parameter("face", Vector4(brow.x, brow.y, brow.z, bends[0][2]))
 	paint.set_shader_parameter("sheen", info.genus == "Microraptor")
 	var rest := Pose.rest(info.rig)
 	paint.set_shader_parameter("hip", rest.j[0].y)
@@ -259,4 +350,4 @@ static func colour(paint: ShaderMaterial, kind_name: String) -> void:
 		var middle: Vector3 = bone[0].lerp(bone[1], 0.5)
 		masses.append(Vector4(middle.x, middle.y, middle.z, bone[2] * (1.0 if i else 1.24)))
 	paint.set_shader_parameter("masses", masses)
-	paint.set_shader_parameter("plumes", info.clade in ["bird", "alvarezsaur", "raptor", "troodontid", "oviraptorosaur", "ornithomimosaur", "therizinosaur"] or info.genus in ["Sinosauropteryx", "Yutyrannus"])
+	paint.set_shader_parameter("plumes", info.clade in FEATHERED or info.genus in ["Sinosauropteryx", "Yutyrannus"])

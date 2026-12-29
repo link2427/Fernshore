@@ -5,7 +5,8 @@ The part under a version's number is shown in the launcher and on its release pa
 ## 0.8
 
 - Dinosaurs move with weight. They push off, lean into wide turns and need room to stop. Giants take longest.
-- Tyrannosaurus has a new, more lifelike body and hide.
+- Every dinosaur has a lifelike hide with scales, folds and muscle, or layered feathers, in natural colours. Tyrannosaurus has a new body.
+- The picture is crisper. The painted brush look is gone.
 - Plants live on sunlight, water, soil and stored energy. They pay for leaves first, then fruit, then seed. Point at one to see what it lacks.
 - Without rain the ground dries out. Pools and rivers sink and crack, plants wither, and animals starve, die of thirst or move on. Rain brings the land back.
 - A tree that has gone too long without water dies for good and stays standing as dead wood. Seedlings come up around it.

@@ -26,24 +26,14 @@ uniform vec3 palette = vec3(0.0);    // spring, autumn, snow
 
 float luma(vec3 c) { return dot(c, vec3(0.25, 0.63, 0.12)); }
 
-// Follow the local contour with two short strokes. Keep silhouettes intact.
-vec3 wash(vec3 col, vec2 uv, vec2 px, vec2 w) {
+// A little local contrast, so that fine detail survives. No brush strokes: they read as a painting.
+vec3 crisp(vec3 col, vec2 uv, vec2 px) {
 	vec3 left = textureLod(screen, uv - vec2(px.x, 0.0), 0.0).rgb;
 	vec3 right = textureLod(screen, uv + vec2(px.x, 0.0), 0.0).rgb;
 	vec3 up = textureLod(screen, uv - vec2(0.0, px.y), 0.0).rgb;
 	vec3 down = textureLod(screen, uv + vec2(0.0, px.y), 0.0).rgb;
-	vec2 edge = vec2(luma(up - down), luma(right - left));
-	float power = dot(edge, edge);
-	vec2 brush = edge * inversesqrt(power + 0.003);
-	float tooth = texture(grain, vec2(w.x + w.y * 0.65, w.y - w.x * 0.65) * vec2(0.010, 0.037)).r - 0.5;
-	vec2 offset = px * (brush * (1.54 + tooth) + vec2(0.31, -0.23));
-	vec3 a = textureLod(screen, uv + offset, 0.0).rgb;
-	vec3 b = textureLod(screen, uv - offset, 0.0).rgb;
-	float wa = 0.22 / (1.0 + 42.0 * dot(col-a, col-a));
-	float wb = 0.22 / (1.0 + 42.0 * dot(col-b, col-b));
-	vec3 stroke = col + (a-col) * wa + (b-col) * wb;
 	vec3 detail = col - (left + right + up + down) * 0.25;
-	return max(vec3(0.0), stroke + detail * (0.10 + 0.12 * smoothstep(0.02, 0.28, power)) + 0.018 * tooth * col);
+	return max(vec3(0.0), col + clamp(detail, -0.12, 0.12) * 0.42);
 }
 
 vec3 sunlight(vec3 c, vec2 uv) {
@@ -57,8 +47,8 @@ vec3 sunlight(vec3 c, vec2 uv) {
 	c += vec3(-0.043, 0.024, 0.050) * fresh * (0.55 + soft);
 	c += vec3(0.035, 0.038, 0.002) * palette.x * fresh * (1.0 - soft);
 	c += vec3(0.05, 0.007, -0.017) * palette.y * day * max(0.0, c.r - c.b);
-	c = mix(c, c * vec3(0.84, 1.00, 1.15) + vec3(0.007, 0.029, 0.056), soft * day);
-	c += vec3(0.022, 0.030, 0.034) * soft * day * (1.0 - 0.65 * fs_gold.z);
+	c = mix(c, c * vec3(0.95, 1.00, 1.05) + vec3(0.004, 0.007, 0.012), soft * day);
+	c += vec3(0.010, 0.011, 0.012) * soft * day * (1.0 - 0.65 * fs_gold.z);
 	c += vec3(0.054, 0.025, -0.014) * gold * smoothstep(0.24, 0.79, light);
 	c += vec3(-0.03, 0.002, 0.032) * palette.z * day * (1.0 - soft);
 	// Two scales of light bleed from white water, sunlit sand and fires.
@@ -82,7 +72,7 @@ void fragment() {
 	}
 	vec2 px = SCREEN_PIXEL_SIZE;
 	vec2 w = middle + (SCREEN_UV - 0.5) * across;
-	if (blur < 0.02) col = wash(col, uv, px, w);
+	if (blur < 0.02) col = crisp(col, uv, px);
 	float cloud = texture(grain, w * 0.00015 + TIME * vec2(0.0012, 0.0004)).r * 0.72 + texture(grain, w * 0.00055 + TIME * vec2(0.0022, 0.0005)).r * 0.28;
 	col *= mix(vec3(1.0), vec3(0.76, 0.83, 0.94), smoothstep(0.46, 0.68, cloud) * clouds);
 	col = sunlight(col, uv);

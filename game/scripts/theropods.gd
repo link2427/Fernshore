@@ -141,7 +141,9 @@ static func _sail(m: DinoMesh, b: Vector3, tall: bool) -> void:
 					], 6, 6, 2)
 	# Keep these sections upright even where the dorsal margin rises steeply.
 	var first := m.points.size()
+	m.fine = false      # the rows are counted below
 	m.loft(web, 0, 16, 3)
+	m.fine = true
 	for row in (web.size() - 1) * 3 + 1:
 		var offset := first + row * 16
 		var depth := m.points[offset + 4].y - b.y - 0.093
