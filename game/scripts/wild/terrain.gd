@@ -193,6 +193,7 @@ func step(dt: float) -> void:
 		_wakes()
 	for tile: Tile in tiles.values():
 		tile.surface.visible = tile.shoreline or tile.chart != null or waterline.y > 0.0
+		if not below: tile.soil.set_shader_parameter("parched", main.mod.sky.parched())
 		if tile.canvas and tile.history != tile.canvas.specular_texture:
 			tile.history = tile.canvas.specular_texture
 			tile.soil.set_shader_parameter("history", tile.history)
@@ -287,7 +288,7 @@ func _bind_river(t: Tile, c: Vector2i) -> void:
 
 func _read_sky() -> void:
 	var world := main.island as World3
-	waterline = Vector2((world.tide + world.flood * 0.05) * 5.4, world.flood * 0.52) if world else Vector2.ZERO
+	waterline = Vector2((world.tide + world.flood * 0.05) * 5.4, world.flood * 0.52 - world.low) if world else Vector2.ZERO
 	var sky: Weather = main.mod.sky
 	climate = Vector4(Thing.chill, sky.rain, sky.fallen, sky.ash)
 	breeze = sky.wind

@@ -22,6 +22,9 @@ var info := {}
 var looked := Vector2.INF       # where this player was at the last look
 var forced := {}               # {"rain": 1.0, ...}: what somebody wants the weather to be, for tests and rules. See force()
 var memory := Memory.new()
+var reserve := 0.85            # water in the ground, pools and rivers: 0 dried up to 1 full. Rain fills it, sun and warmth empty it
+var told_reserve := 0.85
+var basin_wait := 0.0
 
 const BEGAN := 0.10            # the first morning is in the middle of spring
 const LENGTH := {"fire": 0.8, "flood": 0.5, "eruption": 0.45, "meteors": 0.3, "eclipse": 0.07, "plague": 2.0, "migration": 0.6}
@@ -107,6 +110,8 @@ func clear() -> void:
 	event = ""
 	info = {}
 	last_quarter = -1
+	reserve = 0.85
+	told_reserve = 0.85
 	memory = Memory.new()
 	Thing.burnt = Callable()
 
@@ -127,6 +132,7 @@ func _season() -> void:
 		i.chill = Thing.chill
 		i.tide = 0.011 * sin(now() * TAU * 2.0)
 		i.flood = _power("flood")
+		i.low = sinks() * 1.2
 		i.lava_rise = 0.42 * _power("eruption")
 
 func _hill(at: float, wide: float) -> float:      # how much of one season it is
@@ -139,6 +145,31 @@ func _power(name: String) -> float:
 	var t := now()
 	var long: float = maxf(0.001, info.until - info.at)
 	return clampf(minf((t - info.at) / (long * 0.18), (info.until - t) / (long * 0.25)), 0.0, 1.0)
+
+## How far pools and rivers have sunk: 0 as usual to 1 empty
+func sinks() -> float: return clampf((0.60 - reserve) / 0.60, 0.0, 1.0) * (1.0 - _power("flood"))
+## How yellow the land looks
+func parched() -> float: return smoothstep(0.62, 0.12, reserve)
+
+## The rain that falls for miles around keeps the rivers running. `t` in seconds
+func _basin(t: float) -> void:
+	var rain_in := 0.0
+	var lost := 0.0
+	var n := 0
+	for a: Actor in main.players():
+		if World3.in_cave(a.position): continue
+		for k in 5:
+			var p := a.position + (Vector2.from_angle(k * TAU / 4.0) * 9000.0 if k < 4 else Vector2.ZERO)
+			var w := weather_at(p)
+			rain_in += w.rain + 0.35 * w.snow
+			lost += 0.06 + 0.24 * clampf((temperature_in(p, w) - 6.0) / 24.0, 0.0, 1.3) * (1.0 - 0.7 * w.cloud) * (1.0 - 0.6 * main.dark())
+			n += 1
+	if n == 0: return
+	reserve = clampf(reserve + (rain_in * 1.15 - lost) / n * t / main.DAY, 0.0, 1.0)
+	if event == "flood": reserve = maxf(reserve, _power("flood"))
+	if absf(reserve - told_reserve) > 0.008:
+		told_reserve = reserve
+		main.tell_all("sky_reserve", reserve)
 
 # ------------------------------------------------------------ the weather
 ## {"rain", "snow", "fog", "storm", "dust", "heat", "ash", "cloud": 0 to 1, "wind": Vector2}
@@ -475,6 +506,10 @@ static func _smoke() -> CPUParticles2D:
 	return s
 
 func host_step(dt: float) -> void:
+	basin_wait += dt
+	if basin_wait >= 3.0:
+		_basin(basin_wait)
+		basin_wait = 0.0
 	step_wait -= dt
 	if step_wait <= 0.0:
 		step_wait = 2.0
@@ -508,6 +543,7 @@ func told(what: String, d: Variant) -> bool:
 			info = d[1]
 			return false      # other modules want to know as well
 		"sky_force": forced = d
+		"sky_reserve": reserve = d
 		"sky_fire":
 			for c: Vector2i in d[0]:
 				burning[c] = 11.0 + absi(hash(c)) % 9
@@ -550,7 +586,7 @@ func _draw_over() -> void:
 		over.draw_polyline(pts, Color(0.6, 0.75, 1.0, 0.45 * b[1] / 0.28), 11.0)
 		over.draw_polyline(pts, Color(1, 1, 1, b[1] / 0.28), 3.0)
 
-func save_world() -> Variant: return {"year": year, "event": event, "info": info, "burning": burning, "memory": memory.pack(), "forced": forced, "fallen": fallen}
+func save_world() -> Variant: return {"year": year, "event": event, "info": info, "burning": burning, "memory": memory.pack(), "forced": forced, "fallen": fallen, "reserve": reserve}
 func load_world(d: Variant) -> void:
 	year = d.get("year", 24.0)
 	event = d.get("event", "")
@@ -558,6 +594,8 @@ func load_world(d: Variant) -> void:
 	burning = d.get("burning", {}).duplicate()
 	forced = d.get("forced", {})
 	fallen = d.get("fallen", 0.0)
+	reserve = d.get("reserve", 0.85)
+	told_reserve = reserve
 	memory.unpack(d.get("memory", {}))
 func world_for(_a: Actor) -> Variant: return save_world()
 func world_got(d: Variant) -> void: load_world(d)

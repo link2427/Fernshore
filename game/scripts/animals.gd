@@ -114,6 +114,10 @@ func _settle(slot: String, at: Vector2, places: Dictionary, winter: bool, cold: 
 	if s.has("hunts") or s.temper == "scavenge": fit *= lerpf(0.6, 1.0, minf(1.0, danger()))
 	var gentle: bool = s.temper == "flee" or slot == "longshade"
 	if not gentle and main.days <= 1 and at.distance_to(main.island.start) < 2600.0 and slot != "duskrunner": fit *= 0.4
+	if not first and not cave:      # the land feeds only so many: the hunters follow the hunted
+		var food: float = main.mod.nature.plenty(at)
+		if s.eats == "plants": fit *= lerpf(0.1, 1.0, food)
+		elif s.has("hunts"): fit *= lerpf(1.0, 0.35, hunger_of(at)) * lerpf(0.5, 1.0, food)
 	if fit <= 0.0: return
 	var want := roundi(capacity * fit * people_of(k, at))
 	var there := count(k, at)
@@ -1467,7 +1471,9 @@ func _graze(a: Actor, from: Vector2, loose: float) -> bool:
 		a.face(main.island.things[leaves].pos - a.position)
 		m.do = "browse"
 		m["for"] = rng.randf_range(4.0, 8.0)
-		m.full = minf(180.0, m.full + 2.0 * m["for"])
+		var size := sqrt(s.mass / 2.0) * float(a.traits.get("size", 1.0))
+		m.full = minf(180.0, m.full + main.mod.nature.browse(leaves, 0.016 * m["for"] * size) * GRASS_FOOD / size)
+		m.wet = minf(100.0, m.wet + 0.4 * m["for"])      # there is water in green leaves
 		calls.say(a, "feeding")
 		pose(a, 0 if high else 3)
 		return true
@@ -1503,7 +1509,7 @@ func _leaves(a: Actor) -> int:      # a tree or bush it can reach, 0 for none
 	var reach: float = 28.0 + wide(a) * (2.3 if high else 1.0)
 	for id: int in main.island.near(a.position, reach):
 		var th: Dictionary = main.island.things[id]
-		if th.left <= 0: continue
+		if th.left <= 0 or main.mod.nature.leaf_of(id) < 0.2: continue
 		if high and th.kind in ["tree", "bamboo"]: return id
 		if not high and th.kind in ["bush", "reed", "bamboo"]: return id
 	return 0
@@ -1513,7 +1519,9 @@ func bite(a: Actor, secs: float) -> void:
 	var m := a.mind
 	var big: float = sqrt(Species.of(a.kind).mass / 2.0) * a.traits.get("size", 1.0)
 	var got: float = main.mod.nature.graze(a.position, 0.024 * secs * big)
-	if got < 0.012 * secs * big and _leaves(a) != 0: got = maxf(got, 0.016 * secs * big)
+	if got < 0.012 * secs * big:
+		var leaves := _leaves(a)
+		if leaves != 0: got += main.mod.nature.browse(leaves, 0.016 * secs * big - got)
 	m.full = minf(180.0, m.full + got * GRASS_FOOD / big)
 	if rng.randf() < 0.4: main.mod.nature.feed(a.position, 0.010 * big)
 
@@ -1588,7 +1596,7 @@ func _drink(a: Actor) -> bool:
 	if not m.has("well") or m.get("well_for", 0.0) <= 0.0:
 		var best := _river_bank(a)
 		var q: Vector3 = main.island.pond_near(a.position)
-		if q != Vector3.INF and a.position.distance_to(Vector2(q.x, q.y)) < minf(a.position.distance_to(best), 2600.0): best = Vector2(q.x, q.y)
+		if q != Vector3.INF and main.island.can_drink(Vector2(q.x, q.y)) and a.position.distance_to(Vector2(q.x, q.y)) < minf(a.position.distance_to(best), 2600.0): best = Vector2(q.x, q.y)
 		for i in 16:
 			var p := a.position + Vector2.from_angle(TAU * i / 16.0) * 650.0
 			if main.island.can_drink(p) and (best == Vector2.INF or a.position.distance_to(best) > 650.0): best = p
@@ -1601,13 +1609,31 @@ func _drink(a: Actor) -> bool:
 		m["well_far"] = a.position.distance_to(best) if best != Vector2.INF else INF
 		m["well"] = best
 		m["well_for"] = 30.0
-		if best == Vector2.INF: m.wet = 60.0      # none near: dew will have to do
+		if best == Vector2.INF:
+			if main.mod.sky.reserve > 0.6: m.wet = 60.0      # dew and puddles will do while the land is wet
+			else: best = _trek(a)
 	m.well_for -= 0.4
 	if m.well == Vector2.INF: return false
 	m.do = "go"
 	m.to = m.well
 	m.pace = Species.of(a.kind).walk * 1.3
 	return true
+
+## No water in sight: it leaves the place it lived in and keeps to one direction until it finds some
+func _trek(a: Actor) -> Vector2:
+	var m := a.mind
+	for i in 48:
+		var p := a.position + Vector2.from_angle(i * 2.4) * (1500.0 + i * 70.0)
+		if main.island.can_drink(p) and main.island.walkable(p):
+			m.home = p
+			return p
+	var way := float(hash(m.herd if m.herd != 0 else a.id) % 628) / 100.0
+	for turn: float in [0.0, 0.8, -0.8, 1.6, -1.6, PI]:
+		var p := a.position + Vector2.from_angle(way + turn) * 900.0
+		if main.island.walkable(p):
+			m.home = p
+			return p
+	return Vector2.INF
 
 func _duel(a: Actor, b: Actor) -> void:
 	for k: Array in [[a, b], [b, a]]:

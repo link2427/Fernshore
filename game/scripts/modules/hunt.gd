@@ -823,6 +823,7 @@ func _breed() -> void:
 	var spring: bool = main.mod.sky.season == Weather.SPRING
 	for a: Actor in main.actors.values():
 		if a.kind == "player" or a.dead or a.mind.is_empty() or a.mind.male or a.mind.age < Species.GROWN or a.mind.mated > 0.0 or a.mind.panic > 0.0 or a.mind.full < 40.0 or a.mind.wet < 40.0 or a.mind.age > Species.OLD * 0.9: continue
+		if main.mod.sky.reserve < 0.3 and animals.rng.randf() > main.mod.sky.reserve * 3.0: continue      # few are born in a drought
 		var s := Species.of(a.kind)
 		if not s.has("young") or s.temper == "ambush" or animals.rng.randf() > (0.10 if spring else 0.025) * s.get("nests", 1.0): continue
 		var mate := animals.near(a.position, 600.0).filter(func(b: Actor) -> bool: return b.kind == a.kind and not b.dead and b.mind.male and b.mind.age > Species.GROWN and b.mind.tame.get("owner", "") == a.mind.tame.get("owner", ""))

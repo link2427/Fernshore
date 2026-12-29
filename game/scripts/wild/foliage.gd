@@ -90,6 +90,7 @@ func step(dt: float) -> void:
 		mat.set_shader_parameter("wind", Vector2.ZERO if stand.underground else sky.wind)
 		mat.set_shader_parameter("elapsed", elapsed)
 		mat.set_shader_parameter("season", Vector2.ZERO if stand.underground else season)
+		mat.set_shader_parameter("parched", 0.0 if stand.underground else main.mod.sky.parched())
 		mat.set_shader_parameter("count", count)
 		mat.set_shader_parameter("walkers", walkers)
 		mat.set_shader_parameter("impact", impact)
@@ -269,7 +270,7 @@ func _colonies(s: Stand, points: PackedFloat32Array) -> void:
 func _stage(id: int, t: Dictionary, spot: Thing) -> int:
 	# Scenery adds Thing nodes in batches. Acquire the final biome tint
 	# when its node arrives even if the amount of growth stayed the same.
-	var flags := roundi(spot.dry * 12.0) if spot else 50
+	var flags := roundi(spot.dry * 16.0) if spot else 50
 	if t.kind == "tree" and main.island.felled(id): flags += 20
 	return t.left * 100 + flags
 
@@ -301,7 +302,7 @@ func _fetch(s: Stand, c: Vector2i) -> void:
 		var key := _key(t, look, main.island.felled(id))
 		if key.is_empty() or not PLANTS.has_meta(key): continue
 		if not groups.has(key): groups[key] = PackedFloat32Array()
-		var tint := spot.art.modulate if spot else Color.WHITE
+		var tint := spot.own_colour if spot else Color.WHITE
 		var b: int = t.get("biome", -1)
 		var size := 0.9 + (look % 29) / 100.0
 		var spread := 1.0
@@ -324,7 +325,7 @@ func _fetch(s: Stand, c: Vector2i) -> void:
 		var angle := TAU * (look % 991) / 991.0
 		var y: float = land.y_at(t.pos) - 0.031 if t.kind == "cave_fish" else land.floor_at(t.pos)
 		var flattens: bool = t.left <= 0 or t.kind in ["tuft", "bush", "reed", "bamboo", "mushroom"] or t.kind.begins_with("herb_")
-		_append(groups[key], t.pos, y, size, angle, tint, 0.0 if s.underground else t.climate, flattens, spread)
+		_append(groups[key], t.pos, y, size, angle, tint, 0.0 if s.underground else t.climate, flattens, spread, 1 + roundi(16.0 * spot.dry) if spot and Nature.is_plant(t.kind) else 0)
 		var r := 0.59
 		if t.kind == "tree":
 			if t.left > 0: shade.append(Vector4(t.pos.x, t.pos.y, 2.13 * size, 0.29))
@@ -415,11 +416,13 @@ func _key(t: Dictionary, look: int, felled := false) -> String:
 ## GL needs an explicit instance colour when using custom data. Keep white
 ## between the three transform rows and the four custom floats.
 ## The half-scale colour leaves room for warm, over-white biome tints.
-func _append(rows: PackedFloat32Array, p: Vector2, height: float, size: float, angle: float, tint: Color, climate: float, flattens := false, spread := 1.0) -> void:
+## Red and green also carry how far this plant has withered, 1 fresh to 17 dead, above the colour.
+## 0 is ground cover, which follows the drought of the land.
+func _append(rows: PackedFloat32Array, p: Vector2, height: float, size: float, angle: float, tint: Color, climate: float, flattens := false, spread := 1.0, wither := 0) -> void:
 	var x := cos(angle) * size * spread
 	var z := sin(angle) * size * spread
 	rows.append_array([x, 0.0, z, p.x / METRE, 0.0, size, 0.0, height, -z, 0.0, x, p.y / METRE,
-		1.0, 1.0, 1.0, 1.0, tint.r * 0.5, tint.g * 0.5, tint.b * 0.5, clampf(climate, -0.99, 0.99) * 0.25 + (0.75 if flattens else 0.25)])
+		1.0, 1.0, 1.0, 1.0, minf(tint.r * 0.5, 0.95) + (wither >> 1), minf(tint.g * 0.5, 0.95) + (wither & 1), tint.b * 0.5, clampf(climate, -0.99, 0.99) * 0.25 + (0.75 if flattens else 0.25)])
 
 func _batch(s: Stand, key: String, rows: PackedFloat32Array, shadow := true, current: MultiMeshInstance3D = null) -> MultiMeshInstance3D:
 	if not current:

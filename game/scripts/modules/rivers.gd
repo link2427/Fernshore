@@ -88,7 +88,7 @@ func host_tick() -> void:
 		return
 	if now - past < 0.96: return
 	var sky: Weather = main.mod.sky
-	flow.step(now - past, sky.season, 0.0, sky._power("flood"), sky.weather_at)
+	flow.step(now - past, sky.season, 0.0, sky._power("flood") - sky.sinks() * 1.15, sky.weather_at)
 	past = now
 	send_wait -= 1.0
 	if send_wait <= 0.0:

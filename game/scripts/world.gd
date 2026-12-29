@@ -65,7 +65,8 @@ func _pool(c: Vector2i) -> Array[Vector3]:
 
 func ponds_of(c: Vector2i) -> Array[Vector3]: return _pool(Vector2i((Vector2(c) * CHUNK / POOL).floor()))
 
-func in_pond(p: Vector2, margin: float) -> bool:
+func in_pond(p: Vector2, margin: float, sunk := 0.0) -> bool:
+	if sunk >= 1.0: return false
 	var c := Vector2i((p / POOL).floor())
 	pools_lock.lock()
 	var here: Variant = pools.get(c)
@@ -77,7 +78,7 @@ func in_pond(p: Vector2, margin: float) -> bool:
 		pools_lock.unlock()
 	for q: Vector3 in here:
 		var d := p - Vector2(q.x, q.y)
-		if d.length() < q.z * (1.0 + 0.14 * sin(d.angle() * 3.0 + q.x)) + margin: return true
+		if d.length() < q.z * (1.0 + 0.14 * sin(d.angle() * 3.0 + q.x)) * (1.0 - sunk) + margin: return true
 	return false
 
 func natural_drink(p: Vector2) -> bool:

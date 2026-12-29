@@ -29,6 +29,7 @@ const ODDS := {
 	BAMBOO: [0.52, 0.08, 0.14, 0.04], VOLCANO: [0.045, 0.0, 0.02, 0.26], SPRINGS: [0.07, 0.06, 0.16, 0.10],
 }
 const MAIN := 98000.0         # from the middle of the main island to its coast, more or less
+const DEPTH := 1.15           # metres in the middle of a pool, as in art/wild_land_height.gdshaderinc
 const FACE := 84.0            # how much of the screen a cliff of one level takes
 const WAY_UP := 0.075         # where the noise `paths` is this close to 0, a cliff is a slope one can walk
 const FINE := 71              # relief, biomes and lava: samples along each side, RIM units past the chunk's edge
@@ -63,6 +64,7 @@ var extra := {}               # biome number -> [[kind, odds, least climate, mos
 # set by the sky, the same everywhere. They move the water, the ice and the lava
 var tide := 0.0
 var flood := 0.0
+var low := 0.0                 # metres that rivers, pools and bogs have sunk in a drought: see sky.gd
 var chill := 0.0              # added to the climate by the season
 var lava_rise := 0.0
 
@@ -257,8 +259,9 @@ func natural_ground(p: Vector2) -> int:
 	var g := SAND if h < 0.09 else GRASS
 	if h < -0.1: g = DEEP
 	elif h < 0.0: g = SHALLOW
-	elif in_pond(p, 0.0): g = POND
-	elif river(p) + flood * 0.6 > 0.0 or bog(p) + flood * 0.3 > 0.0: g = RIVER
+	elif in_pond(p, 0.0, low / DEPTH): g = POND
+	elif river(p) + flood * 0.6 - low / DEPTH > 0.0 or bog(p) + flood * 0.3 - low / DEPTH > 0.0: g = RIVER
+	elif low > 0.0 and (river(p) > 0.0 or bog(p) > 0.0 or in_pond(p, 0.0)): g = SAND      # the bed lies dry
 	elif g == GRASS and wood(p) > 0.08: g = FOREST
 	return SAND if g in [DEEP, SHALLOW, POND, RIVER] and frozen(p) else g
 
@@ -275,7 +278,10 @@ func blocked(p: Vector2) -> bool:
 func natural_drink(p: Vector2) -> bool:
 	if in_cave(p): return Island.cave.wet(p) > -0.2
 	if biome(p) == "tar": return false
-	return super(p) or bog(p) > -0.1
+	if low <= 0.0: return super(p) or bog(p) > -0.1
+	var sunk := low / DEPTH
+	if in_pond(p, 26.0, sunk) or river(p) > sunk - 0.3 * maxf(0.0, 1.0 - sunk) or bog(p) > sunk - 0.1 * maxf(0.0, 1.0 - sunk): return true
+	return inland(p) > 9000.0 and height(p) < 0.02      # the great lakes last
 
 func burns(p: Vector2) -> bool:
 	return Island.cave.land(p) == "cave_lava" if in_cave(p) else lava(p) + lava_rise > 0.0

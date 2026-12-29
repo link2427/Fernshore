@@ -1,0 +1,163 @@
+extends "res://tests/stride.gd"
+## A short film of the game, to show what is new. Not a test. Godot writes it with --write-movie.
+## --bot=film:run and --bot=film:drought
+
+var caption: Label
+var numbers: Label
+
+func clear_eyes() -> void:      # the one who watches is dead, so that nothing runs from them: without the look of it
+	for k: String in ["gone", "low", "fear"]: main.mod.fx.look.set_shader_parameter(k, 0.0)
+
+## Open ground, where feet can be seen
+func open_field() -> Vector2:
+	for want: String in ["beach", "badlands", "plains"]:
+		for i in 4000:
+			var p: Vector2 = main.island.start + Vector2.from_angle(i * 2.4) * (300.0 + i * 6.0)
+			var free := true
+			for x in range(-3, 9):
+				for y in range(-4, 6):
+					var q := p + Vector2(x, y) * 60.0
+					if not main.island.walkable(q) or main.island.biome(q) != want: free = false
+				if not free: break
+			if not free: continue
+			for x in range(-1, 3): for y in range(-1, 2):
+				for id: int in main.island.near(p + Vector2(x * 260, y * 260), 230.0): if main.island.things[id].kind != "tuft": main.island.unsow(id)
+			print("[film] ", want, " ", p)
+			return p
+	return meadow()
+
+func titles() -> void:
+	RenderingServer.frame_pre_draw.connect(clear_eyes)
+	var layer := CanvasLayer.new()
+	layer.layer = 90
+	add_child(layer)
+	for i in 2:
+		var l := Label.new()
+		l.add_theme_font_size_override("font_size", 34 if i == 0 else 24)
+		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		l.add_theme_constant_override("outline_size", 9)
+		l.position = Vector2(44, 34 if i == 0 else 84)
+		layer.add_child(l)
+		if i == 0: caption = l
+		else: numbers = l
+
+func look_at_place(p: Vector2, close: float) -> void:
+	main.me.position = p
+	main.me.goal = p
+	main.camera.position = p
+	main.zoom = close
+	main.camera.zoom = Vector2.ONE * close
+
+func run() -> void:
+	ready_field()
+	var spot := open_field()
+	titles()
+	main.hud.game.hide()
+	main.me.hide()
+	main.animals.refill = 1e9
+	main.me.dead = true
+	main.me.back = 1e9
+	look_at_place(spot, 2.0)
+	main.set_process(true)
+	caption.text = ""
+	await wait(3.0)
+	main.set_process(false)
+	var dt := 1.0 / 30.0
+	caption.text = "Running, turning and stopping now take effort"
+	var prey := put("bellower", spot + Vector2(40, 0))
+	var pack := []
+	for i in 3: pack.append(put("duskrunner", spot + Vector2(-90 - i * 34, -34 + i * 32)))
+	var way := 0.0
+	for i in 270:
+		way = 0.0 if i < 60 else 1.5 if i < 120 else PI if i < 185 else -1.7
+		if i < 230: tick(prey, Vector2.from_angle(way), 95.0, dt)
+		else: tick(prey, Vector2.ZERO, 0.0, dt)
+		for k in 3:
+			var b: Actor = pack[k]
+			b.mind.do = "chase"
+			var to: Vector2 = prey.position + Vector2.from_angle(prey.view + PI + (k - 1) * 0.8) * (64.0 + 14.0 * k)
+			tick(b, to - b.position if i < 235 else Vector2.ZERO, clampf(b.position.distance_to(to) * 2.4, 30.0, 104.0), dt)
+		look_at_place(main.me.position.lerp(prey.position + Vector2(0, 10), 0.10), 2.0)
+		main.wild.set_process(true)
+		await get_tree().process_frame
+	for a: Actor in pack + [prey]: main.drop_actor(a.id)
+	caption.text = "Heavy ones need longer to start, turn and stop"
+	var king := put("old_king", spot + Vector2(-60, 40))
+	look_at_place(king.position, 1.25)
+	for i in 250:
+		var s := Species.of("old_king")
+		var go := i > 15 and i < 205
+		tick(king, Vector2.RIGHT if i < 95 else Vector2(-0.8, 1.0) if i < 165 else Vector2(-1, -0.3) if go else Vector2.ZERO, s.walk * 1.4 if i < 50 else s.run, dt)
+		if not go: king.moving = king.mind.v > 0.0
+		look_at_place(main.me.position.lerp(king.position, 0.12), 1.25)
+		await get_tree().process_frame
+	print("[film] failures: 0")
+	get_tree().quit()
+
+func drought() -> void:
+	main.host_game("Hosty", 4242)
+	titles()
+	var sky: Weather = main.mod.sky
+	var n: Nature = main.mod.nature
+	main.hud.game.hide()
+	main.me.hide()
+	main.me.dead = true
+	main.me.back = 1e9
+	for a: Actor in main.actors.values(): if a != main.me: main.drop_actor(a.id)
+	main.animals.refill = 1e9
+	var q: Vector3 = main.island.pond_near(main.island.start)
+	var mid := Vector2(q.x, q.y)
+	sky.forced = {"rain": 0.0, "snow": 0.0, "storm": 0.0, "fog": 0.0, "cloud": 0.0, "dust": 0.0}
+	sky.reserve = 0.72
+	look_at_place(mid + Vector2(0, 20), 1.25)
+	main.clock = 0.42
+	caption.text = ""
+	await wait(4.0)
+	n._round()
+	for c: Vector2i in n.active: n.cell(c)
+	var herd := []
+	for i in 9:
+		var kind: String = ["fernback", "bellower", "fernback"][i % 3]
+		var p := mid + Vector2.from_angle(i * 0.7) * (q.z + 60.0 + 22.0 * (i % 3))
+		if not main.island.walkable(p): continue
+		var a: Actor = main.animals.make(kind, p, 4.0)
+		a.mind.home = p
+		a.mind.herd = 5 + i % 3
+		a.mind.wet = 34.0 + 7.0 * i
+		a.mind.full = 30.0 + 10.0 * i
+		a.mind.rest = 100.0
+		herd.append(a)
+	var days := 0.0
+	for i in 30 * 37:
+		main.clock = 0.42 + 0.06 * sin(i * 0.004)
+		var step := 7.5 if i > 60 else 1.0
+		if i == 700:
+			sky.forced = {"rain": 0.9, "snow": 0.0, "storm": 0.0, "fog": 0.0}
+			main.animals.refill = 0.0
+		if i == 930: sky.forced = {"rain": 0.0, "snow": 0.0, "storm": 0.0, "fog": 0.0, "cloud": 0.1}
+		days += step / main.DAY
+		sky._basin(step)
+		n.host_step(step)
+		var alive := 0
+		for a: Actor in herd:
+			if not is_instance_valid(a) or a.dead: continue
+			alive += 1
+			var m := a.mind
+			m.rest = 100.0
+			var fast := 1.7 if i > 60 else 0.0
+			m.full = maxf(-125.0, m.full - fast * 0.25)
+			m.wet = maxf(0.0, m.wet - fast * 0.11)
+			if m.full <= -120.0 or m.wet <= 0.0: a.hp -= fast * 0.0036 * Species.of(a.kind).hp
+		var green := 0.0
+		var many := 0
+		for id: int in n.life:
+			if main.island.things.has(id) and main.island.things[id].kind != "tree" and main.island.things[id].pos.distance_to(mid) < 900.0:
+				green += n.life[id][1]
+				many += 1
+		caption.text = "Life around the pool" if i < 60 else "No rain" if i < 330 else "The pool dries up and the plants lose their leaves" if i < 520 else "Then the animals go hungry and thirsty" if i < 700 else "Rain brings back the water and the plants"
+		numbers.text = "Day %d    Water %d%%    Leaves %d%%    Animals %d" % [1 + int(days), roundi(sky.reserve * 100.0), roundi(100.0 * green / maxi(1, many)), alive]
+		if OS.has_environment("SHOTS") and i % 70 == 10: get_viewport().get_texture().get_image().save_png("user://dry_%04d.png" % i)
+		look_at_place(mid + Vector2(0, 20), 1.25)
+		await get_tree().process_frame
+	print("[film] ", days, " failures: 0")
+	get_tree().quit()

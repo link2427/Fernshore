@@ -188,7 +188,7 @@ func change(n: int) -> void:
 	shadow.scale *= size
 	if motion: motion.rest_scale = art.scale
 
-func tint() -> void: if dry > 0.0 or art.modulate != own_colour: art.modulate = own_colour * Color.WHITE.lerp(Color(1.25, 0.92, 0.55), dry * (0.4 if kind == "tree" else 0.85))
+func tint() -> void: if dry > 0.0 or art.modulate != own_colour: art.modulate = own_colour * Color.WHITE.lerp(Color(1.25, 0.92, 0.55), dry * (0.7 if kind == "tree" else 0.85))
 
 func _process(dt: float) -> void:
 	flick += dt

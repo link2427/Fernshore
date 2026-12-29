@@ -145,7 +145,7 @@ func step(dt: float, season: int, rain: float, flood := 0.0, weather_at := Calla
 	if dt <= 0.0 or cells.is_empty(): return
 	season = clampi(season, 0, 3)
 	rain = clampf(rain, 0.0, 1.0)
-	var stage: float = STAGE[season] + clampf(flood, 0.0, 1.0) * 0.62
+	var stage: float = maxf(0.03, STAGE[season] + clampf(flood, -1.3, 1.0) * 0.62)      # below 0 in a drought
 	var showers := {}
 	for c: Vector2i in cells:
 		var a: Dictionary = cells[c]

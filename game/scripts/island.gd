@@ -73,10 +73,11 @@ func cliff(_p: Vector2) -> int: return 0      # 0 no cliff, 1 a face, 2 another 
 func burns(_p: Vector2) -> bool: return false
 func frozen(_p: Vector2) -> bool: return false
 
-func in_pond(p: Vector2, margin: float) -> bool:
+func in_pond(p: Vector2, margin: float, sunk := 0.0) -> bool:      # sunk: how much of its depth has dried up
+	if sunk >= 1.0: return false
 	for q in ponds:
 		var d := p - Vector2(q.x, q.y)
-		if d.length() < q.z * (1.0 + 0.14 * sin(d.angle() * 3.0 + q.x)) + margin: return true
+		if d.length() < q.z * (1.0 + 0.14 * sin(d.angle() * 3.0 + q.x)) * (1.0 - sunk) + margin: return true
 	return false
 
 func walkable(p: Vector2) -> bool:

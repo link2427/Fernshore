@@ -4,6 +4,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "wild_land_height.gdshaderinc"
 #include "res://art/surface.gdshaderinc"
 
+uniform float parched = 0.0; // 0 green to 1 after a long drought
 uniform sampler2D grass : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D litter : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D sand : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
@@ -81,6 +82,11 @@ void fragment() {
 	g *= (1.02 + broad * 0.52 + patch * 0.24) * mix(vec3(1.0), vec3(0.93, 1.13, 0.88), seasons.x);
 	float dryness = smoothstep(-0.06, 0.32, broad + moss * 0.58 + seasons.y * 0.14 - seasons.x * 0.11);
 	g *= mix(vec3(1.0), vec3(1.17, 1.045, 0.92), dryness);
+	// Without rain the turf yellows, bleaches to straw and opens on pale, dusty earth
+	float thirst = clamp(parched * 1.25 + (moss * 0.5 + broad * 0.4) * parched, 0.0, 1.0);
+	float turf_l = dot(g, vec3(0.42, 0.48, 0.1));
+	g = mix(g, vec3(1.27, 1.13, 0.52) * turf_l, smoothstep(0.05, 0.5, thirst) * 0.9);
+	g = mix(g, vec3(1.42, 1.17, 0.78) * turf_l * 1.12, smoothstep(0.45, 0.95, thirst));
 	g = mix(g, vec3(1.32, 1.02, 0.62) * dot(g, vec3(0.42, 0.48, 0.1)), seasons.z * 0.62);
 	g = mix(g, g * vec3(1.49, 1.13, 0.91), 1.0 - smoothstep(-0.48, -0.13, data.a + moss * 0.18));
 	l *= (1.15 + patch * 0.5) * mix(vec3(1.0), vec3(1.55, 1.04, 0.72), seasons.z);
@@ -119,6 +125,7 @@ void fragment() {
 	c = mix(c, r * vec3(0.55, 0.5, 0.51) * (0.92 + patch * 0.57 - seam * 0.26), hot);
 	vec3 mineral = mix(s * vec3(1.05, 1.15, 1.25), vec3(0.85, 0.52, 0.19), smoothstep(-0.69, -0.34, bank));
 	mineral = mix(mineral, vec3(0.53, 0.22, 0.09), smoothstep(-0.29, -0.11, bank));
+	// (dry beds and bare earth come after the survey below)
 	c = mix(c, mineral * (0.96 + grit * 0.27), springs * smoothstep(-1.0, -0.6, bank));
 	vec3 shelf = texture(cells, m.yx / 35.0 + vec2(grit, patch) * 0.05).rgb;
 	float fissure = 1.0 - smoothstep(0.008, 0.068, shelf.r);
@@ -155,6 +162,33 @@ void fragment() {
 		vec3 alluvium = mix(dug, s * vec3(0.89, 0.81, 0.72), smoothstep(0.015, 0.18, cut.b));
 		c = mix(c, alluvium, exposed * 0.94);
 		detail = mix(detail, clay_bed.detail, exposed);
+	}
+	// Earth that has dried out: lighter as the water leaves it, dusty, then split into plates.
+	// The beds of pools and rivers crack deepest; a dark wet rim follows the last water down.
+	if (parched > 0.0 || waterline.y < -0.01) {
+		float bed = smoothstep(-0.16, 0.12, data.b + patch * 0.10) * step(0.5, 1.0 - salt - tar - hot - glacier);
+		if (surveyed) bed = max(bed, smoothstep(0.2, 0.7, texture(river_bed, survey_uv(UV)).a));
+		float bared = bed * smoothstep(0.0, 0.05, -depth);
+		float since = bared * smoothstep(0.05, 0.42, -depth + parched * 0.16); // how long it has lain dry
+		float open_ground = smoothstep(0.42, 1.0, parched + moss * 0.75 + broad * 0.5) * parched * strand * (1.0 - face) * (1.0 - bed) * (1.0 - badlands - salt - hot - glacier);
+		vec2 warp = vec2(patch, grit) * 0.09;
+		vec3 big = texture(cells, m / 6.4 + warp).rgb;
+		vec3 small = texture(cells, m.yx / 2.9 + warp.yx).rgb;
+		float wide = mix(0.02, 0.085, since);
+		float split = 1.0 - smoothstep(wide * 0.35, wide, big.r);
+		split = max(split, 0.62 * (1.0 - smoothstep(0.0, 0.05, small.r)) * smoothstep(0.3, 0.9, since));
+		float plate = 0.93 + (big.g - 0.5) * 0.16 + smoothstep(0.03, 0.22, big.r) * 0.08; // the edges curl up and catch dust
+		vec3 wet_mud = vec3(0.23, 0.185, 0.14) * (0.85 + l.g * 0.7 + grain * 0.22);
+		vec3 dry_mud = vec3(0.60, 0.51, 0.40) * (0.80 + s.g * 0.30 + grain * 0.20 + patch * 0.22) * plate;
+		c = mix(c, mix(wet_mud, dry_mud, since), bared * 0.94);
+		c *= 1.0 - bared * split * smoothstep(0.12, 0.6, since) * 0.66;
+		vec3 dust = vec3(0.63, 0.51, 0.37) * (0.78 + s.g * 0.34 + grain * 0.24 + grit * 0.18);
+		float hair = 1.0 - smoothstep(0.008, 0.042, big.r + grain * 0.02);
+		c = mix(c, dust * (1.0 - hair * 0.46 * smoothstep(0.6, 1.0, parched)), open_ground * 0.82);
+		// Fallen leaves gather below the trees, and dark drops soak in when it rains at last
+		c = mix(c, l * vec3(1.62, 1.18, 0.74), wooded * parched * (1.0 - bed) * (1.0 - face) * 0.55);
+		c *= 1.0 - (open_ground + bared) * climate.y * smoothstep(-0.12, 0.10, grain + climate.y * 0.16) * 0.42;
+		detail = mix(detail, clay_bed.detail, max(bared, open_ground * 0.7));
 	}
 	float lie = smoothstep(0.42, 0.86, up.y + grit * 0.2) * (1.0 - hot - springs) * (1.0 - tread * 0.78);
 	float snow = smoothstep(0.33, 0.44, cold) * lie * (1.0 - glacier * 0.75) * smoothstep(0.005, 0.069, h);

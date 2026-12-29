@@ -13,6 +13,7 @@ uniform vec2 corner;
 uniform vec2 wind;
 uniform vec4 weather; // season cold, rain, fresh snow or ash, ash
 uniform vec2 season; // spring and autumn
+uniform float parched = 0.0; // the ground cover turns to straw in a drought
 uniform float elapsed;
 uniform vec3 eye;
 uniform int count;
@@ -25,6 +26,17 @@ varying float cold;
 varying float ash;
 varying float reveal;
 varying vec3 tone;
+varying flat float gone; // above 0 this leaf has fallen
+
+float chance(vec3 p) { return fract(sin(dot(p, vec3(12.99, 78.23, 37.72))) * 43758.5); }
+
+// A leaf without water goes from green to yellow, brown and at last grey
+vec3 withered(vec3 c, float w) {
+	float l = dot(c, vec3(0.36, 0.55, 0.09));
+	c = mix(c, vec3(1.42, 1.20, 0.40) * l, smoothstep(0.06, 0.40, w) * 0.86);
+	c = mix(c, vec3(1.46, 0.98, 0.56) * (l * 0.95 + 0.022), smoothstep(0.38, 0.70, w));
+	return mix(c, vec3(1.18, 0.98, 0.78) * (l * 0.80 + 0.045), smoothstep(0.76, 1.0, w) * 0.85);
+}
 
 void vertex() {
 	vec3 root = MODEL_MATRIX[3].xyz;
@@ -34,6 +46,28 @@ void vertex() {
 	bool grass = mode > 0.55 && mode < 0.8;
 	bool leaf = mode > 0.24 && mode < 0.8;
 	bool wood = mode < 0.06;
+	// How far this plant is gone, and this leaf of it: they do not all go at once
+	vec2 above = floor(INSTANCE_CUSTOM.rg);
+	float step_of = above.x * 2.0 + above.y;
+	float patchy = textureLod(noise_tex, root.xz * 0.043, 0.0).r - 0.5;
+	float w = step_of > 0.5 ? (step_of - 1.0) / 16.0 : clamp(parched * (1.0 + patchy * 0.9) * 0.94, 0.0, 1.0);
+	float own = chance(floor(local * (grass ? 9.0 : 4.6)) + floor(root * 3.0));
+	float dying = clamp(w + (own - 0.5) * 1.5 * w * (1.0 - w) + (grass ? 0.16 : 0.05) * w * (1.0 - w) * 4.0 * min(1.0, h), 0.0, 1.0);
+	gone = leaf ? smoothstep(0.42, 1.0, w) * (grass ? 0.62 : 0.93) - own : -1.0;
+	if (mode > 0.68 && mode < 0.8 && h > 1.6) gone = smoothstep(0.12, 0.55, w) * 1.02 - own; // blossom falls first
+	if (leaf && w > 0.0) {
+		vec2 out_ = local.xz;
+		float limp = smoothstep(0.08, 0.85, dying);
+		if (h > 1.6) {
+			VERTEX.y -= limp * min(0.55, 0.05 + dot(out_, out_) * 0.07); // the crown hangs
+			VERTEX.xz -= out_ * limp * 0.09;
+		} else {
+			// Stems bend over under their own tips, then shrivel
+			VERTEX.y = root.y + h * (1.0 - limp * (0.30 + 0.24 * own));
+			VERTEX.xz += out_ * limp * 0.16 * min(1.0, h * 2.0) - out_ * smoothstep(0.7, 1.0, w) * 0.26;
+			VERTEX.xz += vec2(own - 0.5, fract(own * 7.0) - 0.5) * limp * 0.16 * min(1.0, h);
+		}
+	}
 	float soft = grass ? min(1.0, h * 2.6) : min(1.0, h);
 	vec2 uv = (root.xz - corner) * (26.0 / 800.0);
 	vec2 memory = textureLod(history, uv, 0.0).rg;
@@ -95,7 +129,7 @@ void vertex() {
 		}
 	}
 	cold = fract(INSTANCE_CUSTOM.a * 2.0) * 2.0 - 1.0 + weather.x;
-	vec3 tint = INSTANCE_CUSTOM.rgb * 2.0;
+	vec3 tint = vec3(fract(INSTANCE_CUSTOM.rg), INSTANCE_CUSTOM.b) * 2.0;
 	float age_colour = mode > 0.37 && mode < 0.51 ? 1.0 : grass ? 0.5 : 0.06;
 	vec3 col = COLOR.rgb * tint;
 	if (grass) col *= 0.57 + 0.16 * shade.r;
@@ -110,10 +144,13 @@ void vertex() {
 		vec3 autumn = mix(vec3(1.64, 0.78, 0.32), vec3(1.72, 1.29, 0.34), variant);
 		col = mix(col, autumn * dot(col, vec3(0.36, 0.55, 0.09)), season.y * age_colour);
 	}
+	if (leaf) col = withered(col, dying);
+	else if (wood) col = mix(col, vec3(dot(col, vec3(0.34, 0.53, 0.13))) * vec3(1.16, 1.06, 0.95), 0.5 * w);
 	tone = col;
 }
 
 void fragment() {
+	if (gone > 0.0) discard;
 	// Ordered coverage leaves the depth buffer intact. A small halo follows the
 	// projected actor, keeping the rest of the canopy and its silhouette.
 	if (reveal > 0.01 || dissolve > 0.0) {
