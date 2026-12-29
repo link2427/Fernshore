@@ -29,6 +29,9 @@ var scratch := 0.0
 var handler := 0
 var recoil := Vector3.ZERO
 var impulse := Vector3.ZERO
+var was_pace := 0.0
+var heave := 0.0               # -1 braking hard to 1 pushing off
+var pull := 0.0                # how hard a turn throws it sideways, as a part of its weight
 
 ## Called on an offer, or when a tool actually hits. Only visible animals have
 ## a motion controller. The herd doesn't need to poll every player every frame.
@@ -314,11 +317,23 @@ func adjust(a: Actor, p: Dictionary, dt: float, unit: float) -> float:
 	if handler != 0: _offer(a, p, two, free, forward, right)
 	var j: PackedVector3Array = p.j
 	if not flyer: p.tip_turn = _tail(a, j, two, free, tempo)
-	var lean := bend * 0.25 * a.go * free
+	# What the ground does to the body: it leans into a turn against its own momentum,
+	# drops its chest to push off and sits back on its haunches to stop.
+	if dt > 0.0: heave = lerpf(heave, clampf((a.pace - was_pace) / dt / Animals.push_of(s), -1.3, 1.3), 1.0 - exp(-6.0 * dt))
+	was_pace = a.pace
+	pull = lerpf(pull, clampf(a.pace * a.spin / (Art.M * 9.8), -0.6, 0.6), 1.0 - exp(-7.0 * dt))
+	var heavy := clampf(sqrt(s.mass) * 0.18, 0.2, 1.0)
+	var beats := 2.0 if two else lerpf(4.0, 2.0, a.run)
+	var land := pow(1.0 - fposmod(a.walk * beats, 1.0), 3.0) * smoothstep(0.0, 0.12, fposmod(a.walk * beats, 1.0))      # the weight comes down on each foot
+	var sway := sin(a.walk * TAU) * a.go * free * (1.0 - a.air)
+	var lean := (bend * 0.10 + pull * 0.62) * a.go * free
 	var breath := 0.018 * sin(a.since * tempo * 1.95) + exertion * 0.013 * sin(a.since * tempo * 6.0)
 	var tilt := (1.0 - a.low) * (1.0 - a.air) * (1.0 - swim)
-	var roll := lean + slope.dot(right) * tilt * 0.68 + sin(a.since * tempo * 21.0 - 1.0) * 0.11 * shake
-	var pitch := -slope.dot(forward) * tilt * 0.84
+	var roll := lean + slope.dot(right) * tilt * 0.68 + sin(a.since * tempo * 21.0 - 1.0) * 0.11 * shake + sway * 0.045 * heavy
+	var pitch := -slope.dot(forward) * tilt * 0.84 + heave * (0.10 if two else 0.075) * free * (1.0 - a.air)
+	j[0] += Vector3(0, -land * (0.012 + 0.020 * a.run) * heavy * a.go - maxf(0.0, -heave) * 0.035, -maxf(0.0, -heave) * 0.03) * free * (1.0 - a.air)
+	var nod := Vector3(0, -heave * 0.05 - land * 0.016 * heavy * a.go, 0) * free * (1.0 - a.air)      # the head follows a moment later
+	j[2 if two else 1] += nod
 	if recoil != Vector3.ZERO:
 		var push := Vector2(recoil.x, recoil.z).limit_length(1.0)
 		var side := push.dot(right)
@@ -332,7 +347,7 @@ func adjust(a: Actor, p: Dictionary, dt: float, unit: float) -> float:
 		if two or flyer or Gait.FOUR[rig].has("neck"): j[1 if two else 8] += flinch * 0.42
 		p.look = Basis(Vector3.RIGHT, -0.28 * lift) * Basis(Vector3.UP, side * 0.25) * p.look
 		p.open = maxf(p.open, lift * 0.38)
-	p.trunk = Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch) * Basis.from_scale(Vector3(1.0 + breath, 1.0 + breath * 0.52, 1.0))
+	p.trunk = Basis(Vector3.UP, sway * (0.07 if two else 0.045)) * Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, pitch) * Basis.from_scale(Vector3(1.0 + breath, 1.0 + breath * 0.52, 1.0))
 	j[0].x -= lean * j[0].y * 0.60 + scratch * 0.055
 	if flyer:
 		for i in 2:

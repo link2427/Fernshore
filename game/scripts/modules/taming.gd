@@ -82,7 +82,7 @@ func carried(a: Actor) -> void:
 		return
 	a.position = r.position + Vector2(0, -1)
 	a.goal = a.position
-	a.turn = r.turn
+	a.aim = r.aim
 	a.moving = r.moving
 	a.running = r.running
 	if a.moving: main.animals._trample(a) if Species.of(a.kind).has("tramples") else null

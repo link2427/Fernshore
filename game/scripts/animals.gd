@@ -13,7 +13,7 @@ const THINKERS := 14           # how many may think in one frame
 const MIND := {"do": "idle", "way": Vector2.ZERO, "to": Vector2.INF, "for": 0.0, "wait": 0.0, "acc": 0.0, "pace": 0.0, "panic": 0.0, "bite": 0.0, "prey": 0, "full": 90.0, "wet": 100.0, "sleepy": 0.0,
 	"impulse": Vector2.ZERO, "morale": 1.0, "shafts": [], "embedded": {}, "wounds": {}, "fracture": 0.0, "split": {},
 	"chase": 0.0, "tired": 0.0, "age": 5.0, "male": false, "herd": 0, "home": Vector2.INF, "dialect": -1, "near": 0.0, "mad": 0.0, "bluffed": false, "limp": 0.0, "eyes": 3, "blood": 0.0, "stuck": 0.0, "poison": 0.0,
-	"strike": {}, "heard": Vector2.INF, "heard_for": 0.0, "slot": 0.0, "scars": 0, "name": "", "known": {}, "bold": 0.0, "tame": {}, "mother": 0, "loot": {}, "arrows": {}, "look": 0.0, "fled": 0.0, "by": "", "carry": "", "trust": {}, "rest": 80.0, "wind": 100.0, "winded": false, "mated": 0.0, "peak": 0.0}
+	"strike": {}, "heard": Vector2.INF, "heard_for": 0.0, "slot": 0.0, "scars": 0, "name": "", "known": {}, "bold": 0.0, "tame": {}, "mother": 0, "loot": {}, "arrows": {}, "look": 0.0, "fled": 0.0, "by": "", "carry": "", "trust": {}, "rest": 80.0, "wind": 100.0, "winded": false, "mated": 0.0, "v": 0.0, "dir": 0.0, "went": false, "peak": 0.0}
 const KEPT := ["wet", "rest", "wind", "age", "male", "herd", "home", "dialect", "limp", "eyes", "blood", "scars", "name", "known", "bold", "tame", "loot", "arrows", "shafts", "embedded", "wounds", "fracture", "split", "carry", "trust", "mated"]      # what a save remembers of a mind
 
 var main: Node2D
@@ -650,7 +650,9 @@ func step(dt: float) -> void:
 				_think(a, since)
 				calls.social(a)
 		else: m["since"] = m.get("since", 0.0) + t
+		m.went = false
 		_act(a, t)
+		if not m.went: _coast(a, t)
 		# The local UI can warn a pursued player without exposing the host's
 		# whole animal mind to other peers. Animal IDs are negative.
 		var chasing: bool = m.prey > 0 and m.stuck <= 0.0 and m.tame.is_empty() and m.do in ["threat", "chase", "charge", "circle", "flank", "stalk", "strike"]
@@ -940,6 +942,7 @@ func _charge(a: Actor, b: Actor, bluff: bool) -> void:
 	m["bluff"] = bluff
 	m.way = d.normalized()
 	m["for"] = (d.length() * (0.55 if bluff else 1.25) + (0.0 if bluff else 60.0)) / s.run
+	m["for"] += s.run / push_of(s) * 0.4      # to get up to speed
 	m["lead"] = 0.45      # it lowers its head first
 	m["hit"] = {}
 	pose(a, 2)
@@ -1657,7 +1660,10 @@ func _act(a: Actor, t: float) -> void:
 				if b: a.face(b.position - a.position)
 			elif not go(a, m.way, m.pace, t): m["for"] = 0.0
 		"go", "chase", "stalk", "flank", "shelter":
-			if m.do == "chase" and m.prey != 0 and main.actors.has(m.prey): m.to = main.actors[m.prey].position
+			if m.do == "chase" and m.prey != 0 and main.actors.has(m.prey):
+				var prey: Actor = main.actors[m.prey]
+				m.to = prey.position
+				if prey.kind != "player": m.to += Vector2.from_angle(prey.mind.dir) * prey.mind.v * clampf(a.position.distance_to(m.to) / 260.0, 0.0, 0.8)      # it cuts the corner
 			var d: Vector2 = m.to - a.position
 			var near_by: float = 8.0 if m.do in ["go", "shelter"] else 14.0 if m.do == "flank" else s.reach * 0.4 + wide(a)
 			if m.to == Vector2.INF or d.length() < near_by: a.moving = false
@@ -1792,24 +1798,72 @@ func go(a: Actor, way: Vector2, speed: float, t: float, straight := false) -> bo
 	speed *= (1.0 - 0.6 * m.limp) * (0.5 if m.poison > 0.0 else 1.0) * lerpf(0.75, 1.0, clampf(m.age / Species.GROWN, 0.0, 1.0))
 	a.running = speed > s.walk * 2.0
 	if a.running and m.winded: speed = maxf(s.walk * 1.6, speed * 0.62)      # out of breath
-	var far := speed * minf(t, 0.05 if m.near < 900.0 else 0.26)
+	var tick := minf(t, 0.05 if m.near < 900.0 else 0.26)
+	m.went = true
 	if s.has("flies") and a.traits.get("alt", 0) > 0:
-		a.position += way * far
-		_moved(a, way)
+		_steer(a, way, speed, tick)
+		a.position += Vector2.from_angle(m.dir) * m.v * tick
+		_moved(a, Vector2.from_angle(m.dir))
 		return true
 	for turn: float in ([0.0] if straight else [0.0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2]):
 		var w := way.rotated(turn)
 		if not _may(a, a.position + w * (26.0 + s.wide * 0.4)): continue
 		var from := a.position
-		if s.get("tramples", false):
+		var off := 0.0
+		if m.do == "back": m.v = move_toward(m.v, speed, push_of(s) * tick)      # steps away, eyes on the other
+		else:
+			off = _steer(a, w, speed * (1.0 if not straight else 1.0 + minf(0.15, 0.02 * s.mass)), tick)
+			w = Vector2.from_angle(m.dir)
+			if not _may(a, a.position + w * (14.0 + s.wide * 0.4)): m.v = minf(m.v, s.walk * 0.5)      # it is still facing the water or the wall
+		var far: float = m.v * tick
+		if s.get("tramples", false) and _may(a, a.position + w * far):
 			a.position += w * far
 			_trample(a)
 		else: a.position = main.island.slide(a.position, w * far, minf(12.0, s.wide), func(p: Vector2) -> bool: return _may(a, p))
 		if m.near < 900.0: _walls(a, from)
-		_moved(a, w if turn == 0.0 else a.ahead().lerp(w, 0.5))
-		return a.position.distance_to(from) > far * 0.15
+		_moved(a, w)
+		if a.position.distance_to(from) > far * 0.15: return true
+		m.v *= 0.5
+		return off > 0.5
 	a.moving = false
+	m.v = 0.0
 	return false
+
+## Units a second gained each second. Weight takes longer to get going, and longer to stop
+static func push_of(s: Dictionary) -> float: return 165.0 / pow(s.mass, 0.25)
+
+## An animal goes where its body points. The faster and heavier it is, the wider it has to turn,
+## and it slows down for a sharp one. Returns how far it still has to turn.
+func _steer(a: Actor, way: Vector2, speed: float, t: float) -> float:
+	var m := a.mind
+	var s := Species.of(a.kind)
+	if m.v < 3.0: m.dir = a.view if a.is_processing() else a.aim
+	var foot := (250.0 if m.do != "charge" else 150.0) / pow(s.mass, 0.22)
+	var quick := minf(clampf(7.0 / sqrt(s.mass * 0.5), 1.3, 6.0), foot / maxf(1.0, m.v))
+	var off := angle_difference(m.dir, way.angle())
+	m.dir = wrapf(m.dir + clampf(off, -quick * t, quick * t), -PI, PI)
+	off = absf(angle_difference(m.dir, way.angle()))
+	var want := speed * lerpf(0.22, 1.0, smoothstep(1.7, 0.35, off))
+	var push := push_of(s) * (1.5 if m.panic > 0.0 or m.do in ["chase", "charge", "flee"] else 1.0)
+	m.v = move_toward(m.v, want, (push if want > m.v else push * 1.5) * t)
+	return off
+
+## Nothing this heavy stops at once: a few more steps, shorter and shorter
+func _coast(a: Actor, t: float) -> void:
+	var m := a.mind
+	if m.v <= 0.0 or a.dead: return
+	var s := Species.of(a.kind)
+	t = minf(t, 0.05 if m.near < 900.0 else 0.26)
+	m.v = maxf(0.0, m.v - push_of(s) * (1.7 if m.do != "strike" else 0.9) * t)
+	if m.v < s.walk * 0.3 or m.stuck > 0.0 or m.tame.has("rider") or a.traits.has("carried"):
+		m.v = 0.0
+		return
+	var from := a.position
+	a.position = main.island.slide(from, Vector2.from_angle(m.dir) * m.v * t, minf(12.0, s.wide), func(p: Vector2) -> bool: return _may(a, p))
+	_walls(a, from)
+	a.goal = a.position
+	a.moving = true
+	a.running = m.v > s.walk * 2.0
 
 func _moved(a: Actor, way: Vector2) -> void:
 	a.goal = a.position

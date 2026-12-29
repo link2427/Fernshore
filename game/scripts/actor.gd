@@ -218,7 +218,7 @@ func _process(dt: float) -> void:
 		var reaching: bool = not hand_action.is_empty() and hand_action.verb != "eat"
 		if reaching: quick = 17.0
 		var turn_by := angle_difference(view, aim)
-		spin = lerpf(spin, clampf(turn_by * (16.0 if reaching else 19.0 if striking else 10.0 if person() else 6.0), -quick, quick), 1.0 - exp(-32.0 * dt))
+		spin = lerpf(spin, clampf(turn_by * (16.0 if reaching else 19.0 if striking else 10.0 if person() else 14.0 if moving else 6.0), -quick, quick), 1.0 - exp(-32.0 * dt))
 		var angle := spin * dt
 		if reaching and absf(angle) > absf(turn_by): angle = turn_by
 		view = wrapf(view + angle, -PI, PI)
