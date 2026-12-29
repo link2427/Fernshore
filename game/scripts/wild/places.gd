@@ -110,7 +110,7 @@ func _model(key: Variant, kind: String, at: Vector2, data: Dictionary, tint := 0
 
 func step(dt: float) -> void:
 	seen.clear()
-	var here: Vector2 = main.me.position
+	var here: Vector2 = main.viewed()
 	refresh -= dt
 	if refresh <= 0 or here.distance_squared_to(last) > 1600 or population != main.mod.objects.all.size():
 		nearby = main.mod.objects.near(here, maxf(910,scene.span.x*.71))

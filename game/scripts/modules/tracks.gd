@@ -198,7 +198,7 @@ func _draw_prints() -> void:
 	var close: bool = main.mod.hunt.crouch_of(main.me)
 	var strong := 0.62 if close else 0.30
 	var t0 := now()
-	for id: int in near(main.me.position, SHOW):
+	for id: int in near(main.viewed(), SHOW):
 		var t: Array = all[id]
 		var fade := clampf(1.0 - (t0 - t[3]) / LAST, 0.0, 1.0)
 		if fade <= 0.0: continue

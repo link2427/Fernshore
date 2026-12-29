@@ -43,7 +43,7 @@ func contact() -> void:
 	check("wind-up with unchanged tree and bag", a.hand_action.get("action") == "chop" and t.left == stock and have("wood") == 0)
 	main.ask("use", request)
 	main.ask("hit", Vector2.RIGHT * 20)
-	await until(func() -> bool: return t.left != stock, 2.0)
+	await until(func() -> bool: return t.left != stock, 4.0)
 	check("one hit, one yield and still recovering", t.left == stock - 1 and have("wood") == 1 and a.hand_action.get("touched", false))
 	check("step and turn towards the trunk", a.position.distance_to(t.pos) < 33 and absf(a.view) < 0.18, a.position - t.pos)
 	await hands_free()

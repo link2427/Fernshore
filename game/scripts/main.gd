@@ -9,7 +9,8 @@ const RUN := Actor.RUN
 const SAVE_EVERY := 60.0
 const ZOOM := 2.3              # how close the camera starts; the wheel changes it
 const ZOOMS := [1.35, 4.2]
-const SEND := 1700.0          # how far away a friend is told about animals
+const SEND := 2200.0          # how far away a friend is told about animals
+const SIGHT := 1500.0         # how far the view can slide with the right button held: nearly 60 m
 const MOST_PLAYERS := 8
 
 var port := 24555
@@ -540,11 +541,21 @@ func _told(what: String, data: Variant) -> void:
 			if data.size() > 3: me.camp = data[3]
 			for k: String in data[2]: mod[k].stats_got(data[2][k])
 			hud.refresh()
-		"swing": if actors.has(data): actors[data].swing = 1.0
+		"swing":
+			var id: int = data[0] if data is Array else data
+			if actors.has(id):
+				var a: Actor = actors[id]
+				a.swing = 1.0
+				if data is Array:      # an animal's move, see assault.gd; without a name it breaks off
+					a.swing = 1.0 if data[1] != "" else 0.0
+					a.set_meta("swing_style", data[1])
+					a.set_meta("swing_duration", data[2])
+					a.set_meta("swing_side", data[3])
 		"hurt":
 			var a: Actor = actors.get(data[0])
 			if a:
-				a.flash = 1.0
+				a.flash = 1.0 if a.person() else 0.28      # the wound, the blood and the flinch tell the rest
+				if not a.person(): a.hurt_at = a.since
 				if data.size() > 4 and a.figure and a.figure.motion: a.figure.motion.impact(a, data[4], data[2])
 			var detail: String = " · " + data[6] if data.size() > 6 and data[6] != "" else ""
 			hud.pop(data[1], str(data[2]) + detail, Color(1.0, 0.45, 0.35), mod.hunt.damage_height(data[0]))
@@ -810,7 +821,7 @@ func _process(dt: float) -> void:
 	if hosting: _host_step(dt)
 	if not playing: return
 	_my_step(dt)
-	scenery.step(me.position)
+	scenery.step(viewed())
 	send_wait -= dt
 	if send_wait <= 0.0:
 		send_wait = 0.06
@@ -905,6 +916,9 @@ func move_axis() -> Vector2:
 	var keys := Vector2(float(down(KEY_D)) - float(down(KEY_A)), float(down(KEY_S)) - float(down(KEY_W)))
 	return (stick + keys).limit_length(1.0)
 
+## The place in the middle of the view
+func viewed() -> Vector2: return me.position + ahead
+
 ## The right button is held over the world, and nothing else needs it
 func looking_ahead() -> bool:
 	return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not me.dead and hud.open == "" and not hud.typing() and mod.build.placing == "" and mod.rivers.mode == ""
@@ -926,8 +940,10 @@ func _my_step(dt: float) -> void:
 	if looking_ahead():      # the view slides towards the pointer, to see further that way
 		var half := get_viewport_rect().size * 0.5
 		var to := (get_viewport().get_mouse_position() - half) / half.y
-		goal_ahead = to.limit_length(1.0) * minf(half.y / camera.zoom.y * 1.15, 430.0)
-	ahead = ahead.lerp(goal_ahead, 1.0 - exp(-dt * (5.0 if goal_ahead != Vector2.ZERO else 8.0)))
+		var far := minf(1.0, to.length())      # halfway to the edge of the screen is a short look, the edge itself a long one
+		goal_ahead = to.normalized() * SIGHT * far * far
+	# no faster than the land there can be drawn
+	ahead += ((goal_ahead - ahead) * (1.0 - exp(-dt * (5.0 if goal_ahead != Vector2.ZERO else 8.0)))).limit_length(dt * (1500.0 if goal_ahead != Vector2.ZERO else 3000.0))
 	if ahead.length_squared() < 0.05: ahead = Vector2.ZERO
 	center += ahead
 	camera.position = center if center.distance_squared_to(camera.position) > 400.0 * 400.0 else camera.position.lerp(center, 1.0 - exp(-10.0 * dt))

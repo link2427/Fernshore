@@ -46,6 +46,7 @@ var queued := []
 var steady := false
 var bow := ""
 var overlay := Overlay.new()
+var stabs := []               # weapons that are in an animal right now: {"by", "in", "left", "way", "at", "bone"}
 
 func _ready() -> void:
 	Species.register()
@@ -67,6 +68,7 @@ func clear() -> void:
 	active.clear()
 	queued.clear()
 	overlay.reset()
+	stabs.clear()
 	roll = 0.0
 	again = 0.0
 	steady = false
@@ -445,7 +447,7 @@ func told(what: String, d: Variant) -> bool:
 				main.mod.fx.shake(d[3] * 0.79)
 				overlay.hit(d[2], d[3], d[4])
 				if d[4] in ["Grapple", "Blocked"]: last_action = d[4]
-		"hunt_warn": overlay.warning(d)
+		"hunt_stab": _stab(d)
 		"hunt_shot":
 			shots[d[0]] = {"pos": d[1], "vel": d[2], "left": d[3], "duration": d[3], "kind": d[4], "loft": d[6]}.merged(shots.get(d[0], {}), true)
 			var cue: String = {"arrow": "bow", "stone": "sling_cast", "bola": "bola_cast"}.get(d[4], "throw")
@@ -574,7 +576,57 @@ func _trace(a: Actor, m: Dictionary, targets: Array, things: Array, tip: Vector2
 		how["ranged"] = true
 		main.mod.craft.worn_by_use(a, "shield")
 	main.animals.hurt(victim, damage, a, how)
+	if m.kind == "pierce":      # the point stays in for a moment and has to be pulled out again
+		var bone: bool = how.get("inside", "") in ["", "bone"]
+		var hold := 0.07 if bone else 0.20 if m.style == "thrust" else 0.17
+		a.busy += hold + PULL
+		main.tell_all("hunt_stab", [a.id, victim.id, offset.rotated(-victim.ahead().angle()), m.way, hold, bone])
 	return m.hit.size() >= m.count or a.hold != m.item
+
+# ------------------------------------------------------------ a point going in and coming out
+const PULL := 0.12
+
+func _stab(d: Array) -> void:
+	var a: Actor = main.actors.get(d[0])
+	var b: Actor = main.actors.get(d[1])
+	if a == null or b == null: return
+	stabs.append({"by": d[0], "in": d[1], "at": d[2], "way": d[3], "left": d[4], "bone": d[5]})
+	a.set_meta("impact_pause", d[4])      # the arms stop with the point inside
+	a.set_meta("swing_duration", a.get_meta("swing_duration", 0.4) + PULL * 2.0)
+	b.set_meta("impact_pause", 0.05)
+	if d[5]: main.mod.sound.play("crack", b.position, 1.5, 0.45)
+	if a == main.me:
+		again += d[4] + PULL
+		recovery += d[4] + PULL
+		shove += d[3] * (9.0 if d[5] else 27.0)      # the whole weight goes behind it
+		main.mod.fx.shake(0.10)
+
+func _pull_out(dt: float) -> void:
+	for s: Dictionary in stabs.duplicate():
+		s.left -= dt
+		if s.left > 0.0: continue
+		stabs.erase(s)
+		var a: Actor = main.actors.get(s.by)
+		var b: Actor = main.actors.get(s["in"])
+		if a and a == main.me: shove -= s.way * (5.0 if s.bone else 20.0)
+		if b == null or s.bone: continue
+		var at: Vector2 = b.position + (s.at as Vector2).rotated(b.ahead().angle())
+		main.mod.fx.burst("drops", at, -s.way, 1.1)      # what comes out with it comes towards you
+		main.mod.sound.play("cut", at, 0.72, 0.65)
+		if b.figure and b.figure.motion: b.figure.motion.impact(b, -s.way, 7)
+
+## An open artery beats, a pierced lung bubbles
+func _bleeds(a: Actor, dt: float) -> void:
+	var beat: float = a.get_meta("beat", 0.0) - dt
+	if beat <= 0.0:
+		var much: float = a.traits.get("spurt", 0.0)
+		beat = 0.42 if a.running else 0.62
+		var hole: Vector2 = (a.traits.get("hole", Vector2.ZERO) as Vector2).rotated(a.ahead().angle())
+		if much > 0.0: main.mod.fx.burst("drops", a.position + hole, hole if hole != Vector2.ZERO else Vector2.UP, 0.25 + much * 0.8)
+		elif a.traits.has("froth"): main.mod.fx.burst("drops", a.position + a.ahead() * wide_of(a), a.ahead(), 0.2)
+	a.set_meta("beat", beat)
+
+func wide_of(a: Actor) -> float: return Species.of(a.kind).pic[0] * Art.M * 0.33 * a.traits.get("size", 1.0)
 
 # ------------------------------------------------------------ projectiles
 func _shoot(a: Actor, aim: Vector2, power: float, holding: bool, height := 0.0) -> void:
@@ -799,6 +851,9 @@ func _nests(t: float) -> void:
 	var animals: Animals = main.animals
 	for o: Dictionary in main.mod.objects.of("nest"):
 		var mine: String = o.data.get("owner", "")
+		if main.island.ground(o.pos) not in [Island.GRASS, Island.FOREST, Island.SAND]:      # the water has it
+			main.mod.objects.remove(o.id)
+			continue
 		if o.data.eggs <= 0:
 			o.data["left"] = minf(o.data.get("left", 0.0), 60.0) - t
 			if o.data.left <= 0.0: main.mod.objects.remove(o.id)
@@ -825,6 +880,27 @@ func _nests(t: float) -> void:
 		o.data.left = 90.0
 		nest_changed(o)
 
+## Dry ground that stays dry when the tide is in and the rivers are full
+func dry(p: Vector2) -> bool:
+	var land: Island = main.island
+	for i in 9:
+		var q := p + (Vector2.from_angle(i * TAU / 8.0) * 44.0 if i < 8 else Vector2.ZERO)
+		if land.ground(q) not in [Island.GRASS, Island.FOREST, Island.SAND] or not land.walkable(q): return false
+		if land.has_method("height") and not World3.in_cave(q):
+			if land.height(q) < 0.06 or land.river(q) > -0.7: return false
+			if land.has_method("bog") and land.bog(q) > -0.4: return false
+	return true
+
+## Looked for close by first. Water hunters come out onto the bank
+func _nest_spot(a: Actor) -> Vector2:
+	var s := Species.of(a.kind)
+	var turn: float = main.animals.rng.randf() * TAU
+	for far: float in ([90.0, 150.0, 230.0, 320.0] if s.temper == "ambush" else [s.wide + 20.0, 80.0, 150.0]):
+		for i in 8:
+			var p: Vector2 = a.position + Vector2.from_angle(turn + i * TAU / 8.0) * far
+			if main.island.near(p, 40.0).is_empty() and dry(p): return p
+	return Vector2.INF
+
 func _breed() -> void:
 	var animals: Animals = main.animals
 	var spring: bool = main.mod.sky.season == Weather.SPRING
@@ -835,13 +911,8 @@ func _breed() -> void:
 		if not s.has("young") or animals.rng.randf() > (0.10 if spring else 0.025) * s.get("nests", 1.0): continue
 		var mate := animals.near(a.position, 600.0).filter(func(b: Actor) -> bool: return b.kind == a.kind and not b.dead and b.mind.male and b.mind.age > Species.GROWN and b.mind.tame.get("owner", "") == a.mind.tame.get("owner", ""))
 		if mate.is_empty() and (s.group[0] > 1 or not a.mind.tame.is_empty() or not animals.wilds.mate(a.kind, a.position)) or main.mod.objects.near(a.position, 900.0, "nest").size() > 2 or animals.count(a.kind, a.position) > s.around * 1.5 + 2: continue
-		var p: Vector2 = a.position + Vector2.from_angle(animals.rng.randf() * TAU) * (s.wide + 20.0)
-		if s.temper == "ambush":      # on the bank
-			for i in 12:
-				p = a.position + Vector2.from_angle(i * TAU / 12.0) * 150.0
-				if main.island.walkable(p) and not animals._water(p): break
-			if animals._water(p): continue
-		if not main.island.walkable(p) or not main.island.near(p, 40.0).is_empty(): continue
+		var p := _nest_spot(a)
+		if p == Vector2.INF: continue
 		a.mind.mated = main.DAY * (1.0 if s.eats == "plants" else 2.4)
 		animals.calls.say(a, "courtship")
 		a.mind.full -= 40.0
@@ -991,9 +1062,12 @@ func gathered(a: Actor, t: Dictionary) -> void:
 func step(dt: float) -> void:
 	if main.me == null: return
 	_mine(dt)
+	_pull_out(dt)
 	_fly(dt)
 	for a: Actor in main.actors.values():
-		if a.kind != "player": _dress(a, dt)
+		if a.kind != "player":
+			_dress(a, dt)
+			if not a.dead and (a.traits.has("spurt") or a.traits.has("froth")): _bleeds(a, dt)
 		else:
 			a.scale.y = 0.88 if crouch_of(a) and not a.dead else 1.0
 			a.art.self_modulate = Color(0.72, 0.62, 0.50) if a.traits.get("mud", false) else Color.WHITE

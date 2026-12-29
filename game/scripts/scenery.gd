@@ -84,8 +84,9 @@ func step(at: Vector2) -> void:
 		var id: int = tired.pop_back()
 		if main.spots.has(id): main.spots[id].change(main.spots[id].left)
 	var keep := around(at, AHEAD + Vector2(500, 500))
+	var home := around(main.me.position, AHEAD) if main.me else keep      # looking far away does not take the land from under your feet
 	for c: Vector2i in shown.keys():
-		if not keep.has_point(c): _drop(c)
+		if not keep.has_point(c) and not home.has_point(c): _drop(c)
 
 ## Everything around a spot at once, for the start of a game
 func fill(at: Vector2) -> void:

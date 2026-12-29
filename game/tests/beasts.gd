@@ -1,5 +1,5 @@
 extends "res://tests/bot.gd"
-# parts: kinds, senses, herds, pack, warn, wounds, shooting, bodies, named, traps, thieves, water, tracks, tame, life, king, keep1>keep2, see1+see2, many
+# parts: kinds, senses, creep, inside, giants, nest, herds, pack, warn, wounds, shooting, bodies, named, traps, thieves, water, tracks, tame, life, king, keep1>keep2, see1+see2, many
 ## How the animals behave. --bot=beasts:gallery (in a window) puts all of them in a row for a picture.
 
 var spot := Vector2.ZERO
@@ -81,6 +81,192 @@ func kinds() -> void:
 	main.clock = 0.98
 	await wait(5.0)
 	check("peaceful means peaceful", main.me.hp >= 99.0, main.me.hp)
+	await done()
+
+## Creeping up: slow and low with the wind in your face gets you there, anything else does not
+func _key(k: Key, on: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.pressed = on
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+func _approach(low: bool, wind: Vector2) -> float:
+	empty()
+	await wait(0.1)
+	main.animals._count_all()
+	main.mod.sky.wind = wind
+	main.me.position = spot + Vector2(-300, 0)
+	main.me.goal = main.me.position
+	main.ask("hunt_crouch", low)
+	var a := put("fernback", Vector2(0, 0))
+	a.mind.full = 20.0
+	a.mind.known = {}
+	var gap := INF
+	for i in 600:
+		main.mod.sky.wind = wind
+		a.turn = 0
+		if a.mind.do == "flee" or a.mind.panic > 0.0: break
+		var d: float = main.me.position.distance_to(a.position)
+		gap = minf(gap, d)
+		if d < 34.0: break
+		_key(KEY_D, not (low and a.mind.wary > 0.35))      # freeze when it looks up
+		main.me.position.y = lerpf(main.me.position.y, a.position.y, 0.2)
+		main.me.goal = main.me.position
+		await wait(0.05)
+	_key(KEY_D, false)
+	main.ask("hunt_crouch", false)
+	print("[creep] low ", low, " wind ", wind, " closest ", roundi(gap), " wary ", snappedf(a.mind.wary, 0.01), " do ", a.mind.do)
+	return gap
+
+func creep() -> void:
+	await open()
+	for id: int in main.island.near(spot, 400.0): main.island.things[id].left = 0
+	var good := await _approach(true, Vector2(-0.7, 0))
+	var upright := await _approach(false, Vector2(-0.7, 0))
+	var upwind := await _approach(true, Vector2(0.9, 0))
+	check("creeping against the wind gets close", good < 45.0, good)
+	check("walking up does not", upright > good + 30.0, upright)
+	check("nor with the wind behind you", upwind > good + 30.0, upwind)
+	empty()
+	var a := put("fernback", Vector2(90, 0))
+	a.mind.wait = 99.0
+	main.mod.sky.wind = Vector2.ZERO
+	main.me.position = spot
+	main.me.moving = false
+	main.me.traits["crouch"] = true
+	a.turn = 4
+	var open_: float = main.animals.notices(a, main.me)
+	var bush: Dictionary = main.island.things[main.island.near(spot, 700.0)[0]]
+	bush.kind = "bush"
+	bush.left = 3
+	check("bushes hide", not main.animals.covered(main.me))
+	main.me.position = bush.pos + Vector2(10, 0)
+	check("next to one you are covered", main.animals.covered(main.me), open_)
+	main.me.traits.erase("crouch")
+	await done()
+
+## What a point reaches depends on where it goes in and how deep
+func inside() -> void:
+	await open()
+	var Anatomy := preload("res://scripts/anatomy.gd")
+	var a := put("fernback", Vector2(60, 0))
+	var king := put("old_king", Vector2(-400, 0))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var many := func(b: Actor, part: String, along: float, deep: float) -> Dictionary:
+		var n := {}
+		for i in 400:
+			var w: String = Anatomy.reach(b, part, along, deep, rng).what
+			n[w] = n.get(w, 0) + 1
+		return n
+	var chest: Dictionary = many.call(a, "body", 0.3, 25.0)
+	var belly: Dictionary = many.call(a, "body", -0.4, 25.0)
+	var scratch: Dictionary = many.call(a, "body", 0.3, 1.0)
+	var tough: Dictionary = many.call(king, "body", 0.3, 14.0)
+	check("the chest holds heart and lungs", chest.get("heart", 0) > 40 and chest.get("lung", 0) > 120, chest)
+	check("the belly holds guts, not a heart", belly.get("gut", 0) > 200 and not belly.has("heart"), belly)
+	check("a shallow cut reaches nothing", not scratch.has("heart") and not scratch.has("lung"), scratch)
+	check("a giant's heart lies deep", not tough.has("heart"), tough)
+	var animals: Animals = main.animals
+	var fall := func(what: String) -> float:
+		var b := put("bellower", Vector2(0, 300))
+		b.mind.inside = {what: 0.8, "at": Vector2.ZERO}
+		var t := 0.0
+		while not b.dead and t < 400.0:
+			animals._live(b, 0.5)
+			t += 0.5
+		if not b.dead: main.drop_actor(b.id)
+		return t
+	var heart: float = fall.call("heart")
+	var vessel: float = fall.call("vessel")
+	var gut: float = fall.call("gut")
+	check("heart fast, artery soon, gut slowly", heart < 20.0 and vessel > heart * 2.0 and vessel < 120.0 and gut > vessel * 2.0, [heart, vessel, gut])
+	var c := put("bellower", Vector2(0, 300))
+	c.mind.inside = {"lung": 0.8, "at": Vector2.ZERO}
+	animals._live(c, 0.5)
+	check("no breath with a pierced lung", c.mind.wind < 40.0 and c.traits.has("froth"), c.mind.wind)
+	c.mind.inside = {"vessel": 0.3, "at": Vector2.ZERO}
+	c.mind.full = 90.0
+	for i in 300: animals._live(c, 0.5)
+	check("a small one closes", not c.mind.inside.has("vessel") and not c.dead, c.mind.inside)
+	await done()
+
+## Seconds of fighting until it falls: so many people with spears, one of them always at its back when there are more
+func _slay(kind: String, people: int, cunning: String) -> Array:
+	var animals: Animals = main.animals
+	var total := 0.0
+	var hits := 0
+	for round in 6:
+		var b := put(kind, Vector2(0, 300))
+		b.mind.wait = 1e9
+		b.mind.full = 90.0
+		b.mind.prey = main.me.id if people == 1 else 999
+		b.mind.do = "graze" if cunning == "sneak" else "fight"
+		main.me.position = b.position + (b.ahead() if people == 1 else -b.ahead()) * 40.0
+		main.me.traits.erase("crouch")
+		if cunning == "sneak": main.me.traits["crouch"] = true
+		if cunning == "pit":
+			main.mod.build.held[b.id] = [b.position, INF]
+			animals.hurt(b, main.mod.build.fall_of(b, 34.0), null, {"kind": "trap", "part": "body"})
+		var t := 0.0
+		while not b.dead and t < 1200.0:
+			for i in people:
+				if b.dead: break
+				b.mind.do = "fight" if t > 0.0 else b.mind.do
+				animals.hurt(b, 21.0, main.me, {"part": "body", "kind": "pierce", "weapon": "spear", "way": Vector2.RIGHT})
+				hits += 1
+			b.mind.panic = 0.0
+			animals._live(b, 0.72)
+			t += 0.72
+		main.mod.build.held.erase(b.id)
+		main.me.traits.erase("crouch")
+		total += t
+		main.drop_actor(b.id)
+	return [roundi(total / 6.0), roundi(hits / 6.0)]
+
+func giants() -> void:
+	await open()
+	main.mod.rules.choose("peaceful")
+	var r := {}
+	for kind: String in ["fernback", "bellower", "mirehorn", "thornwall", "longshade", "old_king"]:
+		r[kind] = [_slay(kind, 1, ""), _slay(kind, 3, ""), _slay(kind, 1, "pit")]
+		print("[giants] ", kind, "  alone ", r[kind][0], "  three ", r[kind][1], "  in a pit ", r[kind][2], "   seconds, stabs")
+	check("small game falls quickly", r.fernback[0][0] < 6, r.fernback)
+	check("a giant alone is long work", r.old_king[0][0] > 60 and r.longshade[0][0] > 40, [r.old_king, r.longshade])
+	check("but not without end", r.old_king[0][0] < 400 and r.longshade[0][0] < 400)
+	check("three together are far quicker", r.old_king[1][0] * 2.2 < r.old_king[0][0] and r.longshade[1][0] * 2.2 < r.longshade[0][0])
+	check("a pit helps", r.old_king[2][0] < r.old_king[0][0] * 0.8, r.old_king)
+	await done()
+
+## Nests lie on dry ground
+func nest() -> void:
+	await open()
+	var hunt: Module = main.mod.hunt
+	var wet := 0
+	var found := 0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	for i in 1500:
+		var p: Vector2 = main.island.start + Vector2(rng.randf_range(-9000, 9000), rng.randf_range(-9000, 9000))
+		if not main.island.walkable(p): continue
+		var a := put("tidejaw" if i % 3 == 0 else "fernback", p - spot)
+		a.position = p
+		var at: Vector2 = hunt._nest_spot(a)
+		main.drop_actor(a.id)
+		if at == Vector2.INF: continue
+		found += 1
+		main.island.flood = 1.0
+		if main.island.ground(at) not in [Island.GRASS, Island.FOREST, Island.SAND]: wet += 1
+		main.island.flood = 0.0
+	check("nests stay dry, even in a flood", wet == 0 and found > 100, [wet, found])
+	for i in 400:
+		var p: Vector2 = main.island.start + Vector2(rng.randf_range(-9000, 9000), rng.randf_range(-9000, 9000))
+		if main.island.ground(p) != Island.SHALLOW: continue
+		var id: int = main.mod.objects.add("nest", p, {"kind": "fernback", "eggs": 2, "left": 900.0})
+		hunt._nests(0.1)
+		check("the water takes one that is in it", not main.mod.objects.all.values().any(func(o: Dictionary) -> bool: return o.kind == "nest" and o.pos == p), id)
+		break
 	await done()
 
 func senses() -> void:
@@ -259,19 +445,22 @@ func wounds() -> void:
 	# a blow with a tool lands on the part aimed at
 	empty()
 	var f := put("fernback", Vector2(40, 0))
-	f.turn = 0
+	f.turn = 4
 	f.mind.stuck = 9.0
 	main.me.bag["spear"] = 1
 	main.me.hold = "spear"
 	await stand(spot)
-	f.position = main.me.position + Vector2(20, 0)
+	f.position = main.me.position + Vector2(62, 0)
 	f.goal = f.position
 	main.me.wind = 100.0
-	main.swing_at(Vector2(60, 0))
+	main.swing_at(Vector2(32, 0))
 	check("costs breath", main.me.wind < 99.0)
 	check("no damage at the start of a thrust", f.hp == 45.0)
 	await until(func() -> bool: return not main.mod.hunt.active.has(main.me.id), 0.6)
 	check("a spear to the head", f.hp < 45.0 - 28.0, f.hp)
+	check("the point stays in for a moment", main.mod.hunt.stabs.size() == 1 and main.me.busy > 0.2, main.me.busy)
+	await wait(0.6)
+	check("and comes out", main.mod.hunt.stabs.is_empty())
 	await done()
 
 func shooting() -> void:

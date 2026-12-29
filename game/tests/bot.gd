@@ -376,6 +376,10 @@ func save1() -> void:
 	await wait(2.0)
 	for a: Actor in main.actors.values(): a.set_meta("still", true)
 	main.set_process(false)
+	# One that grew from seed to its full size: it must not come back as a seedling
+	var grown: int = Island.FIRST_SOWN + 5000
+	main.island.sow(grown, "bush", main.me.position + Vector2(60, 0), 0.0)
+	main.island.set_left(grown, Items.THINGS.bush.left)
 	var was := facts()
 	was["clock"] = main.clock
 	var out := FileAccess.open("user://test_islands/expected", FileAccess.WRITE)

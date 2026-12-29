@@ -716,6 +716,9 @@ func _haul() -> void:
 # ------------------------------------------------------------ traps (host)
 func _arm(o: Dictionary) -> void: o.data.at = now() + randf_range(0.3, 1.0) * main.DAY
 
+## The heavier it is, the harder it falls
+func fall_of(a: Actor, dmg: float) -> float: return dmg * clampf(sqrt(Species.of(a.kind).mass / 3.0) * a.traits.get("size", 1.0), 0.6, 4.0)
+
 func _traps() -> void:      # often: something that runs is over a trap in a moment
 	for o: Dictionary in main.mod.objects.all.values():
 		var b := kind_of(o)
@@ -728,7 +731,7 @@ func _traps() -> void:      # often: something that runs is over a trap in a mom
 			var knows: Dictionary = a.mind.get_or_add("known", {})
 			if knows.get("traps", 0.0) >= 1.0: continue      # caught twice, it steps around them
 			knows["traps"] = minf(1.0, knows.get("traps", 0.0) + 0.5)
-			if t.dmg > 0.0: main.animals.hurt(a, t.dmg, _setter(o))
+			if t.dmg > 0.0: main.animals.hurt(a, fall_of(a, t.dmg) if o.kind == "pit_trap" else t.dmg, _setter(o), {"kind": "trap", "part": "leg" if o.kind == "spikes" else "body"})
 			if t.has("hold"): held[a.id] = [o.pos, now() + t.hold]
 			if t.get("stays", false):
 				damage(o, 4.0)

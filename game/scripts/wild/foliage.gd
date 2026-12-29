@@ -67,7 +67,7 @@ func step(dt: float) -> void:
 	var count := _walkers()
 	var nearest: Stand
 	var best := INF
-	var here: Vector2 = main.me.position
+	var here: Vector2 = main.viewed()
 	for c: Vector2i in shown:
 		# CaveView may still be preparing the wall and floor samples.
 		if not land.tiles.has(c): continue

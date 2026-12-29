@@ -1,5 +1,5 @@
 extends "res://tests/beasts.gd"
-# parts: edges, guard, shafts, breaks, mounted, recovery
+# parts: moves, edges, guard, shafts, breaks, mounted, recovery
 ## Test actual host requests, contact timing, and persistence of projectiles.
 
 func equip(item: String) -> void:
@@ -15,6 +15,51 @@ func target(kind: String, at: Vector2) -> Actor:
 	animal.mind.stuck = 0.0
 	animal.turn = 0
 	return animal
+
+## One move from beginning to end: [health lost, how far the body went]
+func _move(kind: String, move: String, at: Vector2, away := Vector2.ZERO) -> Array:
+	var animals: Animals = main.animals
+	var p: Actor = main.me
+	var a := put(kind, Vector2.ZERO)
+	a.face(Vector2.RIGHT)
+	a.mind.wait = 1e9
+	p.position = a.position + at.normalized() * (at.length() + animals.wide(a) + 9.0)
+	p.goal = p.position
+	p.hp = 100.0
+	p.dead = false
+	main.mod.hunt.safe.clear()
+	var from := a.position
+	animals._strike(a, p, move)
+	var gone := 0.0
+	var i := 0
+	while i < 90 and not a.mind.strike.is_empty() and a.mind.strike.count == 0:
+		if i == 5 and away != Vector2.ZERO:
+			p.position += away
+			p.goal = p.position
+		a.mind.bite = 9.0
+		animals._assault(a, 0.033)
+		gone = maxf(gone, a.position.distance_to(from))
+		i += 1
+	var lost := 100.0 - p.hp
+	main.drop_actor(a.id)
+	return [snappedf(lost, 0.1), roundi(gone)]
+
+func moves() -> void:
+	await open()
+	main.mod.medical.people.clear()
+	for id: int in main.island.near(spot, 420.0): main.island.things[id].left = 0
+	main.set_process(false)
+	for e: Array in [["duskrunner", "snap", 14], ["palecrest", "rake", 12], ["ashstrider", "kick", 14], ["mirehorn", "hook", 18], ["fernback", "ram", 12],
+			["longshade", "stomp", 24], ["old_king", "snap", 26], ["duskrunner", "pounce", 90]]:
+		var ahead := Vector2(e[2], 0)
+		var stood := _move(e[0], e[1], ahead)
+		var stepped := _move(e[0], e[1], ahead, Vector2(-20, 95))
+		check(e[0] + " " + e[1], stood[0] > 1.0 and stepped[0] == 0.0 and (stood[1] > 4 or e[1] == "stomp"), [stood, stepped])
+	var behind := _move("old_king", "sweep", Vector2(-30, 0))
+	var before := _move("old_king", "sweep", Vector2(40, 0))
+	check("a tail reaches who stands behind", behind[0] > 1.0 and before[0] == 0.0, [behind, before])
+	main.set_process(true)
+	await done()
 
 func mounted() -> void:
 	await open()

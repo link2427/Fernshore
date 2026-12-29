@@ -11,7 +11,6 @@ var pen := Node2D.new()
 var hunt: Module
 var main: Node2D
 var trails := {}
-var warnings := {}
 var contacts := []
 var screen := false
 
@@ -26,19 +25,11 @@ func setup(h: Module) -> void:
 
 func reset() -> void:
 	trails.clear()
-	warnings.clear()
 	contacts.clear()
 	pen.queue_redraw()
 
 func start(a: Actor, d: Array) -> void:
 	if screen: trails[a.id] = {"aim": d[3].normalized(), "reach": d[4], "arc": d[5], "heavy": d[6], "opening": Fight.opening(d[1])}
-
-func warning(d: Array) -> void:
-	if not screen: return
-	if d[1] <= 0.0:
-		warnings.erase(d[0])
-		return
-	warnings[d[0]] = {"left": d[1], "long": d[1], "way": d[2], "reach": d[3], "charge": d[4]}
 
 func hit(at: Vector2, power: float, label: String) -> void:
 	if not screen: return
@@ -48,9 +39,6 @@ func tick(dt: float) -> void:
 	for id: int in trails.keys():
 		var a: Actor = main.actors.get(id)
 		if a == null or a.dead or a.swing < 0.17: trails.erase(id)
-	for id: int in warnings.keys():
-		warnings[id].left -= dt
-		if warnings[id].left <= 0.0 or not main.actors.has(id) or main.actors[id].dead: warnings.erase(id)
 	for i in range(contacts.size() - 1, -1, -1):
 		contacts[i].left -= dt
 		if contacts[i].left < 0.0: contacts.remove_at(i)
@@ -66,9 +54,6 @@ func _draw() -> void:
 	if not main.playing or not main.me: return
 	var me: Actor = main.me
 	var names: bool = main.hud.game.visible and main.hud.open == "" and not Prefs.get_it("immersive")
-	for id: int in warnings:
-		var a: Actor = main.actors.get(id)
-		if a: _warn(a, warnings[id])
 	for a: Actor in main.actors.values():
 		if names and a.traits.has("name") and not a.person() and not a.dead:
 			if a.id != me.traits.get("ride", 0) and a.position.distance_squared_to(me.position) < 90000.0:
@@ -80,6 +65,7 @@ func _draw() -> void:
 		if a.traits.has("wounds"): _wounds(a, height)
 		for shaft: Array in a.traits.get("shafts", []):
 			_shaft(shaft[0], a.position + shaft[1].rotated(a.view) * 0.64, Vector2.from_angle(a.view + shaft[2]), height, true)
+	if hunt.crouch and names and not me.dead: _creep(me)
 	for s: Dictionary in hunt.shots.values():
 		var t: float = 1.0 - clampf(s.left / s.duration, 0.0, 1.0)
 		var h := Fight.shot_height(s)
@@ -123,6 +109,24 @@ func _draw() -> void:
 		pen.draw_arc(end, 10.0, -PI * 0.5, TAU * hunt.draw - PI * 0.5, 36, color, 2.2, true)
 		pen.draw_circle(end, 1.9, color)
 
+## While creeping: how sure each animal is of somebody, and where the wind takes your smell
+func _creep(me: Actor) -> void:
+	for a: Actor in main.actors.values():
+		var sure: float = a.traits.get("wary", 0.0)
+		if sure <= 0.0 or a.dead or a.person() or a.position.distance_squared_to(me.position) > 490000.0: continue
+		var p := _p(a.position, clampf(Species.of(a.kind).wide * 0.075, 0.9, 4.0) * a.traits.get("size", 1.0) + a.altitude()) - Vector2(0, 16)
+		pen.draw_arc(p, 7.0, 0.0, TAU, 28, DARK, 4.0, true)
+		pen.draw_arc(p, 7.0, -PI * 0.5, sure * TAU - PI * 0.5, 28, DANGER if sure >= 1.0 else HEAVY if sure >= 0.4 else IVORY, 2.4, true)
+	var wind: Vector2 = main.mod.sky.wind
+	if wind.length() < 0.08: return
+	var way := wind.normalized()
+	for side: float in [-0.5, 0.0, 0.5]:
+		var from := me.position + way.rotated(side) * 26.0
+		var to := from + way * (12.0 + 26.0 * wind.length())
+		_stroke(_p(from, 0.05), _p(to, 0.05), Color(IVORY, 0.42), 1.6)
+		if side == 0.0:
+			for s: float in [-2.5, 2.5]: _stroke(_p(to, 0.05), _p(to + way.rotated(s) * 8.0, 0.05), Color(IVORY, 0.42), 1.6)
+
 ## Screen-space lettering keeps the same size for a hatchling and a giant.
 ## Leave the space above its health bar free while damage numbers float up.
 func _name(a: Actor) -> void:
@@ -137,31 +141,6 @@ func _name(a: Actor) -> void:
 	var color := UI.INK if a.traits.has("tame") else UI.WARN
 	pen.draw_string_outline(font, p, words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, maxi(3, roundi(5 * scale)), DARK)
 	pen.draw_string(font, p, words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
-
-func _warn(a: Actor, w: Dictionary) -> void:
-	if w.way.length_squared() < 0.001: return
-	var t: float = 1.0 - w.left / w.long
-	var alpha := 0.35 + 0.6 * t
-	var length: float = w.reach
-	var side: Vector2 = w.way.orthogonal()
-	var width := minf(32.0, length * 0.42)
-	var fill := PackedVector2Array()
-	for signum: float in [-1.0, 1.0]:
-		var start := _p(a.position + side * width * signum * 0.58, 0.08)
-		var end := _p(a.position + side * width * signum + w.way * length, 0.08)
-		if signum < 0.0: fill.append_array(PackedVector2Array([start, end]))
-		else: fill.append_array(PackedVector2Array([end, start]))
-	pen.draw_colored_polygon(fill, Color(DANGER, 0.055 + 0.09 * t))
-	for signum: float in [-1.0, 1.0]:
-		var p := _p(a.position + side * width * signum * 0.58, 0.08)
-		var q := _p(a.position + side * width * signum + w.way * length, 0.08)
-		_stroke(p, q, Color(DANGER, 0.23), 1.5)
-		_stroke(p, p.lerp(q, t), Color(DANGER, alpha), 2.6)
-		_stroke(q, _p(a.position + w.way * (length + 8.0), 0.08), Color(DANGER, alpha), 1.8)
-	var height := clampf(Species.of(a.kind).wide * 0.09, 1.48, 4.0)
-	var p := _p(a.position, height)
-	pen.draw_arc(p, 8.0, 0.0, TAU, 32, DARK, 4.0, true)
-	pen.draw_arc(p, 8.0, -PI * 0.5, t * TAU - PI * 0.5, 32, DANGER, 2.3, true)
 
 func _wounds(a: Actor, height: float) -> void:
 	var along := Vector2.from_angle(a.view)

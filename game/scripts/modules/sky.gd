@@ -476,11 +476,11 @@ func _spread() -> void:
 
 func _show_flames() -> void:
 	for c: Vector2i in flames.keys():
-		if not burning.has(c) or middle(c).distance_to(main.me.position) > 1500.0:
+		if not burning.has(c) or middle(c).distance_to(main.viewed()) > 1500.0:
 			flames[c].queue_free()
 			flames.erase(c)
 	for c: Vector2i in burning:
-		if flames.has(c) or middle(c).distance_to(main.me.position) > 1300.0: continue
+		if flames.has(c) or middle(c).distance_to(main.viewed()) > 1300.0: continue
 		var n := Node2D.new()
 		n.position = middle(c)
 		for i in 4:

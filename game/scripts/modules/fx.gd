@@ -143,7 +143,7 @@ func _put(kind: String, at: Vector2, way: float, wide: float, fly: Vector2, size
 	p.mesh.set_instance_custom_data(i, Color(fmod(now, p.cycle) / p.cycle, fly.x, fly.y, size))
 	p.mesh.set_instance_color(i, c)
 
-func seen(at: Vector2) -> bool: return on and main.me != null and at.distance_to(main.me.position) < NEAR
+func seen(at: Vector2) -> bool: return on and main.me != null and at.distance_to(main.viewed()) < NEAR
 
 # ------------------------------------------------------------ for everybody
 ## kind: "footprint", "claw", "blood", "scorch", "ring", "mud" (or one that bursts)
@@ -255,7 +255,7 @@ func step(dt: float) -> void:
 				p.born[o] = -1.0
 				p.mesh.set_instance_transform_2d(o, Transform2D(0.0, Vector2.ZERO, 0.0, Vector2.ZERO))
 			p.old = (o + 1) % p.many
-	for a: Actor in main.actors.values(): if a.position.distance_to(main.me.position) < NEAR: _walks(a)
+	for a: Actor in main.actors.values(): if a.position.distance_to(main.viewed()) < NEAR: _walks(a)
 	for id: int in steps.keys(): if not main.actors.has(id): steps.erase(id)
 	slow -= dt
 	if slow <= 0.0:

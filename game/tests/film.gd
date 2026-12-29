@@ -298,3 +298,131 @@ func falls() -> void:
 		main.drop_actor(a.id)
 	print("[film] failures: 0")
 	get_tree().quit()
+
+## Looking far with the right button
+func far() -> void:
+	ready_field()
+	var spot := open_field()
+	titles()
+	caption.text = "Hold right-click to look far"
+	main.me.position = spot
+	main.me.goal = spot
+	look_at_place(spot, main.ZOOM)
+	main.set_process(true)
+	await wait(1.0)
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_RIGHT
+	e.pressed = true
+	e.position = get_viewport().get_visible_rect().size * Vector2(0.98, 0.5)
+	e.global_position = e.position
+	Input.parse_input_event(e)
+	Input.warp_mouse(e.position)
+	for i in 150:
+		await get_tree().process_frame
+		if i % 30 == 0: print("[film] ahead ", main.ahead.round(), " fps ", Engine.get_frames_per_second())
+	print("[film] failures: 0")
+	get_tree().quit()
+
+## A spear going in, a slow piece of butchering, and creeping up
+func stab() -> void:
+	ready_field()
+	var spot := open_field()
+	titles()
+	var me: Actor = main.me
+	me.position = spot
+	me.goal = spot
+	me.bag = {"spear": 1, "knife": 1}
+	main.hold("spear")
+	look_at_place(spot, 4.2)
+	main.zoom = 4.2
+	main.set_process(true)
+	var a: Actor = main.animals.make("bellower", spot + Vector2(58, 4), 3.0)
+	a.mind.stuck = 999.0
+	a.face(Vector2.DOWN)
+	a.aim = PI / 2.0
+	caption.text = "stab"
+	await wait(0.6)
+	for i in 3:
+		a.mind.wait = 99.0
+		a.mind.panic = 0.0
+		main.mod.hunt.again = 0.0
+		main.ask("hit", a.position - me.position)
+		for f in 30:
+			await get_tree().process_frame
+			a.mind.wait = 99.0
+		print("[film] inside ", a.mind.inside, " hp ", a.hp)
+	a.mind.inside = {"vessel": 0.8, "at": Vector2(0, 8)}
+	main.animals._live(a, 0.1)
+	await wait(1.5)
+	caption.text = "butcher"
+	main.animals._die(a, me)
+	await wait(1.0)
+	main.hold("knife")
+	await wait(0.3)
+	me.position = a.position + Vector2(-30, 6)
+	me.goal = me.position
+	main.mod.labour._start(me, {"do": "butcher", "id": a.id}, "work", a.position, 26.0)
+	print("[film] stroke ", me.hand_action.get("duration"), " ", me.hand_action.get("strokes"))
+	await wait(5.0)
+	main.drop_actor(a.id)
+	print("[film] failures: 0")
+	get_tree().quit()
+
+func creep() -> void:
+	ready_field()
+	var spot := open_field()
+	titles()
+	var me: Actor = main.me
+	look_at_place(spot, 3.2)
+	main.zoom = 3.2
+	main.set_process(true)
+	caption.text = "creep"
+	if main.hud.open != "": main.hud.close_screen()
+	var b: Actor = main.animals.make("fernback", spot + Vector2(130, -10), 3.0)
+	b.mind.full = 20.0
+	var e := InputEventKey.new()
+	e.physical_keycode = KEY_CTRL
+	e.pressed = true
+	Input.parse_input_event(e)
+	for i in 90:
+		main.mod.sky.wind = Vector2(-0.6, 0.1)
+		if i == 0: me.face(Vector2.RIGHT)
+		if i == 40: b.mind.wary = 0.6
+		if i == 65: b.mind.wary = 1.0
+		await get_tree().process_frame
+	print("[film] failures: 0")
+	get_tree().quit()
+
+## Every way an animal attacks
+func assault() -> void:
+	ready_field()
+	var spot := open_field()
+	titles()
+	main.hud.game.hide()
+	main.set_process(true)
+	if main.hud.open != "": main.hud.close_screen()
+	await wait(0.4)
+	main.set_process(false)
+	main.me.position = spot + Vector2(34, 4)
+	main.me.goal = main.me.position
+	for e: Array in [["palecrest", "kick", 4.2], ["duskrunner", "pounce", 3.4], ["mirehorn", "hook", 2.6], ["old_king", "snap", 1.9]]:
+		caption.text = e[0] + " " + e[1]
+		var a: Actor = main.animals.make(e[0], spot + Vector2(-70 if e[1] == "pounce" else -40, 0), 5.0)
+		a.face(Vector2.RIGHT)
+		main.camera.position = spot
+		main.camera.zoom = Vector2.ONE * e[2]
+		a.set_process(false)
+		for i in 8:
+			a._process(0.05)
+		var long: float = main.animals.Assault.long(e[1], a)
+		print("[film] ", caption.text, " at ", Engine.get_frames_drawn(), " for ", roundi(long * 30.0))
+		main._told("swing", [a.id, e[1], long, 1.0])
+		for i in roundi(long * 30.0) + 3:
+			var u := i / (long * 30.0)
+			if u > 0.24 and u < 0.6: a.position.x += {"snap": 1.6, "pounce": 8.0, "hook": 1.8}.get(e[1], 0.0)
+			a._process(1.0 / 30.0)
+			main.wild.set_process(true)
+			await get_tree().process_frame
+		main.drop_actor(a.id)
+	print("[film] failures: 0")
+	get_tree().quit()

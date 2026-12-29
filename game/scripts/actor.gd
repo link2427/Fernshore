@@ -22,6 +22,7 @@ const POSES := {               # people: first frame, how many
 	"stand": [0, 1], "walk": [1, 8], "hit": [9, 3], "dead": [12, 1], "run": [13, 8], "crouch": [21, 1], "sneak": [22, 4], "crawl": [26, 4], "swim": [30, 4], "climb": [34, 4],
 	"carry": [38, 1], "haul": [39, 4], "sleep": [43, 1], "stagger": [44, 2], "eat": [46, 2], "dodge": [48, 2], "aim": [50, 1], "bow": [51, 1], "draw": [52, 1], "faint": [53, 1], "sit": [54, 1], "breathe": [55, 1],
 }
+const Assault := preload("res://scripts/assault.gd")
 const LOOK := Survivor.OPTIONS
 const TILT := 0.87
 const LEFT_FROM := {"left_arm": [3, 4], "right_arm": [5, 6], "left_leg": [7, 8], "right_leg": [9, 10]}
@@ -275,7 +276,7 @@ func _follow(dt: float) -> void:
 
 ## Rendered flight height in metres, including the transition to and from the ground.
 func altitude() -> float:
-	return get_meta("alt", 0.0) / Art.M
+	return get_meta("alt", 0.0) / Art.M + (Assault.leap(get_meta("swing_style", ""), swing) * scale.x if swing > 0.0 and not person() else 0.0)
 
 func _animal(dt: float) -> void:
 	var p: int = traits.get("pose", 0) if not moving and swing <= 0.0 and not dead else 0      # 1 resting, 2 threatening, 3 feeding
@@ -390,7 +391,9 @@ func _show(dt: float) -> void:
 		var cycle := walk if air < 0.1 else fposmod(since * lerpf(1.0, 1.5, run), 1.0)
 		p = Gait.flyer(cycle, air, hit, since, dip, low, threat, go) if not dead else Gait.flyer(0.0, 0.0, 0.0, 0.0, 0.0, 0.6 * fall, 0.0)
 	else:
-		p = Gait.of(figure.rig, walk, go * (1.0 - fall), run, hit, since, dip, low, threat) if not dead else Gait.rest(figure.rig)
+		var move: String = get_meta("swing_style", "") if hit > 0.0 and not dead else ""
+		p = Gait.of(figure.rig, walk, go * (1.0 - fall), run, hit if move == "" else 0.0, since, dip, low, threat) if not dead else Gait.rest(figure.rig)
+		if move != "": Assault.pose(figure.rig, p, move, hit, get_meta("swing_side", 1.0), since)
 	var bank := 0.0 if dead else figure.motion.adjust(self, p, dt, figure.unit)
 	var over_ := 1.0 - pow(1.0 - fall, 2.0) if not dead else fall * fall
 	if dead and Ragdoll.fits(figure.rig):

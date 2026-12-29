@@ -9,12 +9,16 @@ const REGION := 4800.0         # populations are remembered for squares of this 
 const SQUARE := 800.0
 const EATS := {"plants": 0.25, "meat": 0.15}      # how much `full` goes down a second; it runs from -120, starving, to 180
 const GRASS_FOOD := 126.0      # what a cell full of grass is worth to an animal of 2
+const Anatomy := preload("res://scripts/anatomy.gd")
+const Assault := preload("res://scripts/assault.gd")
+const UNEASY := 0.4
+const COVER := ["bush", "tuft", "reed", "bamboo", "tree"]
 const THINKERS := 14           # how many may think in one frame
-const MIND := {"do": "idle", "way": Vector2.ZERO, "to": Vector2.INF, "for": 0.0, "wait": 0.0, "acc": 0.0, "pace": 0.0, "panic": 0.0, "bite": 0.0, "prey": 0, "full": 90.0, "wet": 100.0, "sleepy": 0.0,
+const MIND := {"do": "idle", "inside": {}, "wary": 0.0, "way": Vector2.ZERO, "to": Vector2.INF, "for": 0.0, "wait": 0.0, "acc": 0.0, "pace": 0.0, "panic": 0.0, "bite": 0.0, "prey": 0, "full": 90.0, "wet": 100.0, "sleepy": 0.0,
 	"impulse": Vector2.ZERO, "morale": 1.0, "shafts": [], "embedded": {}, "wounds": {}, "fracture": 0.0, "split": {},
 	"chase": 0.0, "tired": 0.0, "age": 5.0, "male": false, "herd": 0, "home": Vector2.INF, "dialect": -1, "near": 0.0, "mad": 0.0, "bluffed": false, "limp": 0.0, "eyes": 3, "blood": 0.0, "stuck": 0.0, "poison": 0.0,
 	"strike": {}, "heard": Vector2.INF, "heard_for": 0.0, "slot": 0.0, "scars": 0, "name": "", "known": {}, "bold": 0.0, "tame": {}, "mother": 0, "loot": {}, "arrows": {}, "look": 0.0, "fled": 0.0, "by": "", "carry": "", "trust": {}, "rest": 80.0, "wind": 100.0, "winded": false, "mated": 0.0, "uid": 0, "mum": 0, "v": 0.0, "dir": 0.0, "went": false, "peak": 0.0}
-const KEPT := ["wet", "rest", "wind", "age", "male", "herd", "home", "dialect", "limp", "eyes", "blood", "scars", "name", "known", "bold", "tame", "loot", "arrows", "shafts", "embedded", "wounds", "fracture", "split", "carry", "trust", "mated", "uid", "mum"]      # what a save remembers of a mind
+const KEPT := ["inside", "wet", "rest", "wind", "age", "male", "herd", "home", "dialect", "limp", "eyes", "blood", "scars", "name", "known", "bold", "tame", "loot", "arrows", "shafts", "embedded", "wounds", "fracture", "split", "carry", "trust", "mated", "uid", "mum"]      # what a save remembers of a mind
 
 var main: Node2D
 var calls: AnimalCalls
@@ -317,7 +321,7 @@ func hurt(a: Actor, n: float, by: Actor, how := {}) -> void:
 	n *= {"head": 1.5, "eye": 1.9, "leg": 0.8, "tail": 0.6, "body": 1.0}.get(part, 1.0)
 	if by and by.kind == "player":
 		if m.do in ["sleep", "graze", "idle", "drink", "walk"] and m.panic <= 0.0 and by.traits.get("crouch", false): n *= 2.0      # it never saw you
-		n *= 1.0 + 0.25 * main.mod.craft.skill(by, "hunting")
+		n *= Anatomy.tender(a) * opening(a, by) * (1.0 + 0.25 * main.mod.craft.skill(by, "hunting"))
 		main.mod.craft.learn(by, "hunting", n / 25.0)
 		m.by = by.character_id
 		m.known[by.character_id] = clampf(m.known.get(by.character_id, 0.0) + n / s.hp, 0.0, 3.0)
@@ -336,12 +340,14 @@ func hurt(a: Actor, n: float, by: Actor, how := {}) -> void:
 		m.stuck = maxf(m.stuck, 1.4)
 		show(a, "fracture", true, false)
 		main.mod.sound.everywhere("wood_hit", a.position, 1.29, 0.64)
+	var inside := _pierced(a, part, plating, by, how)
+	if inside.what == "brain": n += s.hp * inside.bad * 1.1
 	a.hp -= n
 	var way: Vector2 = how.get("way", (a.position - by.position).normalized() if by else Vector2.UP)
 	var sound: String = how.get("sound", "")
 	if plating <= 0.4 and not chop and not sound.is_empty(): sound = "stone_hit"
 	var blunt := kind in ["stone", "blunt", "bola"]
-	if kind != "poison": m.blood = minf(1.0, m.blood + n / s.hp * (0.21 if blunt else 1.1))
+	if kind != "poison": m.blood = minf(1.0, m.blood + n / s.hp * (0.21 if blunt else 1.1 * inside.bleed))
 	m.wounds[part] = snappedf(minf(1.0, m.wounds.get(part, 0.0) + n / s.hp), 0.01)
 	show(a, "wounds", m.wounds, {})
 	var stun: float = how.get("stun", 0.0)
@@ -350,6 +356,7 @@ func hurt(a: Actor, n: float, by: Actor, how := {}) -> void:
 	if by and by.kind == "player":
 		var power := clampf(n / 50.0 + how.get("force", 0.0) / 170.0, 0.22, 1.0)
 		label = "Armour" if plating < 0.5 else "Stagger" if stun > 0.4 and m.stuck > 0.0 and a.hp > 0.0 else part.capitalize() if part != "body" else ""
+		if Anatomy.SAYS.has(inside.what): label = Anatomy.SAYS[inside.what]
 		if broken: label = "Fracture"
 		elif chop: label = "Armour broken" if split >= 1.0 else "Armour split"
 		elif how.get("finish", false): label = "Finisher"
@@ -372,10 +379,51 @@ func hurt(a: Actor, n: float, by: Actor, how := {}) -> void:
 		return
 	_die(a, by)
 
+## It cannot guard itself against one behind it while it minds another, nor while it is caught or down
+func opening(a: Actor, by: Actor) -> float:
+	if by.kind != "player": return 1.0
+	if main.mod.build.held.has(a.id) or a.mind.stuck > 0.8: return 1.7
+	var other: Actor = main.actors.get(a.mind.prey)
+	if a.mind.prey == by.id or other == null and a.mind.prey <= 0: return 1.0
+	return 1.6 if absf(a.ahead().angle_to(by.position - a.position)) > 1.2 else 1.0
+
+## What the point or the edge found inside. It goes on working after the blow: see _inside
+func _pierced(a: Actor, part: String, plating: float, by: Actor, how: Dictionary) -> Dictionary:
+	var deep := Anatomy.depth(how, by) * plating * rng.randf_range(0.85, 1.15) * (opening(a, by) if by else 1.0)
+	if deep <= 0.0: return {"what": "", "bad": 0.0, "bleed": 1.0}
+	var long: float = Species.of(a.kind).pic[0] * Art.M * a.traits.get("size", 1.0) * 0.36
+	var spot: Vector2 = how.aim.rotated(-a.ahead().angle()) / long if how.has("aim") else Vector2({"head": 0.62, "tail": -0.8}.get(part, rng.randf_range(-0.45, 0.5)), 0)
+	var got := Anatomy.reach(a, part, spot.x, deep, rng)
+	how["inside"] = got.what
+	if got.what in ["heart", "lung", "vessel", "gut"]:
+		var m := a.mind
+		m.inside[got.what] = minf(1.0, Vector2(m.inside.get(got.what, 0.0), got.bad).length())      # many small holes are not one big one
+		m.inside["at"] = (spot * long).limit_length(long)
+		if got.what in ["heart", "vessel"]: m.blood = maxf(m.blood, got.bad)
+	return got
+
+## A cut artery pumps until it closes, a pierced lung leaves no breath for running, a torn gut kills slowly
+func _inside(a: Actor, t: float) -> void:
+	var m := a.mind
+	var full: float = Species.of(a.kind).hp
+	var i: Dictionary = m.inside
+	var calm := 1.0 if a.moving else 2.2
+	a.hp -= full * t * (i.get("heart", 0.0) * 0.11 + i.get("vessel", 0.0) * 0.036 + i.get("lung", 0.0) * 0.006 + i.get("gut", 0.0) * 0.0012)
+	m.blood = maxf(m.blood, maxf(i.get("vessel", 0.0), i.get("heart", 0.0)))
+	m.wind = minf(m.wind, 100.0 - 80.0 * maxf(i.get("lung", 0.0), i.get("heart", 0.0)))
+	for k: String in ["heart", "vessel", "lung", "gut"]:
+		if not i.has(k): continue
+		i[k] -= t * {"heart": 0.004, "vessel": 0.004 * calm, "lung": 0.0016, "gut": 0.0006}[k]
+		if i[k] <= 0.02: i.erase(k)
+	if i.size() == 1: i.clear()      # only the place is left
+	show(a, "spurt", snappedf(maxf(i.get("vessel", 0.0), i.get("heart", 0.0)), 0.25), 0.0)
+	show(a, "froth", i.get("lung", 0.0) > 0.15, false)
+	show(a, "hole", (i.get("at", Vector2.ZERO) as Vector2).round(), Vector2.ZERO)
+
 func _interrupt(a: Actor) -> void:
 	var m := a.mind
 	if not m.strike.is_empty() or m.do == "charge":
-		main.tell_all("hunt_warn", [a.id, 0.0])
+		main.tell_all("swing", [a.id, "", 0.0, 1.0])
 	m.strike = {}
 	if m.do in ["charge", "strike"]:
 		m.do = "idle"
@@ -526,7 +574,10 @@ func notices(a: Actor, b: Actor) -> float:
 	if s.sees > 0.0 and not asleep:
 		var r := lerpf(s.sees, s.get("sees_dark", s.sees * 0.45), main.dark())
 		if player and b.hold == "torch": r = maxf(r, s.sees * 1.3)
-		if crouch: r *= 0.42
+		if crouch:
+			r *= 0.42 if b.moving else 0.27
+			if covered(b): r *= 0.5
+			if m.do in ["graze", "eat", "drink"]: r *= 0.7      # its head is down
 		elif not b.moving: r *= 0.75
 		r *= 1.0 - 0.5 * main.mod.sky.fog
 		var side := a.ahead().angle_to(d)
@@ -550,6 +601,44 @@ func notices(a: Actor, b: Actor) -> float:
 		if b.bag.get("raw_meat", 0) > 0 and s.eats != "plants": smell *= 1.4
 	elif b.mind.get("blood", 0.0) > 0.1: smell *= 1.8
 	return maxf(0.0, maxf(best, 1.0 - far / maxf(1.0, smell)))
+
+## Low down among bushes, reeds or trunks there is little to see
+func covered(p: Actor) -> bool:
+	for id: int in main.island.near(p.position, 34.0):
+		var t: Dictionary = main.island.things[id]
+		if t.left > 0 and t.kind in COVER: return true
+	return false
+
+## Somebody creeping up is not known at once: it grows sure of them, sooner the more it senses.
+## Up to UNEASY it carries on, up to 1 it looks up and listens, and then it knows.
+func _suspect(a: Actor, t: float) -> void:
+	var m := a.mind
+	var most := 0.0
+	var seen := false
+	var creeping := false
+	var s := Species.of(a.kind)
+	var far: float = minf(900.0, maxf(s.sees * 1.7, maxf(s.hears * 1.4, s.smells * 1.5)))
+	for p: Actor in main.players():
+		var d := p.position.distance_to(a.position)
+		if p.dead or d > 900.0: continue
+		var low: bool = p.traits.get("crouch", false)
+		if low and d < 700.0: creeping = true
+		if d > far: continue
+		if not low and m.wary >= 1.0:      # it knows already
+			seen = true
+			continue
+		var n := notices(a, p)
+		if n <= 0.0: continue
+		if low: most = maxf(most, n)
+		else: seen = true
+	if seen: m.wary = 1.0
+	elif most > 0.0: m.wary = minf(1.0, m.wary + t * (0.08 + most * 1.8))
+	else: m.wary = maxf(0.0, m.wary - t * 0.12)
+	show(a, "wary", snappedf(m.wary, 0.1) if creeping and m.tame.is_empty() and m.do != "sleep" else 0.0, 0.0)
+
+## Creeping, and it is not yet this sure of them
+func fooled(a: Actor, p: Actor, sure := 1.0) -> bool:
+	return p.kind == "player" and p.traits.get("crouch", false) and a.mind.wary < sure and a.mind.mad < 3.0
 
 ## Something loud: everybody who hears it wakes, listens or runs
 func noise(at: Vector2, far: float, by: Actor = null) -> void:
@@ -630,6 +719,7 @@ func step(dt: float) -> void:
 			_live(a, since)
 			if a.dead: continue
 			if m.stuck <= 0.0:
+				_suspect(a, since)
 				_think(a, since)
 				calls.social(a)
 		else: m["since"] = m.get("since", 0.0) + t
@@ -684,6 +774,7 @@ func _live(a: Actor, t: float) -> void:
 	if m.poison > 0.0:
 		m.poison -= t
 		a.hp -= t * 2.4
+	if not m.inside.is_empty(): _inside(a, t)
 	if m.blood > 0.02:
 		a.hp -= m.blood * s.hp * 0.007 * t
 		m.blood = maxf(0.0, m.blood - t * 0.006 * (1.0 if a.moving else 2.2))
@@ -798,7 +889,7 @@ func _shelter(a: Actor) -> bool:
 	var adult := _parent(a)
 	if adult == null: return false
 	var b: Actor = _threat(a)[0]
-	if b == null or a.position.distance_to(b.position) > 240.0: return false
+	if b == null or a.position.distance_to(b.position) > 240.0 or fooled(a, b): return false
 	calls.say(a, "alarm", b.kind)
 	var away := (adult.position - b.position).normalized()
 	var cover := adult.position + away * (wide(adult) + wide(a) + 16.0)
@@ -841,7 +932,7 @@ func _threat(a: Actor) -> Array:
 	for b in near(a.position, minf(900.0, maxf(s.sees, maxf(s.hears * 1.4, s.smells * 1.5)))):
 		if b == a or b.dead: continue
 		if b.kind == "player":
-			if a.mind.trust.get(b.character_id, 0.0) > 0.35: continue
+			if a.mind.trust.get(b.character_id, 0.0) > 0.35 or fooled(a, b, UNEASY): continue
 		elif not b.mind.get("tame", {}).is_empty(): continue
 		elif _prey_value(b, a) <= 0.0 and not _after_young(b, a): continue
 		elif b.mind.get("do", "") in ["sleep", "eat"] and b.position.distance_to(a.position) > 220.0: continue
@@ -864,7 +955,7 @@ func _wary(a: Actor, _t: float) -> bool:
 	if b == null: return false
 	var d := a.position.distance_to(b.position)
 	var shy: float = s.get("shy", 130.0) * (1.0 + m.known.get(b.character_id, 0.0)) * (1.5 if b.kind != "player" else 1.0) * (1.25 if people_of(a.kind, a.position) < 0.6 else 1.0)
-	if d < shy or (b.running and d < shy * 1.5):
+	if not fooled(a, b) and (d < shy or (b.running and d < shy * 1.5)):
 		_alarm(a, b)
 		return true
 	m.do = "watch"      # head up, looking at it
@@ -889,7 +980,7 @@ func _stand(a: Actor, t: float) -> bool:
 	var s := Species.of(a.kind)
 	var who := _threat(a)
 	var b: Actor = who[0]
-	if b == null: return false
+	if b == null or fooled(a, b): return false
 	var d := a.position.distance_to(b.position) - wide(a)
 	var young: bool = near(a.position, 260.0).any(func(c: Actor) -> bool: return c.kind == a.kind and not c.dead and c.mind.get("age", 5.0) < 1.0) or main.mod.objects.near(a.position, 220.0, "nest").any(func(o: Dictionary) -> bool: return o.data.kind == a.kind)
 	var shy: float = s.shy * (1.6 if young and not s.get("calm", false) else 1.0)
@@ -939,7 +1030,6 @@ func _charge(a: Actor, b: Actor, bluff: bool) -> void:
 	m["hit"] = {}
 	pose(a, 2)
 	if b.kind == "player":
-		main.tell(b.id, "hunt_warn", [a.id, m.lead, m.way, minf(400.0, d.length() + 38.0), true])
 		main.mod.sound.everywhere("charge_" + a.kind, a.position, 1.0, 1.0, a.id)
 	else: calls.say(a, "territory")
 
@@ -962,7 +1052,7 @@ func _hunt(a: Actor, t: float) -> bool:
 			if b == a or b.dead: continue
 			var want := 0.0
 			if b.kind == "player":
-				if calm_player(b) or m.trust.get(b.character_id, 0.0) >= 0.3: continue
+				if calm_player(b) or m.trust.get(b.character_id, 0.0) >= 0.3 or fooled(a, b): continue
 				if s.get("length_m", 3.0) * a.traits.get("size", 1.0) < 1.8: continue
 				if not hungry and a.kind != "old_king" and b.position.distance_to(a.position) > 280.0: continue
 				want = (0.65 if hungry else 1.0) + m.known.get(b.character_id, 0.0) * m.bold
@@ -1009,6 +1099,9 @@ func _hunt(a: Actor, t: float) -> bool:
 		m.do = "back"
 		m.way = -d.normalized().rotated(0.9 if a.id % 2 == 0 else -0.9)
 		m.pace = s.walk
+		return true
+	if s.base in Assault.LEAPS and m.bite <= 0.0 and gap > s.reach and gap < 125.0 and absf(a.ahead().angle_to(d)) < 0.35 and rng.randf() < t * 1.6:
+		_strike(a, prey, "pounce")
 		return true
 	if gap < maxf(6.0, s.reach - 14.0):
 		m.chase = 0.0
@@ -1652,12 +1745,7 @@ func _act(a: Actor, t: float) -> void:
 		a.moving = false
 		return
 	if not m.strike.is_empty():
-		m.strike.t -= t
-		if m.strike.t <= 0.0:
-			var b: Actor = main.actors.get(m.strike.id)
-			var way: Vector2 = m.strike.way
-			m.strike = {}
-			if b and absf(way.angle_to(b.position - a.position)) <= 1.1: _land(a, b)
+		_assault(a, t)
 		return
 	if m.tame.has("rider"):
 		main.mod.taming.carried(a)
@@ -1701,8 +1789,8 @@ func _act(a: Actor, t: float) -> void:
 					a.moving = false
 					_face_weapon(a, b)
 					if m.bite <= 0.0:
-						m.bite = rng.randf_range(0.9, 1.7)
-						main.tell_all("swing", a.id)
+						m.bite = rng.randf_range(1.3, 2.1)
+						_show_move(a, Assault.choose(a, d, rng))
 						main.mod.sound.everywhere("hit", a.position, clampf(s.voice, 0.75, 1.25), 0.8)
 				if m["for"] <= 0.0:
 					m.do = "idle"
@@ -1758,52 +1846,142 @@ func _face_weapon(a: Actor, prey: Actor) -> void:
 	var d := prey.position - a.position
 	a.face(-d if Species.of(a.kind).blow == "tail" else d)
 
-func _strike(a: Actor, prey: Actor) -> void:
+## Starts a move. It goes on in _assault, whatever it thinks meanwhile
+func _strike(a: Actor, prey: Actor, move := "") -> void:
 	var m := a.mind
 	var s := Species.of(a.kind)
+	if not m.strike.is_empty(): return
 	a.moving = false
 	m.do = "strike"
 	m["for"] = 0.0
-	_face_weapon(a, prey)
-	if m.bite > 0.0: return
+	if m.bite > 0.0:
+		_face_weapon(a, prey)
+		return
+	var d := prey.position - a.position
+	if move == "": move = Assault.choose(a, d, rng)
+	if move != "sweep" or s.blow == "tail": _face_weapon(a, prey)
 	pose(a, 0)
-	m.bite = s.every
 	m.chase = 0.0
-	var windup := maxf(s.get("windup", 0.2), 0.33 if prey.kind == "player" else 0.2)
-	var way := -a.ahead() if s.blow == "tail" else a.ahead()
-	m.strike = {"t": windup, "id": prey.id, "way": way}
-	if prey.kind == "player":
-		main.tell(prey.id, "hunt_warn", [a.id, windup, way, s.reach + wide(a) + wide(prey), false])
-	main.tell_all("swing", a.id)
+	_begin(a, prey, move, 0)
+	m.bite = maxf(s.every, m.strike.long + 0.3)
 	main.mod.sound.everywhere("charge_" + a.kind, a.position, 1.0, 1.0, a.id)
 
-func _land(a: Actor, prey: Actor, charge := false) -> void:
+func _begin(a: Actor, prey: Actor, move: String, count: int) -> void:
+	var gap := a.position.distance_to(prey.position) - wide(a) - wide(prey)
+	var side := 1.0 if rng.randf() < 0.5 else -1.0
+	if move == "sweep": side = 1.0 if (-a.ahead()).angle_to(prey.position - a.position) > 0.0 else -1.0
+	var far: float = Species.of(a.kind).reach * Assault.MOVES[move].lunge
+	a.mind.strike = {"move": move, "t": 0.0, "long": Assault.long(move, a), "id": prey.id, "side": side, "hit": {}, "count": count,
+		"lunge": minf(gap + 4.0, 140.0) if move == "pounce" else minf(far, maxf(0.0, gap) + 12.0)}
+	_show_move(a, move)
+
+func _show_move(a: Actor, move: String) -> void:
+	main.tell_all("swing", [a.id, move, Assault.long(move, a), a.mind.strike.get("side", 1.0)])
+
+## The body goes with the blow, and it lands on whoever is really there
+func _assault(a: Actor, t: float) -> void:
+	var m := a.mind
+	var st: Dictionary = m.strike
+	var move: Dictionary = Assault.MOVES[st.move]
+	var b: Actor = main.actors.get(st.id)
+	var was: float = st.t / st.long
+	st.t += t
+	var u: float = st.t / st.long
+	a.moving = false
+	if st.move == "grip":
+		_worry(a, b, was, u, t)
+		return
+	if b and u < move.from and st.move != "sweep":      # it follows the other one only as fast as it can turn
+		var turn := 2.6 / pow(Species.of(a.kind).mass, 0.2) * t
+		var off := a.ahead().angle_to(b.position - a.position)
+		a.face(a.ahead().rotated(clampf(off, -turn, turn)))
+	var begin: float = move.from - 0.12
+	if st.lunge > 0.0 and u > begin and was < move.to:
+		var step: Vector2 = a.ahead() * st.lunge * (minf(u, move.to) - maxf(was, begin)) / (move.to - begin)
+		if b == null or a.position.distance_to(b.position) - wide(a) - wide(b) > 1.0 or a.ahead().dot(b.position - a.position) < 0.0:
+			var from := a.position
+			a.position = main.island.slide(from, step, minf(12.0, wide(a)), func(p: Vector2) -> bool: return _may(a, p))
+			_walls(a, from)
+			a.goal = a.position
+	if st.move == "stomp" and was < move.from and u >= move.from:
+		main.mod.fx.everywhere("burst", "dust", a.position + a.ahead() * wide(a), Vector2.UP, 1.6)
+		main.mod.fx.everywhere("shake", "", a.position, Vector2.ZERO, minf(0.7, Species.of(a.kind).mass / 40.0))
+		main.mod.sound.everywhere("thump", a.position, 0.7, 1.0)
+	if u >= move.from and was <= move.to:
+		for c: Actor in near(a.position, Species.of(a.kind).reach + wide(a) + 70.0):
+			if c == a or c.dead or st.hit.has(c.id) or not (c.id == st.id or c.kind == "player" and m.tame.is_empty()): continue
+			var d := c.position - a.position
+			if not Assault.touches(a, st.move, clampf(u, move.from, move.to), st.side, d, d.length() - wide(a) - wide(c)): continue
+			st.hit[c.id] = true
+			var hurts := _land(a, c, false, move.harm)
+			if m.strike != st: return      # stopped by a shield
+			var s := Species.of(a.kind)
+			if hurts and st.move == "snap" and c.id == st.id and not c.dead and s.base in Assault.GRIPS and s.mass >= 4.0 and _mass(c) < s.mass * 0.5 and rng.randf() < 0.45:
+				_begin(a, c, "grip", 9)
+				return
+	if u < 1.0: return
+	m.strike = {}
+	m.do = "idle"
+	# Another one straight after it, if the other is still within reach
+	if b and not b.dead and st.count < 2 and st.move in ["snap", "rake", "hook"] and m.stuck <= 0.0 and not (b.kind == "player" and calm_player(b)):
+		var gap := a.position.distance_to(b.position) - wide(a) - wide(b)
+		if gap < Species.of(a.kind).reach * 0.9 and absf(a.ahead().angle_to(b.position - a.position)) < 1.2 and rng.randf() < 0.5:
+			m.do = "strike"
+			_begin(a, b, "snap" if st.move == "rake" and Species.of(a.kind).blow == "bite" else st.move, st.count + 1)
+			m.bite = maxf(m.bite, m.strike.long + 0.5)
+
+func _mass(c: Actor) -> float: return 1.6 if c.kind == "player" else Anatomy.heft(c)
+
+## It has hold of it, shakes it and throws it aside. A dodge tears loose
+func _worry(a: Actor, b: Actor, was: float, u: float, t: float) -> void:
+	var st: Dictionary = a.mind.strike
+	if b == null or b.dead or main.mod.hunt.dodging(b) or a.position.distance_to(b.position) > wide(a) + wide(b) + Species.of(a.kind).reach + 20.0 or u >= 1.0:
+		if b and not b.dead and u >= 1.0:
+			var away: Vector2 = a.ahead().rotated(st.side * 0.9)
+			if b.kind == "player": main.mod.hunt.push(b, away, 62.0)
+			else: b.mind.impulse += away * 40.0 / maxf(1.0, _mass(b))
+		a.mind.strike = {}
+		a.mind.do = "idle"
+		return
+	var mouth := a.position + a.ahead() * (wide(a) + wide(b) + 6.0) + a.ahead().orthogonal() * sin(st.t * 17.0) * 7.0
+	if b.kind != "player":
+		b.position = b.position.lerp(mouth, minf(1.0, t * 9.0)) if _may(b, mouth) else b.position
+		b.goal = b.position
+		b.mind.stuck = maxf(b.mind.stuck, 0.25)
+	elif floori(was * 8.0) < floori(u * 8.0): main.mod.hunt.push(b, (mouth - b.position).normalized(), minf(16.0, mouth.distance_to(b.position)))
+	for at: float in [0.35, 0.7]:
+		if was < at and u >= at: _land(a, b, false, Assault.MOVES.grip.harm)
+
+func _land(a: Actor, prey: Actor, charge := false, harm := 1.0) -> bool:
 	var m := a.mind
 	var s := Species.of(a.kind)
-	if prey.dead or (prey.kind == "player" and calm_player(prey)) or prey.traits.get("alt", 0) > 0: return
+	if prey.dead or (prey.kind == "player" and calm_player(prey)) or prey.traits.get("alt", 0) > 0: return false
 	var d := prey.position - a.position
-	if d.length() - wide(a) - wide(prey) > s.reach + 6.0: return
-	if s.blow == "tail" and a.ahead().dot(d) > 0.0: return
-	if main.mod.hunt.dodging(prey): return
+	if d.length() - wide(a) - wide(prey) > s.reach + 10.0: return false
+	if s.blow == "tail" and a.ahead().dot(d) > 0.0: return false
+	if main.mod.hunt.dodging(prey): return false
 	var side := a.ahead().angle_to(d)
-	if m.eyes != 3 and rng.randf() < 0.65 and (m.eyes == 0 or (m.eyes == 1 and side > 0.0) or (m.eyes == 2 and side < 0.0)): return      # it does not see that side
-	var n: float = s.damage * lerpf(0.4, 1.0, clampf(m.age / Species.GROWN, 0.0, 1.0)) * (1.0 + 0.06 * m.scars) * rng.randf_range(0.9, 1.1)
+	if m.eyes != 3 and rng.randf() < 0.65 and (m.eyes == 0 or (m.eyes == 1 and side > 0.0) or (m.eyes == 2 and side < 0.0)): return false      # it does not see that side
+	var n: float = s.damage * lerpf(0.4, 1.0, clampf(m.age / Species.GROWN, 0.0, 1.0)) * (1.0 + 0.06 * m.scars) * rng.randf_range(0.9, 1.1) * harm
+	var blow: String = s.blow
+	if m.strike.get("move", "") == "sweep": blow = "tail"      # teeth do not come into it
 	if prey.kind != "player":
-		hurt(prey, n * (1.3 if charge else 1.1), a, {"kind": s.blow, "sound": "bite" if s.blow == "bite" else "cut" if s.blow == "claw" else "club_hit", "part": "leg" if rng.randf() < 0.25 else "body"})
+		hurt(prey, n * (1.3 if charge else 1.1), a, {"kind": blow, "sound": "bite" if blow == "bite" else "cut" if blow == "claw" else "club_hit", "part": "leg" if rng.randf() < 0.25 else "body"})
 		if prey.dead and s.has("hunts"):
 			m.prey = 0
 			fewer(prey.kind, prey.position, 0.02)
-		return
-	if main.mod.hunt.block(prey, a, charge): return
+		return true
+	if main.mod.hunt.block(prey, a, charge): return false
 	var parts: Array = s.get("parts", ["left_arm", "right_arm", "left_leg", "right_leg", "chest", "belly"])
 	var part: String = parts[rng.randi() % parts.size()]
 	main.mod.hunt.push(prey, d.normalized() if not charge else m.way, s.get("push", 14.0))
-	main.harm(prey, n, true, {"by": a, "kind": s.blow, "part": part, "wound": s.wound, "dirt": s.get("dirt", 0.2)})
+	main.harm(prey, n, true, {"by": a, "kind": blow, "part": part, "wound": s.wound if blow == s.blow else "bruise", "dirt": s.get("dirt", 0.2)})
 	if s.mass > 5.0: main.mod.fx.everywhere("shake", "", prey.position, Vector2.ZERO, minf(1.0, s.mass / 12.0))
 	if prey.dead:
 		m.prey = 0
 		m.full = 150.0
 		m.bold = minf(0.9, m.bold + 0.15)
+	return true
 
 ## Walks or flies towards `way`, turning aside at water, walls and trunks. Returns false when it is stuck.
 func go(a: Actor, way: Vector2, speed: float, t: float, straight := false) -> bool:

@@ -18,6 +18,7 @@ var ponds: Array[Vector3] = []      # x, y, radius
 var things := {}              # everything that can be gathered in the pieces known so far, by id
 var cells := {}
 var in_chunk := {}            # ids of the things in every known chunk
+const FIRST_SOWN := 1 << 40    # numbers of plants that were not there when the world was made
 var changed := {}             # id -> [left, seconds until it grows back, kind, optional felled flag]
 var sown := {}                # plants that came up since the world was made: id -> [kind, place, climate, biome]
 var edge := 2400.0            # nobody gets further from the middle than this
@@ -129,7 +130,8 @@ func set_left(id: int, n: int, wait := 0.0, cut := false) -> void:
 		things[id].left = n
 		e[2] = things[id].kind
 	changed[id] = e
-	if e[2] != "" and n >= Items.THINGS[e[2]].left and not sown.has(id): changed.erase(id)
+	# While an island loads, `sown` is still empty: the number tells that this one grew from seed
+	if e[2] != "" and n >= Items.THINGS[e[2]].left and not sown.has(id) and id < FIRST_SOWN: changed.erase(id)
 
 func is_known(_c: Vector2i) -> bool: return true
 

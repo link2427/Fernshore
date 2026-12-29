@@ -102,8 +102,8 @@ static func contact(b: Actor, start: Vector2, end: Vector2, radius: float) -> fl
 	var time := (-proj - sqrt(disc)) / v
 	return time if time >= 0.0 and time <= 1.0 else INF
 
-## Aimed strikes may reach a precise part. A slash hits the side it crosses.
+## Aimed strikes may reach a precise part, but only as far from where the point goes in as the animal is thick. A slash hits the side it crosses.
 static func location(b: Actor, cursor: Vector2, point: Vector2, precise: bool) -> Vector2:
-	var delta := cursor - b.position
+	var delta := point + (cursor - point).limit_length(Species.of(b.kind).wide * b.traits.get("size", 1.0) + 14.0) - b.position
 	if precise and delta.length() < Species.of(b.kind).pic[0] * Art.M * 0.57: return delta
 	return point - b.position

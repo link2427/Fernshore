@@ -7,6 +7,8 @@ const TIME := {"pickup": 0.56, "pluck": 0.52, "reach": 0.55, "chop": 0.77, "mine
 	"work": 0.58, "use": 0.44, "drink": 0.86, "eat": 0.63, "strike": 0.47, "cast": 0.69, "dig": 0.72}
 ## Strokes for each piece that comes off, the last one frees it
 const STROKES := {"chop": 2, "mine": 3, "reach": 2, "pluck": 3, "pickup": 3, "dig": 2}
+## Seconds for one of those strokes. Hard work is slow work
+const BEAT := {"chop": 1.15, "mine": 1.0, "reach": 0.8, "pluck": 0.75, "pickup": 0.75, "dig": 1.1, "work": 0.9}
 const GROUND := ["pile", "laid"]
 const CLICKABLE := GROUND + ["big_log"]
 const HEAVY := ["chop", "mine", "dig", "strike", "cast"]
@@ -212,7 +214,7 @@ func _strokes(a: Actor, r: Dictionary, action: String) -> int:
 	match r.do:
 		"gather": return STROKES.get(action, 1)
 		"meat", "butcher":
-			var n := 5 if hunt.blade(a) else 7
+			var n := 4 if hunt.blade(a) else 6
 			if main.mod.craft.skill(a, "butchering") > 0.5: n -= 1
 			return n
 	return 1
@@ -221,9 +223,14 @@ func _start(a: Actor, r: Dictionary, action: String, target: Vector2, stand_off 
 	var gap := a.position.distance_to(target)
 	var approach := maxf(0.0, gap - stand_off - 2.0) if stand_off > 0.0 and main.can_move(a) and not a.traits.has("boat") and not a.traits.has("ride") else 0.0
 	var strokes := _strokes(a, r, action)
-	var duration: float = TIME[action] * strokes
+	var work: float = TIME[action] * HandPose.CONTACT      # up to the contact, and the follow-through after it
+	var after: float = TIME[action] - work
+	if strokes > 1:
+		work = BEAT.get(action, 0.9) * strokes
+		after *= 1.5
+	var duration := work + after
 	var h := {"verb": r.do, "id": r.get("id", 0), "action": action, "target": target, "tool": a.hold,
-		"duration": duration, "phase": 0.0, "age": -approach / 78.0, "distance": approach, "from": a.position, "stand_off": stand_off,
+		"duration": duration, "work": work, "phase": 0.0, "age": -approach / 78.0, "distance": approach, "from": a.position, "stand_off": stand_off,
 		"item": item, "offering": item != "", "reeling": a.traits.has("line"), "touched": false, "strokes": strokes}
 	a.busy = duration - h.age
 	main.tell_all("hands_start", [a.id, h])
@@ -257,7 +264,8 @@ func step(dt: float) -> void:
 			continue
 		h.age += dt
 		var was: float = h.phase
-		h.phase = clampf(h.age / h.duration, 0.0, 1.0)
+		var work: float = h.get("work", h.duration * HandPose.CONTACT)
+		h.phase = clampf(h.age / work * HandPose.CONTACT if h.age < work else lerpf(HandPose.CONTACT, 1.0, (h.age - work) / (h.duration - work)), 0.0, 1.0)
 		var many: int = h.get("strokes", 1)
 		if many > 1 and not h.touched and floori(was * many / HandPose.CONTACT) < floori(h.phase * many / HandPose.CONTACT) and h.phase < HandPose.CONTACT: _stroke(a, h)
 		if h.verb != "eat" and not h.touched: a.face(h.target - a.position)
