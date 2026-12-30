@@ -1,17 +1,17 @@
 # Fernshore
 
-A solo and co-op island survival game made with Godot 4.8. How to play is in [README.txt](README.txt).
+A solo and co-op survival game in the Cretaceous made with Godot 4.8. How to play is in [README.txt](README.txt).
 
 ![An adult and a young Triceratops on the shore with a survivor](pictures/cretaceous.png)
 
-## Your first island
+## Your first world
 
 Hold **E** to gather sticks, stone and fibre. Open **C** to craft an axe and a campfire.
 Press **U** by the fire to choose ingredients or fuel. Use **V** for the 88 building choices,
 including six complete plans. **F1** shows the current controls. Change keys under Settings.
 
-Your host saves the island. Back up the entire islands folder if you move to a new PC,
-including the local co-op profile in `survivor.cfg`. Returning guests on pre-0.7 islands
+Your host saves the world. Back up the entire islands folder if you move to a new PC,
+including the local co-op profile in `survivor.cfg`. Returning guests in pre-0.7 worlds
 can claim their original character once. Each guest needs their own local profile.
 
 ## Characters and dinosaurs
@@ -20,8 +20,11 @@ Open the [character editor](pictures/appearance.png) on the menu or press **L** 
 Press **K** to browse 1,242 Cretaceous species in the [field guide](pictures/field-guide.png), including early birds. Point at an animal first to open
 its entry. Rotate the model, try a movement and choose **Compare** to see your character beside it.
 
+Each new world is 77 km across, with continents, mountain chains, island arcs and open ocean, and no
+edge: sail far enough and you come back from the other side. Older worlds still open as they were.
+
 Different regions support different populations. New arrivals can change every three game days.
-The island combines species from many places and times. The [catalogue and reconstruction notes](tools/cretaceous/README.md)
+The world combines species from many places and times. The [catalogue and reconstruction notes](tools/cretaceous/README.md)
 include fossil photographs, sources for body lengths and the limits of the behavioral reconstructions.
 
 ## Rivers and calls
@@ -37,7 +40,7 @@ Use a horn to signal a friend and link chimes around camp. See [the controls](RE
 [how the calls are made](game/audio/README.md).
 
 Water is simulated in detail around construction, including up to eight squares along natural
-waterways from each section. A saved island can have up to 256 sections and 5,200 surveyed
+waterways from each section. A saved world can have up to 256 sections and 5,200 surveyed
 squares. Unworked stretches follow the original world generator. Removing the last work restores
 the natural terrain. Both players should run the same build.
 
@@ -48,7 +51,7 @@ click Install. It is the launcher: each time you open it, it fetches the newest 
 
 The first time, Windows may say it "protected your PC", because the file is not signed. Click More info, then Run anyway.
 
-The game is kept in `%LOCALAPPDATA%\Fernshore`. Saved islands are elsewhere, so updating never touches them.
+The game is kept in `%LOCALAPPDATA%\Fernshore`. Saved worlds are elsewhere, so updating never touches them.
 
 ## Releasing a new version
 
@@ -71,7 +74,7 @@ The engine is not included, because it is larger than GitHub allows.
 
 ## Checking changes
 
-Run `python test.py` for the simulation, save and network tests. Run the following with the console version of Godot to check the actual 3D renderer. These tests use separate island slots and write screenshots to Godot's Fernshore user folder.
+Run `python test.py` for the simulation, save and network tests. Run the following with the console version of Godot to check the actual 3D renderer. These tests use separate world slots and write screenshots to Godot's Fernshore user folder.
 
 ```powershell
 & .\godot\Godot_v4.8-stable_win64_console.exe --path game -- --bot=wild:show --port=51289

@@ -12,7 +12,7 @@ const FIRST_SOWN := Island.FIRST_SOWN
 const MOST_SOWN := 4000
 const SIDE := 16               # cells along each side of what a friend is sent
 const PLANTS := ["tree", "bush", "tuft", "reed", "bamboo", "mushroom", "coconut"]
-const NAMES := {"tree": "Tree", "bush": "Berry bush", "tuft": "Fibre plant", "reed": "Reed", "bamboo": "Bamboo", "mushroom": "Mushrooms", "coconut": "Coconuts"}
+const NAMES := {"tree": "Tree", "bush": "Berry bush", "tuft": "Fibre plant", "reed": "Reedmace", "bamboo": "Giant horsetail", "mushroom": "Mushrooms", "coconut": "Nypa fruit"}
 const GRASS := {"plains": 1.0, "alpine": 0.95, "forest": 0.55, "redwood": 0.45, "swamp": 0.75, "bamboo": 0.45, "mangrove": 0.35, "hot_springs": 0.7, "tar": 0.45, "badlands": 0.25, "snow": 0.35, "volcano": 0.30, "beach": 0.08, "coral": 0.05}      # the most that grows there
 const DAMP := {"swamp": 0.75, "mangrove": 0.75, "bamboo": 0.42, "redwood": 0.38, "forest": 0.24, "alpine": 0.28, "hot_springs": 0.30, "badlands": 0.10, "salt": 0.04, "volcano": 0.14}
 

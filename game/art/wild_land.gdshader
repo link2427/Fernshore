@@ -88,7 +88,11 @@ void fragment() {
 	g = mix(g, vec3(1.27, 1.13, 0.52) * turf_l, smoothstep(0.05, 0.5, thirst) * 0.9);
 	g = mix(g, vec3(1.42, 1.17, 0.78) * turf_l * 1.12, smoothstep(0.45, 0.95, thirst));
 	g = mix(g, vec3(1.32, 1.02, 0.62) * dot(g, vec3(0.42, 0.48, 0.1)), seasons.z * 0.62);
-	g = mix(g, g * vec3(1.49, 1.13, 0.91), 1.0 - smoothstep(-0.48, -0.13, data.a + moss * 0.18));
+	g = mix(g, g * vec3(1.20, 1.04, 0.92), 1.0 - smoothstep(-0.48, -0.13, data.a + moss * 0.18));
+	// Nothing here is a lawn. Mosses, clubmosses and seedling ferns cover the earth in patches.
+	float bare_earth = smoothstep(-0.10, 0.24, grit * 0.8 + patch * 0.7 + grain * 0.35 - broad * 0.3);
+	g = mix(vec3(dot(g, vec3(0.42, 0.48, 0.1))) * vec3(1.02, 1.0, 0.74), g, 0.62);
+	g = mix(g, l * vec3(1.22, 1.10, 0.92), bare_earth * 0.52);
 	l *= (1.15 + patch * 0.5) * mix(vec3(1.0), vec3(1.55, 1.04, 0.72), seasons.z);
 
 	// Forest floor, openings, cold high meadows and river banks.
@@ -97,7 +101,7 @@ void fragment() {
 	vec3 c = mix(g, mix(l, g * vec3(0.76, 0.74, 1.04), glade), wooded);
 	c = mix(c, mix(l * vec3(1.01, 0.91, 0.83), g * vec3(0.68, 0.72, 0.75), glade), conifer);
 	c = mix(c, mix(l * vec3(1.57, 1.52, 1.12), g * vec3(0.65, 0.98, 0.57), glade), biome(ids, w, 12.0));
-	c = mix(c, mix(g * vec3(0.98, 1.14, 0.94), r, smoothstep(0.14, 0.28, grit + patch * 0.67)), biome(ids, w, 5.0));
+	c = mix(c, mix(g * vec3(0.98, 1.14, 0.94), r, smoothstep(0.10, 0.30, grit + patch * 0.67 + grain * 0.2 + 0.34 * smoothstep(4.0, 11.0, hill.r))), biome(ids, w, 5.0));
 	float strand = blend_height(smoothstep(0.062, 0.109, h + moss * 0.037), turf.height, beach.height);
 	c = mix(s, c, strand);
 	vec4 detail = mix(beach.detail, mix(turf.detail, duff.detail, wooded), strand);
@@ -114,12 +118,16 @@ void fragment() {
 	detail = mix(detail, gravel.detail, margin);
 
 	// Stone, mineral and volcanic regions carry through the ledges.
-	float banding = sin(place.y * 14.0 + broad * 9.0 + patch * 2.0 + grit * 0.76);
-	vec3 clay = mix(vec3(0.59, 0.29, 0.18), vec3(0.83, 0.56, 0.35), 0.51 + banding * 0.36);
-	c = mix(c, clay * (0.42 + s.r * 0.42 + r.g * 0.44 + moss * 0.27 - 0.21 * seam), badlands);
+	float banding = sin(place.y * (5.0 + 3.0 * sin(place.y * 1.7)) + broad * 9.0 + patch * 3.0 + grit * 1.6) * (0.6 + grain);
+	// Mudstone laid down by rivers: buff and grey, with a dull red where old soils were buried.
+	vec3 clay = mix(vec3(0.44, 0.37, 0.31), vec3(0.70, 0.61, 0.48), 0.51 + banding * 0.30 + patch * 0.5);
+	clay = mix(clay, vec3(0.50, 0.32, 0.25), smoothstep(0.04, 0.30, broad + patch * 0.7 + banding * 0.10) * 0.72);
+	vec3 crazed = texture(cells, m / 3.4 + vec2(patch, grit) * 0.11).rgb;
+	float hair_seam = (1.0 - smoothstep(0.004, 0.055, crazed.r)) * smoothstep(-0.16, 0.12, patch + grit * 0.6);
+	c = mix(c, clay * (0.42 + s.r * 0.42 + r.g * 0.44 + moss * 0.34 + grit * 0.20 - 0.20 * hair_seam), badlands);
 	vec3 pan = mix(vec3(0.64, 0.56, 0.47), vec3(0.69, 0.67, 0.62), smoothstep(-0.19, 0.16, broad + moss * 0.42));
-	pan *= 0.9 + cracks.g * 0.14 + moss * 0.15 + seam * 0.19;
-	pan *= 1.0 - 0.23 * (1.0 - smoothstep(0.0, 0.039, abs(cracks.r - 0.084)));
+	pan *= 0.92 + crazed.g * 0.07 + moss * 0.22 + grain * 0.12 + hair_seam * 0.16;
+	pan = mix(pan, clay * 0.86, smoothstep(0.05, 0.26, moss + broad * 0.5) * 0.6);
 	c = mix(c, pan, salt);
 	c = mix(c, mix(s * vec3(0.57, 0.46, 0.33), vec3(0.063, 0.053, 0.053), smoothstep(-0.76, -0.09, bank)), tar);
 	c = mix(c, r * vec3(0.55, 0.5, 0.51) * (0.92 + patch * 0.57 - seam * 0.26), hot);
@@ -141,7 +149,7 @@ void fragment() {
 	Surface basalt = surface(5, wall_uv, 4.4, footprint * 1.45);
 	wall = mix(wall, mix(scarp.base, basalt.base, hot), 0.46);
 	detail = mix(detail, mix(scarp.detail, basalt.detail, hot), face);
-	wall *= (0.99 + 0.105 * banding + 0.44 * patch) * vec3(1.03, 1.02, 0.96);
+	wall *= (0.96 + 0.07 * banding + 0.44 * patch + 0.30 * grit + 0.2 * grain) * vec3(1.03, 1.02, 0.96);
 	wall = mix(wall, clay * (0.75 + wall.r * 0.57), badlands);
 	wall = mix(wall, ice * (0.64 + wall.r * 0.84), glacier);
 	wall *= 1.0 - hot * 0.52 + salt * 0.46;
@@ -213,9 +221,9 @@ void fragment() {
 		float ca = texture(cells, m / 7.8 + drift * 0.085 + t * 0.31).r;
 		float cb = texture(cells, m.yx / 9.1 - drift * 0.11 - t * 0.23).b;
 		float rays = exp(-min(ca * 19.0, cb * 25.0)) * exp(-depth * 0.98);
-		float reef = biome(ids, w, 15.0) * smoothstep(-0.03, 0.11, moss) * smoothstep(0.036, 0.29, depth);
-		vec3 coral = mix(vec3(0.77, 0.36, 0.28), vec3(0.30, 0.56, 0.48), smoothstep(0.24, 0.68, cracks.g));
-		c = mix(c, coral * (0.65 + cracks.r * 1.3), reef * 0.83);
+		float reef = biome(ids, w, 15.0) * smoothstep(-0.16, 0.22, moss) * smoothstep(0.036, 0.29, depth);
+		vec3 coral = mix(vec3(0.62, 0.42, 0.33), vec3(0.36, 0.48, 0.38), smoothstep(0.24, 0.68, cracks.g));
+		c = mix(c, coral * (0.65 + cracks.r * 1.1), reef * 0.62);
 		c *= mix(vec3(1.0), vec3(0.64, 0.96, 0.88), smoothstep(0.0, 0.42, depth));
 		c *= 1.0 + rays * 0.47 * smoothstep(0.0, 0.14, depth) * (1.0 - climate.y * 0.8);
 	}
@@ -234,7 +242,7 @@ void fragment() {
 	vec3 fine_n = (VIEW_MATRIX * vec4(detail.x, 0.0, -detail.y, 0.0)).xyz;
 	NORMAL = normalize(bump(VERTEX, NORMAL, relief * (1.0 - puddle * 0.74)) + fine_n * 0.32);
 	// Leave headroom for the warm midday key light, especially on dry sand.
-	c = mix(vec3(dot(c, vec3(0.37, 0.51, 0.12))), c, 0.77);
+	c = mix(vec3(dot(c, vec3(0.37, 0.51, 0.12))), c, 0.74);
 	c *= mix(vec3(1.0), fs_light(m * 26.0, 0.0), 0.42);
 	ALBEDO = c * vec3(0.77, 0.79, 0.80) * texture(cover, UV).r * mix(1.0, detail.w, 0.35);
 	ROUGHNESS = clamp(mix(0.91, detail.z, 0.38) - damp * 0.36 - glacier * 0.38 - puddle * 0.71 - climate.y * 0.09, 0.14, 0.96);

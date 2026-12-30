@@ -3,6 +3,8 @@ class_name Wilds extends RefCounted
 ## it eats, drinks, ages, breeds, hunts, moves on and dies. Land gets its first inhabitants once. After that
 ## nothing is ever added except by birth, and herds only arrive somewhere because they left somewhere else.
 ## The land around people is filled first, then the rest of the world, a little in every frame, until every animal there is exists.
+## A World4 is too large for that. There life spreads out as far as REACH from everybody, and whatever they leave far behind
+## sleeps, animal by animal, until somebody comes back that way. Then it catches up with everything it missed.
 
 const FAR := 5600.0            # land is peopled this far out, long before anybody can see it
 const WAKE := 2150.0           # closer than this they are out in the open
@@ -13,6 +15,11 @@ const EVERY := 0.03            # days between looks at a region close to people
 const SELDOM := 0.1            # and at one far from everybody
 const EDGE := 215              # squares from the middle of the world to its edge
 const BUDGET := 2500           # microseconds a frame for filling the world
+const REACH := 240000.0        # how far around people a boundless world lives
+const ASLEEP := 280000.0       # and where it falls asleep behind them
+const FAR_STEP := 0.3          # days in one step further than BY from everybody
+const BY := 60000.0
+const SIDE := 6                # squares along a region
 
 var animals: Animals
 var main: Node2D
@@ -27,6 +34,10 @@ var packed := {}               # region -> its animals as a save keeps them; tho
 var places := {}               # region -> what lands it has
 var close := {}                # regions near people
 var next_uid := 1
+var todo := []                 # boundless: regions waiting for life, the closest last
+var filled := {}               # regions that have had it
+var asleep := {}               # region -> [size, its animals, when it fell asleep]
+var planned := []              # where people were when that was worked out
 var born := 0
 var moved := 0
 var lost := {}                 # "kind why" -> how many died out there
@@ -46,6 +57,7 @@ static func resident(world: int, slot: String, at: Vector2) -> String:
 # ------------------------------------------------------------ first inhabitants
 ## The closest land first, whoever it is close to
 func look_ahead(at: Array) -> void:
+	if Island.wide: plan(at)
 	close.clear()
 	for p: Vector2 in at:
 		for x in range(-1, 2):
@@ -118,7 +130,8 @@ func step(dt: float) -> void:
 		var t0 := Time.get_ticks_usec()
 		while not queue.is_empty() and Time.get_ticks_usec() - t0 < BUDGET: people(queue.pop_back())
 		return
-	if not whole:
+	if Island.wide: spread(BUDGET)
+	elif not whole:
 		fill(BUDGET)
 		return
 	wait -= dt
@@ -127,7 +140,7 @@ func step(dt: float) -> void:
 	if turn.is_empty(): turn = animals.stored.keys()
 	while not turn.is_empty():
 		var r: Vector2i = turn.pop_back()
-		if animals.stored.has(r) and now() - looked.get(r, -1.0) >= (EVERY if close.has(r) else SELDOM):
+		if animals.stored.has(r) and now() - looked.get(r, -1.0) >= (EVERY if close.has(r) else SELDOM if not Island.wide or away(r) < BY else FAR_STEP):
 			live(r)
 			return
 
@@ -143,7 +156,78 @@ func fill(budget: int) -> void:
 	whole = true
 	for q: Vector2i in animals.visited.keys(): if absi(q.x) <= EDGE and absi(q.y) <= EDGE: animals.visited.erase(q)      # all of them were: no need to remember
 
-func known(q: Vector2i) -> bool: return animals.visited.has(q) or whole and q.x >= -EDGE and q.y >= -EDGE and q.x < EDGE and q.y < EDGE
+# ------------------------------------------------------------ a world without an end
+static func centre(r: Vector2i) -> Vector2: return (Vector2(r) + Vector2(0.5, 0.5)) * Animals.REGION
+static func region_of(q: Vector2i) -> Vector2i: return Vector2i((Vector2(q) / SIDE).floor())
+
+func away(r: Vector2i) -> float:
+	var best := INF
+	var p := centre(r)
+	for a: Vector2 in planned: best = minf(best, p.distance_to(a))
+	return best
+
+## Works out what should come to life, wake up or fall asleep, whenever somebody has got a good way further
+func plan(at: Array) -> void:
+	for r: Vector2i in close: if asleep.has(r): rouse(r)
+	var up := at.filter(func(p: Vector2) -> bool: return p.x < Island.deep)
+	if up.is_empty() or up.all(func(p: Vector2) -> bool: return planned.any(func(o: Vector2) -> bool: return o.distance_to(p) < Animals.REGION * 3.0)): return
+	planned = up
+	var far := {}
+	var n := int(REACH / Animals.REGION) + 1
+	for p: Vector2 in up:
+		var c := animals.region(p)
+		for x in range(-n, n + 1):
+			for y in range(-n, n + 1):
+				if x * x + y * y > n * n: continue
+				var r := c + Vector2i(x, y)
+				if filled.has(r) and not asleep.has(r): continue
+				far[r] = mini(x * x + y * y, far.get(r, 1 << 30))
+	todo = far.keys()
+	todo.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return far[a] > far[b])
+	for r: Vector2i in animals.stored.keys(): if centre(r).x < Island.deep and away(r) > ASLEEP: rest(r)
+
+func spread(budget: int) -> void:
+	var t0 := Time.get_ticks_usec()
+	while not todo.is_empty() and Time.get_ticks_usec() - t0 < budget:
+		var r: Vector2i = todo.back()
+		if asleep.has(r): rouse(r)
+		if filled.has(r) or begin(r, t0 + budget): todo.pop_back()
+	whole = todo.is_empty()
+
+## Peoples a region. False if it ran out of time: the squares that are done are remembered
+func begin(r: Vector2i, until := 1 << 60) -> bool:
+	for x in SIDE:
+		for y in SIDE:
+			var q := r * SIDE + Vector2i(x, y)
+			if animals.visited.has(q): continue
+			if main.island.height(middle(q)) > -0.1: people(q)
+			else: animals.visited[q] = true
+			if Time.get_ticks_usec() > until: return false
+	for x in SIDE: for y in SIDE: animals.visited.erase(r * SIDE + Vector2i(x, y))
+	filled[r] = true
+	return true
+
+func rest(r: Vector2i) -> void:
+	if animals.stored[r].is_empty():
+		animals.stored.erase(r)
+		return
+	if not packed.has(r): pack(r)
+	asleep[r] = [packed[r][0], packed[r][1], looked.get(r, now())]
+	for d: Dictionary in [animals.stored, packed, looked, places]: d.erase(r)
+
+func rouse(r: Vector2i) -> void:
+	var a: Array = asleep[r]
+	asleep.erase(r)
+	var list: Array = bytes_to_var(a[1].decompress(a[0], FileAccess.COMPRESSION_ZSTD))
+	list.append_array(animals.stored.get(r, []))      # some may have walked in meanwhile
+	animals.stored[r] = list
+	packed.erase(r)
+	looked[r] = a[2]
+	while close.has(r) and now() - looked[r] > EVERY: live(r)
+
+func known(q: Vector2i) -> bool:
+	if Island.wide: return animals.visited.has(q) or filled.has(region_of(q))
+	return animals.visited.has(q) or whole and q.x >= -EDGE and q.y >= -EDGE and q.x < EDGE and q.y < EDGE
 
 ## What there is to eat. Far from everybody nothing is known about single plants, only how wet the land is
 func food_at(p: Vector2) -> float:
@@ -156,7 +240,9 @@ func save() -> Dictionary:
 		if animals.stored[r].is_empty(): continue
 		if not packed.has(r): pack(r)
 		all[r] = packed[r]
-	return {"packed": all, "looked": looked, "cursor": cursor, "whole": whole, "uid": next_uid}
+	var d := {"packed": all, "looked": looked, "cursor": cursor, "whole": whole, "uid": next_uid}
+	if Island.wide: d.merge({"filled": filled.keys(), "asleep": asleep})
+	return d
 
 func pack(r: Vector2i) -> void:
 	var b := var_to_bytes(animals.stored[r])
@@ -168,6 +254,8 @@ func load_from(d: Dictionary) -> void:
 	whole = d.get("whole", false)
 	next_uid = d.get("uid", 1)
 	packed = d.get("packed", {})
+	asleep = d.get("asleep", {})
+	for r: Vector2i in d.get("filled", []): filled[r] = true
 	for r: Vector2i in packed: animals.stored[r] = bytes_to_var(packed[r][1].decompress(packed[r][0], FileAccess.COMPRESSION_ZSTD))
 
 ## Lets a region catch up with the present
@@ -175,9 +263,11 @@ func live(r: Vector2i) -> void:
 	var gone: float = clampf(now() - looked.get(r, now()), 0.0, 40.0)
 	looked[r] = now()
 	if gone <= 0.0: return
-	var n := ceili(gone / STEP - 0.01)
-	for i in n:
-		if animals.stored.get(r, []).is_empty(): return
+	var n := ceili(gone / (STEP if not Island.wide or away(r) < BY else FAR_STEP) - 0.01)
+	var now_ := mini(n, 6) if Island.wide else n      # whoever slept for long catches up bit by bit
+	looked[r] -= gone * (n - now_) / n
+	for i in now_:
+		if animals.stored.get(r, []).is_empty(): break
 		_day(r, gone / n)
 	pack(r)
 

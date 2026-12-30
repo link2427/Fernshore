@@ -923,6 +923,7 @@ func _breed() -> void:
 
 # ------------------------------------------------------------ the old king
 func land_of_king() -> Vector2:
+	if main.island is World3: return main.island.heart()
 	var s: Vector2 = main.island.start
 	return s * maxf(0.0, 1.0 - 17000.0 / maxf(1.0, s.length()))
 const REALM := 14500.0

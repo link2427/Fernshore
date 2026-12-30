@@ -148,7 +148,7 @@ static func place(main: Node2D, o: Dictionary) -> Array:
 			var label := "Unload grain" if unload else "Mill %d grain" % n if n > 0 else "Mill grain"
 			var mill := UI.button(label, func() -> void: main.ask("build_unload" if unload else "build_mill", o.id))
 			mill.disabled = not unload and (power == 0.0 or n == 0 or q.size() >= Buildings.LINE)
-			if unload: mill.tooltip_text = "Recover grain from the idle mill."
+			if unload: mill.tooltip_text = "Recover nardoo from the idle mill."
 			elif power == 0.0: mill.tooltip_text = "Needs a turning waterwheel within 6 m."
 			elif q.size() >= Buildings.LINE: mill.tooltip_text = "Mill full"
 			elif n == 0: mill.tooltip_text = "Needs grain"

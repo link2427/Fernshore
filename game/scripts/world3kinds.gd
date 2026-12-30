@@ -2,24 +2,24 @@ class_name World3Kinds extends RefCounted
 ## What grows and lies about in the archipelago, and how big its pictures are.
 
 const ITEMS := {      # item: [name, more]
-	"clay": ["Clay", {"weight": 1.0}], "flint": ["Flint", {"weight": 0.5, "tags": ["blade"]}], "salt": ["Salt", {"weight": 0.1}], "reed": ["Reed", {"weight": 0.1, "tags": ["fibre"]}],
-	"bamboo": ["Bamboo", {"weight": 0.6, "fuel": 20.0}], "resin": ["Resin", {"weight": 0.1, "fuel": 60.0, "tags": ["glue"]}], "mushroom": ["Mushroom", {"weight": 0.1, "food": [40.0, 3.0, 3.0, 6.0, 0.0]}],
+	"clay": ["Clay", {"weight": 1.0}], "flint": ["Flint", {"weight": 0.5, "tags": ["blade"]}], "salt": ["Salt", {"weight": 0.1}], "reed": ["Reedmace", {"weight": 0.1, "tags": ["fibre"]}],
+	"bamboo": ["Giant horsetail", {"weight": 0.6, "fuel": 20.0}], "resin": ["Resin", {"weight": 0.1, "fuel": 60.0, "tags": ["glue"]}], "mushroom": ["Mushroom", {"weight": 0.1, "food": [40.0, 3.0, 3.0, 6.0, 0.0]}],
 	"driftwood": ["Driftwood", {"weight": 1.0, "fuel": 70.0}], "shell": ["Shell", {"weight": 0.2}], "obsidian": ["Obsidian", {"weight": 0.6, "tags": ["blade"]}],
-	"coconut": ["Coconut", {"weight": 1.0, "food": [260.0, 3.0, 22.0, 14.0, 1.0]}], "honey": ["Honey", {"weight": 0.3, "food": [320.0, 0.0, 0.0, 5.0, 3.0], "tags": ["sweet"]}],
+	"coconut": ["Nypa fruit", {"weight": 1.0, "food": [260.0, 3.0, 22.0, 14.0, 1.0]}], "honey": ["Honey", {"weight": 0.3, "food": [320.0, 0.0, 0.0, 5.0, 3.0], "tags": ["sweet"]}],
 }
 ## biomes: how likely one stands in each of the 256 places of a chunk. "river" is the bank of any water
 static func things() -> Dictionary: return {
 	"clay": {"left": 4, "gives": "clay", "back": 500.0, "say": "Dig clay", "biomes": {"river": 0.09, "swamp": 0.012, "mangrove": 0.02}},
 	"flint": {"left": 3, "gives": "flint", "back": 700.0, "say": "Take flint", "biomes": {"badlands": 0.03, "plains": 0.007, "beach": 0.010, "alpine": 0.022, "salt": 0.01}},
 	"salt": {"left": 4, "gives": "salt", "back": 500.0, "say": "Break off salt", "biomes": {"salt": 0.075, "beach": 0.003, "hot_springs": 0.02}},
-	"reed": {"left": 3, "gives": "reed", "back": 200.0, "say": "Cut reed", "burns": true, "biomes": {"swamp": 0.10, "river": 0.24, "mangrove": 0.05}},
-	"bamboo": {"left": 3, "gives": "bamboo", "back": 260.0, "say": "Cut bamboo", "burns": true, "biomes": {"bamboo": 0.09}},
+	"reed": {"left": 3, "gives": "reed", "back": 200.0, "say": "Cut reedmace", "burns": true, "biomes": {"swamp": 0.10, "river": 0.24, "mangrove": 0.05}},
+	"bamboo": {"left": 3, "gives": "bamboo", "back": 260.0, "say": "Cut horsetail", "burns": true, "biomes": {"bamboo": 0.09}},
 	"resin": {"left": 2, "gives": "resin", "back": 600.0, "say": "Take resin", "solid": 9.0, "burns": true, "biomes": {"forest": 0.012, "redwood": 0.02, "snow": 0.01}},
 	"mushroom": {"left": 3, "gives": "mushroom", "back": 300.0, "say": "Pick mushrooms", "burns": true, "biomes": {"forest": 0.018, "redwood": 0.05, "swamp": 0.03}},
 	"driftwood": {"left": 3, "gives": "driftwood", "back": 400.0, "say": "Take driftwood", "biomes": {"beach": 0.045, "mangrove": 0.02}},
 	"shell": {"left": 2, "gives": "shell", "back": 300.0, "say": "Pick up shells", "biomes": {"beach": 0.055}},
 	"obsidian": {"left": 4, "gives": "obsidian", "back": 900.0, "say": "Break off obsidian", "solid": 12.0, "biomes": {"volcano": 0.05}},
-	"coconut": {"left": 3, "gives": "coconut", "back": 400.0, "say": "Take coconut", "climate": [-9.0, 0.10], "biomes": {"beach": 0.030, "mangrove": 0.006, "bamboo": 0.012}},
+	"coconut": {"left": 3, "gives": "coconut", "back": 400.0, "say": "Take nypa fruit", "climate": [-9.0, 0.10], "biomes": {"beach": 0.030, "mangrove": 0.006, "bamboo": 0.012}},
 	"honey": {"left": 2, "gives": "honey", "back": 900.0, "say": "Take honey", "solid": 9.0, "burns": true, "biomes": {"forest": 0.006, "alpine": 0.010, "plains": 0.003}},
 }
 ## metres wide and high, and how far down the picture the ground point is

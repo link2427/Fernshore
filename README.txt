@@ -1,9 +1,9 @@
-FERNSHORE  version 0.7
+FERNSHORE  version 0.8
 
 Getting started
 
 Open Fernshore.exe in this game folder. If you installed the game using the
-launcher, choose Play there. Start a new island or continue a saved one.
+launcher, choose Play there. Start a new world or continue a saved one.
 Settings > Controls lets you reassign the keyboard shortcuts below.
 
 For your first camp, collect sticks, stone and fibre. Craft an axe and a
@@ -64,7 +64,7 @@ Camp and health
   Esc             Back, cancel or pause
 
 At a workbench, season three wood with one resin for two hardwood shafts.
-A hardwood spear hits harder and lasts longer than one made with bamboo,
+A hardwood spear hits harder and lasts longer than one made with giant horsetail,
 but the shafts add 3.5 kg to your load. Open Craft to compare parts.
 
 Clear the site before placing a plan. Deliver supplies from Projects or
@@ -87,14 +87,14 @@ On the horn, one blast means gather, two mean flank and three mean retreat.
 
 Playing together and saving
 
-All players need the same version. One player starts the island and uses
+All players need the same version. One player starts the world and uses
 Invite from the pause menu. Join with a friend invite or the host's local
 network address. The world keeps running when another player is connected.
 
 The host saves every minute and on exit. If saving fails, retry or cancel
 to keep playing. Leaving without saving discards your unsaved changes.
 
-Each guest has a local survivor profile. On older islands, choose your
+Each guest has a local survivor profile. In older worlds, choose your
 old survivor once to keep possessions, skills, animals and notes. Changing
 your display name keeps that survivor. Use separate Windows profiles for
 different players. Back up the entire folder on each computer, including

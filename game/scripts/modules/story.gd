@@ -162,9 +162,10 @@ func _cave_spot(l: int, far: int) -> Vector2:
 	var at := c.first if l < 3 else Vector2i((Vector2.from_angle(0.6) * 2.6).round())
 	if l == 2:      # start under the closest way down
 		var best := INF
-		for x in range(-Cave.HALF[1], Cave.HALF[1] + 1):
-			for y in range(-Cave.HALF[1], Cave.HALF[1] + 1):
-				var s := Vector2i(x, y)
+		var reach := mini(Cave.HALF[1], 18)
+		for x in range(-reach, reach + 1):
+			for y in range(-reach, reach + 1):
+				var s := Vector2i(x, y) + (c.first if Island.wide else Vector2i.ZERO)
 				if c.has_link(s) and Vector2(s).distance_to(Vector2(c.first)) < best:
 					best = Vector2(s).distance_to(Vector2(c.first))
 					at = s

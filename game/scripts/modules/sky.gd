@@ -207,7 +207,7 @@ func _air(p: Vector2, wet: float) -> float:
 	var i: Island = main.island
 	if World3.in_cave(p): return Island.cave.temperature(p) if Island.cave.has_method("temperature") else 12.0 - Island.cave.climate(p) * 14.0
 	var t: float = 19.0 - i.climate(p) * 27.0 + warmth() * 9.0 - main.dark() * 7.0 - wet * 3.0
-	if i is World3: t -= i.level(p) * 1.6
+	if i is World3: t -= i.level(p) * i.lapse()
 	return t
 
 ## Air temperature in degrees Celsius
@@ -349,7 +349,7 @@ func _far_spot(name: String) -> Vector2:
 	var a: Actor = main.players().pick_random()
 	if name == "eruption" and main.island is World3:
 		var best := Vector2.INF
-		for m: Dictionary in main.island.raised:
+		for m: Dictionary in main.island.volcanoes(a.position):
 			if m.kind == "volcano" and (best == Vector2.INF or m.pos.distance_to(a.position) < best.distance_to(a.position)): best = m.pos
 		return best
 	for i in 60:

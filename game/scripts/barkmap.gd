@@ -20,7 +20,7 @@ func _ready() -> void:
 	clip_contents = true
 	middle = atlas.map_origin if atlas.map_origin.is_finite() else main.me.position
 	atlas.map_origin = Vector2.INF
-	if middle.x > 199000.0: middle = main.island.start
+	if middle.x > Island.deep: middle = main.island.start
 	material = ShaderMaterial.new()
 	material.shader = load("res://art/bark.gdshader")
 	material.set_shader_parameter("noise", load("res://art/noise.png"))
@@ -52,7 +52,12 @@ func _process(_dt: float) -> void:
 		for y in range(a.y, b.y + 1):
 			var k := [zoom, x, y]
 			if busy.has(k) or tiles.has(k) and not stale.has(k) or busy.size() >= 10: continue
-			if seen.is_empty(): seen = atlas.mine.seen.duplicate()
+			if seen.is_empty():
+				seen = atlas.mine.seen.duplicate()
+				if unit() > Atlas.CELL:      # one point of the map covers several squares: any of them will do
+					var found := {}
+					for c: Vector2i in seen: found[Vector2i(((Vector2(c) + Vector2(0.5, 0.5)) * Atlas.CELL / unit()).floor())] = true
+					seen = found
 			stale.erase(k)
 			var from: Island = main.island
 			busy[k] = WorkerThreadPool.add_task(func() -> void:
@@ -80,7 +85,7 @@ static func make(from: Island, corner: Vector2, one: float, seen: Dictionary) ->
 	for y in N:
 		for x in N:
 			var p := corner + Vector2(x - 0.5, y - 0.5) * one
-			if seen.has(Vector2i((p / Atlas.CELL).floor())):
+			if seen.has(Vector2i((p / maxf(Atlas.CELL, one)).floor())):
 				var h := from.height(p)
 				var r := big.relief(p, h) if big else 0.5
 				if h >= 0.0 and from is World and from.river(p) > 0.0: h = -0.1
@@ -120,7 +125,7 @@ func _draw_top() -> void:
 	var font := UILook.display()
 	_chart_details()
 	if main.island is World3:
-		for m: Dictionary in main.island.marks:
+		for m: Dictionary in main.island.marks_by(middle, size.length() * 0.5 * unit()):
 			if not atlas.seen(m.pos): continue
 			var at := to_map(m.pos)
 			match m.kind:
@@ -140,7 +145,7 @@ func _draw_top() -> void:
 			top.draw_string_outline(font, p + Vector2(-102, 27), m[2], HORIZONTAL_ALIGNMENT_CENTER, 204, 15, 4, Color("f4ddb3"))
 			top.draw_string(font, p + Vector2(-102, 27), m[2], HORIZONTAL_ALIGNMENT_CENTER, 204, 15, COAL)
 	for a: Actor in main.players():
-		if a != main.me and a.position.distance_to(main.me.position) > 2600.0 or a.position.x > 199000.0: continue
+		if a != main.me and a.position.distance_to(main.me.position) > 2600.0 or a.position.x > Island.deep: continue
 		var at := to_map(a.position)
 		if a == main.me:
 			var d := a.ahead().normalized()
@@ -158,20 +163,20 @@ func _chart_details() -> void:
 	top.draw_string_outline(f, compass - Vector2(10, 30), "N", HORIZONTAL_ALIGNMENT_CENTER, 20, 14, 4, Color("eed6a2"))
 	top.draw_string(f, compass - Vector2(10, 30), "N", HORIZONTAL_ALIGNMENT_CENTER, 20, 14, COAL)
 	UILook.rose(top, compass, 26, COAL)
-	var grid: float = [10, 25, 100, 250, 1000][zoom]
+	var grid: float = [10, 25, 100, 250, 1000, 5000, 15000][zoom]
 	var w := grid * Art.M / unit()
 	var foot := Vector2(25, size.y - 26)
 	top.draw_rect(Rect2(foot - Vector2(6, 20), Vector2(w + 14, 30)), Color("ddc392eb"))
 	for i in 4: top.draw_rect(Rect2(foot + Vector2(i * w / 4, 0), Vector2(w / 4, 5)), COAL, i % 2 == 0, -1 if i % 2 == 0 else 1)
-	top.draw_string(f, foot + Vector2(0, -6), "%d m" % grid if grid < 1000 else "1 km", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COAL)
+	top.draw_string(f, foot + Vector2(0, -6), "%d m" % grid if grid < 1000 else "%d km" % (grid / 1000.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, COAL)
 	var offset: Vector2 = (middle - main.island.start) / Art.M
-	var label := "Surface chart" if main.me.position.x > 199000 else "%d m %s   /   %d m %s" % [roundi(absf(offset.x)), "E" if offset.x >= 0 else "W", roundi(absf(offset.y)), "S" if offset.y >= 0 else "N"]
+	var label := "Surface chart" if main.me.position.x > Island.deep else "%d m %s   /   %d m %s" % [roundi(absf(offset.x)), "E" if offset.x >= 0 else "W", roundi(absf(offset.y)), "S" if offset.y >= 0 else "N"]
 	top.draw_string_outline(f, Vector2(size.x - 293, size.y - 22), label, HORIZONTAL_ALIGNMENT_RIGHT, 268, 12, 4, Color("ecd8a8"))
 	top.draw_string(f, Vector2(size.x - 293, size.y - 22), label, HORIZONTAL_ALIGNMENT_RIGHT, 268, 12, COAL)
 	if atlas.following != "":
 		var prev := Vector2.INF
 		for report: Dictionary in main.mod.story.trails.get(atlas.following, []):
-			if report.p.x > 199000: continue
+			if report.p.x > Island.deep: continue
 			var at := to_map(report.p)
 			if prev.is_finite(): top.draw_dashed_line(prev, at, Color("742616"), 2.0, 5.0)
 			top.draw_circle(at, 3.5, Color("742616"))
@@ -181,11 +186,11 @@ func _chart_details() -> void:
 		var p := to_map(atlas.focused)
 		var target := Color("762c1b")
 		top.draw_arc(p, 16, 0, TAU, 40, target, 2, true)
-		if main.me.position.x < 199000 and to_map(main.me.position).distance_to(p) < 4000:
+		if main.me.position.x < Island.deep and to_map(main.me.position).distance_to(p) < 4000:
 			top.draw_dashed_line(to_map(main.me.position), p, target, 1.5, 5.0)
 
 func place(at: Vector2) -> void:
-	if at.abs().x >= 199000 or at.abs().y >= 199000: return
+	if at.abs().x >= Island.deep or at.abs().y >= Island.deep: return
 	var title := atlas.mark_box.text.strip_edges()
 	main.ask("map_mark", [at, sign, title])
 	atlas.mark_box.clear()
@@ -193,7 +198,7 @@ func place(at: Vector2) -> void:
 	renew()
 
 func center_on(at: Vector2) -> void:
-	middle = at.clamp(Vector2.ONE * -198900, Vector2.ONE * 198900)
+	middle = at.clamp(Vector2.ONE * -(Island.deep - 100.0), Vector2.ONE * (Island.deep - 100.0))
 	queue_redraw()
 	top.queue_redraw()
 

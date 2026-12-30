@@ -81,7 +81,7 @@ func _ready() -> void:
 	if main.playing:
 		seen = UI.button("Seen", _filter, "quiet", "eye")
 		seen.toggle_mode = true
-		seen.tooltip_text = "Species found on this island"
+		seen.tooltip_text = "Species found in this world"
 		foot.add_child(seen)
 	var left := UI.column([search, UI.row([diet, group]), list, foot])
 	left.custom_minimum_size.x = clampf(custom_minimum_size.x * 0.32, 230.0, 330.0)

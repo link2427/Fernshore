@@ -1,6 +1,8 @@
 extends "res://tests/bot.gd"
 # parts: lands, hook, saves, year, boats, atlas, meet1+meet2, fires
 
+var sort_ := 3      # tests/world4.gd runs some of this in a whole world
+
 func new_world(s: int) -> World3: return World3.new(s)
 
 ## A picture of whole archipelagos, and how much there is of everything
@@ -74,7 +76,7 @@ func go(p: Vector2) -> void:
 ## Pictures of everything. --bot=world3:shots, and more words after it: only those
 func shots() -> void:
 	await wait(0.3)
-	main.host_game("Hosty", 4242)
+	main.host_game("Hosty", 4242, 0, {"world": 3})
 	calm()
 	main.hud.game.hide()
 	main.clock = 0.42
@@ -113,7 +115,7 @@ func shots() -> void:
 	get_tree().quit()
 
 func bare_world(s: int, clear_sky := true) -> void:
-	main.host_game("Hosty", s)
+	main.host_game("Hosty", s, 0, {"world": sort_})
 	calm()
 	if clear_sky: main.mod.sky.force({"rain": 0.0, "snow": 0.0, "storm": 0.0, "fog": 0.0, "dust": 0.0, "heat": 0.0, "cloud": 0.0})
 
@@ -535,7 +537,7 @@ func atlas() -> void:
 
 ## Two players: the same weather and events, a boat together, a map given away
 func meet1() -> void:
-	main.host_game("Hosty", 4242)
+	main.host_game("Hosty", 4242, 0, {"world": 3})
 	calm()
 	main.days = 13
 	await wait(0.1)
@@ -600,7 +602,7 @@ func speedtest() -> void:
 
 ## Where the time goes on a long run
 func hitch() -> void:
-	main.host_game("Hosty", 4242)
+	main.host_game("Hosty", 4242, 0, {"world": 3})
 	await wait(1.0)
 	main.set_process(false)
 	var way: Vector2 = -main.me.position.normalized()
@@ -624,6 +626,7 @@ func hitch() -> void:
 ## Stands in for the caves, to try the place where they plug in
 class FakeCave extends RefCounted:
 	func zone(p: Vector2) -> bool: return p.x > 200000.0 and p.x < 400000.0
+	func ends_near(_p: Vector2, _far: float) -> Array: return []
 	func deep(p: Vector2) -> float: return sin(p.x * 0.006) + sin(p.y * 0.008 + p.x * 0.002) + 0.7
 	func ground_height(_p: Vector2) -> float: return 0.5
 	func wood(_p: Vector2) -> float: return -1.0

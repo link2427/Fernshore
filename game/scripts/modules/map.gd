@@ -4,7 +4,7 @@ class_name Atlas extends Module
 const CELL := 320.0            # what one has seen is remembered in squares of this size
 const SIGHT := Vector2(620, 400)
 const TILE := 64
-const ZOOMS := [3.0, 9.0, 30.0, 90.0, 300.0]      # units for each point of the map
+const ZOOMS := [3.0, 9.0, 30.0, 90.0, 300.0, 1000.0, 3600.0]      # units for each point of the map
 const SIGNS := ["Camp", "Danger", "Food", "Water", "Cave", "Tracks"]
 const MOST_MARKS := 60
 
@@ -56,13 +56,13 @@ static func look_at(d: Dictionary, p: Vector2) -> void:
 
 func step(_dt: float) -> void:
 	var c := cell(main.me.position)
-	if c == last or main.me.position.x > 199000.0: return
+	if c == last or main.me.position.x > Island.deep: return
 	last = c
 	look_at(mine, main.me.position)
 
 func host_tick() -> void:
 	for a: Actor in main.players():
-		if a != main.me and a.position.x < 199000.0: look_at(of(a), a.position)
+		if a != main.me and a.position.x < Island.deep: look_at(of(a), a.position)
 
 ## A goal on another floor points to a real entrance, not its simulated position
 ## hundreds of kilometres east. Re-evaluate when the traveller changes chamber.
@@ -82,8 +82,8 @@ func route(from: Vector2, to: Vector2) -> Dictionary:
 		if level == 2: candidates.assign(c.gates)
 		else:
 			# All chambers know their links without sampling surface terrain.
-			var radius := 1 if level == 0 else Cave.HALF[1]
-			var centre := chamber if level == 0 else Vector2i.ZERO
+			var radius := 1 if level == 0 else mini(Cave.HALF[1], 18)
+			var centre := chamber if level == 0 or Island.wide else Vector2i.ZERO
 			for y in range(-radius, radius + 1):
 				for x in range(-radius, radius + 1):
 					var point := centre + Vector2i(x, y)
@@ -132,7 +132,7 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 			return false
 		"map_mark":
 			if not d is Array or d.size() not in [2, 3] or not d[0] is Vector2 or not d[1] is int or not d[0].is_finite(): return true
-			if d[0].abs().x >= 199000.0 or d[0].abs().y >= 199000.0 or (d.size() == 3 and not d[2] is String): return true
+			if d[0].abs().x >= Island.deep or d[0].abs().y >= Island.deep or (d.size() == 3 and not d[2] is String): return true
 			var marks: Array = of(a).marks
 			if d[1] >= 0 and d[1] < SIGNS.size():
 				if marks.size() >= MOST_MARKS:
@@ -230,11 +230,11 @@ func _build() -> Control:
 	var mark_sign := UI.choice(SIGNS, 0, func(i: int) -> void: chart.sign = i)
 	mark_sign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var here := UI.button("Here", func() -> void:
-		if main.me.position.x >= 199000:
+		if main.me.position.x >= Island.deep:
 			main.hud.note("Mark the surface from above ground")
 			return
 		chart.place(main.me.position))
-	var centre := UI.button("Centre", func() -> void: chart.center_on(main.me.position if main.me.position.x < 199000 else main.island.start), "quiet")
+	var centre := UI.button("Centre", func() -> void: chart.center_on(main.me.position if main.me.position.x < Island.deep else main.island.start), "quiet")
 	centre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var zoom := UI.row([UI.icon_button("minus", func() -> void: chart.zoom_by(1, chart.size * 0.5), "Zoom out"),
 		centre, UI.icon_button("plus", func() -> void: chart.zoom_by(-1, chart.size * 0.5), "Zoom in")])
@@ -276,7 +276,7 @@ func _refresh(c: Control) -> void:
 		var title: String = m[2] if m.size() == 3 else SIGNS[m[1]]
 		_place_row(m[0], title)
 	if main.island is World3:
-		for m: Dictionary in main.island.marks:
+		for m: Dictionary in main.island.marks_by(main.me.position, 200000.0):
 			if seen(m.pos): _place_row(m.pos, m.name)
 	if places.get_child_count() == 1: places.add_child(UI.prose("Mark a place to follow its bearing.", UI.QUIET, 190))
 

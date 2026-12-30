@@ -157,12 +157,13 @@ void vertex() {
 	float age_colour = mode > 0.37 && mode < 0.51 ? 1.0 : grass ? 0.5 : 0.06;
 	vec3 col = COLOR.rgb * tint;
 	if (grass) col *= 0.57 + 0.16 * shade.r;
-	else if (leaf) col *= vec3(0.63, 0.69, 0.79);
+	else if (leaf) col *= vec3(0.76, 0.70, 0.60);      // needles are olive, not blue
 	else if (mode < 0.2) col *= 0.83;
 	// Keep ripe fruit and flowers legible from the highest camera setting.
-	if (mode > 0.7 && mode < 0.8) col *= 1.31;
+	if (mode > 0.7 && mode < 0.8) col = mix(vec3(dot(col, vec3(0.34, 0.53, 0.13))), col, 0.56) * 0.98;
+	if (mode < 0.2 || mode > 0.85 && mode < 0.95) col = mix(vec3(dot(col, vec3(0.34, 0.53, 0.13))) * vec3(1.05, 1.0, 0.94), col, mode < 0.2 ? 0.50 : 0.70);      // bark, stone and fruit are duller than one remembers
 	if (leaf && mode < 0.68) {
-		col = mix(col, vec3(dot(col, vec3(0.34, 0.53, 0.13))), 0.14);
+		col = mix(col, vec3(dot(col, vec3(0.34, 0.53, 0.13))) * vec3(1.05, 1.02, 0.80), 0.34);
 		col *= mix(vec3(1.0), vec3(1.02, 1.04, 0.98), season.x);
 		float variant = fract(root.x * 0.513 + root.z * 0.318);
 		vec3 autumn = mix(vec3(1.64, 0.78, 0.32), vec3(1.72, 1.29, 0.34), variant);
@@ -204,8 +205,8 @@ void fragment() {
 	c *= mix(0.70, 1.0, smoothstep(-0.02, 0.39, local.y));
 	if (!rock && !wax) c = mix(c, c * vec3(0.21, 0.16, 0.19), smoothstep(0.13, 0.84, ash));
 	float snow = max(smoothstep(0.26, 0.47, cold + grain * 0.07), weather.z);
-	snow *= smoothstep(0.26, 0.84, exposure + grain * 0.27);
-	vec3 frost = weather.w > 0.05 ? vec3(0.32, 0.29, 0.29) : vec3(0.87, 0.93, 0.99);
+	snow *= smoothstep(0.34, 0.98, exposure + grain * 0.62 + fine * 0.35) * (bark || rock ? 1.0 : 0.66);      // the shaded needles below stay dark
+	vec3 frost = weather.w > 0.05 ? vec3(0.32, 0.29, 0.29) : vec3(0.80, 0.84, 0.88);
 	c = mix(c * (1.0 - weather.y * 0.105), frost * (1.0 + 0.09 * mottling), snow);
 	ALBEDO = c;
 	if (mode > 0.95) EMISSION = c * (0.69 + 0.08 * sin(elapsed * 1.83 + place.x));

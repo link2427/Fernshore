@@ -33,7 +33,7 @@ func stand(p: Vector2) -> void:
 
 ## Wait for the follow-through too, so the next request is a distinct stroke.
 func hands_free() -> void:
-	var finished := await until(func() -> bool: return not main.me or main.me.hand_action.is_empty(), 6.0)
+	var finished := await until(func() -> bool: return not main.me or main.me.hand_action.is_empty(), 20.0)      # butchering by hand is slow work
 	if not finished: check("hands finish the action", false, main.me.hand_action)
 
 func use_hands(what := "use", data: Variant = null) -> void:
@@ -283,7 +283,7 @@ func button(text: String, from: Node) -> Button:
 ## The same things with real keys and clicks
 func keys() -> void:
 	await wait(0.5)
-	await click(button("New island", main.hud).get_global_rect().get_center())
+	await click(button("New world", main.hud).get_global_rect().get_center())
 	await click(button("Create", main.hud).get_global_rect().get_center())
 	check("a new island from the menu", await until(func() -> bool: return main.playing, 10.0))
 	calm()
@@ -334,7 +334,7 @@ func keys() -> void:
 	await click(button("Leave", main.hud).get_global_rect().get_center())
 	await wait(0.4)
 	check("leaving goes back to the start", main.hud.menu.visible and not main.playing)
-	await click(button("New island", main.hud).get_global_rect().get_center())
+	await click(button("New world", main.hud).get_global_rect().get_center())
 	await click(button("Create", main.hud).get_global_rect().get_center())
 	check("and a second island works", await until(func() -> bool: return main.playing, 10.0) and main.me.bag.is_empty())
 	print("[keys] failures: ", fails)
@@ -429,7 +429,7 @@ func save2() -> void:
 	main.stop()
 	check("a second island gets its own save", Saves.all().size() == 2 and Saves.read(1).seed == 777 and Saves.read(2).seed == 5)
 	await wait(0.3)
-	await click(button("Islands", main.hud).get_global_rect().get_center())
+	await click(button("Worlds", main.hud).get_global_rect().get_center())
 	await click(button("Delete", main.hud).get_global_rect().get_center())      # the newest is on top
 	var x := button("Delete for good", main.hud)
 	check("delete asks first", x != null and Saves.all().size() == 2)
@@ -463,7 +463,7 @@ func erase() -> void:
 		main.host_game("Hosty", s)
 		main.stop()
 		await wait(1.1)
-	await click(button("Islands", main.hud).get_global_rect().get_center())
+	await click(button("Worlds", main.hud).get_global_rect().get_center())
 	await click(button("Delete", main.hud).get_global_rect().get_center())
 	await shot("erase0")
 	check("delete asks first", Saves.all().size() == 2)

@@ -46,7 +46,7 @@ const EXTRA := {
 	"banner": {"name": "Painted hide", "group": "Furnishings", "need": {"#shaft": 2, "cloth": 1}, "room": 10.0, "hp": 80.0, "hint": "Use E to find the nearest shared building project."},
 	"totem": {"name": "Carved totem", "group": "Furnishings", "need": {"wood": 5, "bone": 2}, "room": 11.0, "solid": 7.0, "hp": 150.0, "hint": "Use E to set your home at this landmark."},
 	"yard": {"name": "Animal pen", "group": "Plans", "need": {}, "parts": [4, 3], "hint": "A fenced yard with a gate, hay rack and water trough."},
-	"granary": {"name": "Grain house", "group": "Plans", "need": {}, "parts": [3, 2], "hint": "Stone walls, tile roof, two larder shelves and a hand mill."},
+	"granary": {"name": "Storehouse", "group": "Plans", "need": {}, "parts": [3, 2], "hint": "Stone walls, tile roof, two larder shelves and a hand mill."},
 	"lodge": {"name": "Loft house", "group": "Plans", "need": {}, "parts": [3, 3], "hint": "A timber house with stairs, a furnished loft and an upper roof."},
 	"terrace": {"name": "Fishing pier", "group": "Plans", "need": {}, "parts": [2, 3], "hint": "Four dock tiles, a landing and a jetty. Aim inland at the shore."},
 }

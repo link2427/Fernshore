@@ -188,7 +188,7 @@ func problem(a: Actor, kind: String, c: Vector2i) -> String:
 	var p := RiverFlow.center(c)
 	if a.position.distance_to(p) > ARM: return "Out of reach"
 	var i: Island = main.island
-	if World3.in_cave(p) or absf(p.x) > i.edge or absf(p.y) > i.edge: return "Outside the island"
+	if World3.in_cave(p) or absf(p.x) > i.edge or absf(p.y) > i.edge: return "Too far out"
 	var job: Dictionary = JOBS[kind]
 	if job.dig and a.bag.get("digging_stick", 0) + a.bag.get("spade", 0) == 0: return "Needs digging tool"
 	var old: String = flow.works.get(c, {}).get("kind", "")

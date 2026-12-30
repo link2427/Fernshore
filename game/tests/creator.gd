@@ -80,7 +80,7 @@ func editor() -> void:
 	check("restore saved look", edit.look == original)
 	await _pic("saved")
 	await _tap("Done", edit)
-	check("returns to menu", hud.menu.page == "home" and button("New island", hud.menu) != null)
+	check("returns to menu", hud.menu.page == "home" and button("New world", hud.menu) != null)
 	Prefs.load_all()
 	check("kept between sessions", UIAppearance.chosen(hud) == original)
 	main.host_game(hud.who(), 1289)

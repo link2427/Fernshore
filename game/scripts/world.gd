@@ -19,6 +19,7 @@ var known := {}
 
 func make(world_seed: int) -> void:
 	sort = 2
+	Cave.lay(false)
 	number = world_seed
 	edge = REACH * 1.2
 	var i := 0
@@ -169,9 +170,17 @@ func need(c: Vector2i) -> void:
 func learn(c: Vector2i, list: Array) -> void:
 	if known.has(c): return
 	known[c] = true
-	for t: Array in list: remember(t[0], t[1])
+	var mouths := _mouths_by((Vector2(c) + Vector2(0.5, 0.5)) * CHUNK)
+	for t: Array in list:
+		if mouths.any(func(m: Vector2) -> bool: return m.distance_to(t[1].pos) < 105.0): continue
+		remember(t[0], t[1])
 	for id: int in sown:
 		if chunk_of(sown[id][1]) == c: sow(id, sown[id][0], sown[id][1], sown[id][2], sown[id][3])
+
+## Nothing grows in the way of a cave, on any computer, whoever comes there first
+func _mouths_by(p: Vector2) -> Array:
+	if cave == null or cave.zone(p): return []
+	return cave.ends_near(p, 700.0).filter(func(e: Dictionary) -> bool: return e.way.sort == "mouth").map(func(e: Dictionary) -> Vector2: return e.at + Vector2(0, -20))
 
 func is_known(c: Vector2i) -> bool: return known.has(c)
 

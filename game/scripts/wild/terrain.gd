@@ -178,7 +178,7 @@ func step(dt: float) -> void:
 		_rivers(dt)
 		_daylight()
 	for c: Vector2i in shown:
-		if tiles.has(c) or (not below and c.x * Island.CHUNK > 199000.0): continue
+		if tiles.has(c) or (not below and c.x * Island.CHUNK > Island.deep): continue
 		tiles[c] = _build(c, shown[c], below)
 	if not below:
 		for c: Vector2i in tiles: _bind_river(tiles[c], c)
@@ -320,7 +320,7 @@ func _sample(p: Vector2) -> Vector3:
 	if tile:
 		return tile.sample((p - Vector2(c) * Island.CHUNK) / STRIDE)
 	# Actors can arrive in an outer chunk before the scenery worker finishes it.
-	if not main.island or p.x > 199000.0: return Vector3(0.0, -1.0, -4.0)
+	if not main.island or p.x > Island.deep: return Vector3(0.0, -1.0, -4.0)
 	var y: float = main.island.ground_height(p) * 5.4
 	var cut: float = main.island.wet(p, main.island.ponds_of(c)) * 1.15
 	return Vector3(y - maxf(0.0, cut), y + minf(0.0, cut), 0.0)

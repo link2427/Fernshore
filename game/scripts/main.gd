@@ -2,7 +2,7 @@ extends Node2D
 ## Runs a game. One player hosts: their computer decides everything except where the friend walks.
 ## Messages: a player asks the host with ask(), the host answers with tell() or tell_all().
 
-const VERSION := "0.7"
+const VERSION := "0.8"
 const DAY := 900.0             # seconds in a full day and night
 const WALK := Actor.WALK
 const RUN := Actor.RUN
@@ -100,7 +100,7 @@ func _ready() -> void:
 func host_game(who: String, fixed_seed := 0, saved := 0, how := {}) -> void:
 	var old := Saves.read(saved) if saved > 0 else {}
 	if saved > 0 and old.is_empty():
-		hud.show_menu("That island could not be read.")
+		hud.show_menu("That world could not be read.")
 		return
 	var peer: MultiplayerPeer = mod.net.host_peer()
 	if peer == null:
@@ -114,10 +114,10 @@ func host_game(who: String, fixed_seed := 0, saved := 0, how := {}) -> void:
 	next_fire = 1
 	number = saved if saved > 0 else Saves.free_number()
 	island_name = old.get("name", "") if saved > 0 else how.get("name", "")
-	if island_name == "": island_name = "Island %d" % number
+	if island_name == "": island_name = "World %d" % number
 	if saved == 0: mod.rules.choose(how.get("mode", "standard"), how.get("set", {}))
 	save_wait = SAVE_EVERY
-	build(old.seed if saved > 0 else fixed_seed if fixed_seed != 0 else randi_range(1, 999999999), old.get("world", 1) if saved > 0 else 3)
+	build(old.seed if saved > 0 else fixed_seed if fixed_seed != 0 else randi_range(1, 999999999), old.get("world", 1) if saved > 0 else how.get("world", 4))
 	var survivor := characters.start(old)
 	me = add_player(1, who)
 	me.character_id = survivor
@@ -176,7 +176,7 @@ func save() -> bool:
 		if d != null: mods[k] = d
 	var ok := Saves.write(number, {"characters": characters.pack(), "mods": mods, "name": island_name, "mode": mod.rules.mode, "seed": world_seed, "world": island.sort, "clock": clock, "days": days, "things": things, "fires": burning,
 		"next_fire": next_fire, "animals": beasts, "host": pack_player(me), "friends": friends, "at": int(Time.get_unix_time_from_system())})
-	if not ok: hud.note("The island could not be saved. Is the disk full?")
+	if not ok: hud.note("The world could not be saved. Is the disk full?")
 	return ok
 
 func unpack(d: Dictionary) -> void:
@@ -209,7 +209,7 @@ func _save_failed(exit_game: bool, why := "") -> void:
 	var retry := request_quit if exit_game else stop.bind(why)
 	var abandon := _exit_game if exit_game else _leave.bind(why)
 	var warning := "Check free space and folder permissions. Retry to save your latest progress, or cancel to keep playing."
-	save_question = UI.confirm("Could not save the island", "Retry", _resolve_save.bind(retry), warning, "main")
+	save_question = UI.confirm("Could not save the world", "Retry", _resolve_save.bind(retry), warning, "main")
 	save_question.name = "SaveFailed"
 	save_question.content.add_child(UI.button("Quit without saving" if exit_game else "Leave without saving", _resolve_save.bind(abandon), "danger"))
 
@@ -260,11 +260,12 @@ func _watch_join() -> void:
 	get_tree().create_timer(15.0).timeout.connect(func() -> void:
 		if joining and not characters.choosing and attempt == join_attempt: stop("No answer from that address. Is your friend hosting?"))
 
-## `sort` is 1 for the small islands of the first versions and 2 for World, 3 for the archipelago
+## `sort` is 1 for the small islands of the first versions and 2 for World, 3 for the archipelago and 4 for the boundless world
 func build(s: int, sort: int) -> void:
 	world_seed = s
 	Island.cave = null
-	island = World3.new(s) if sort == 3 else World.new(s) if sort == 2 else Island.new(s)
+	Cave.lay(false)
+	island = World4.new(s) if sort == 4 else World3.new(s) if sort == 3 else World.new(s) if sort == 2 else Island.new(s)
 	Island.cave = Cave.new(island, s) if sort >= 2 else null
 
 func begin() -> void:
@@ -386,7 +387,7 @@ func moved(at: Vector2, aim: float, moving: bool, running: bool) -> void:
 	if not hosting: return
 	var a: Actor = actors.get(multiplayer.get_remote_sender_id())
 	if a == null or a.dead or not at.is_finite() or not mod.values().all(func(m: Module) -> bool: return m.can_move(a)): return
-	a.goal = at.clamp(Vector2.ONE * -500000.0, Vector2.ONE * 500000.0)
+	a.goal = at.clamp(Vector2.ONE * -Cave.TO, Vector2.ONE * Cave.TO)
 	if is_finite(aim): a.aim = wrapf(aim, -PI, PI)
 	a.moving = moving
 	a.running = running and moving
@@ -475,7 +476,7 @@ func _welcome(id: int, who: String, version: String, profile: Variant = "", clai
 		return
 	for present: Actor in players():
 		if present.character_id == result.id:
-			message.rpc_id(id, "bye", "That survivor is already playing on this island.")
+			message.rpc_id(id, "bye", "That survivor is already playing in this world.")
 			return
 	var a := add_player(id, who)
 	a.character_id = result.id
@@ -821,6 +822,11 @@ func _process(dt: float) -> void:
 	if hosting: _host_step(dt)
 	if not playing: return
 	_my_step(dt)
+	if island is World4 and World4.round_the_world(me.position) != me.position:
+		var over := World4.round_the_world(me.position) - me.position
+		me.position += over
+		me.goal = me.position
+		camera.position += over
 	scenery.step(viewed())
 	send_wait -= dt
 	if send_wait <= 0.0:

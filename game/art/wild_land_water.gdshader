@@ -121,13 +121,13 @@ void fragment() {
 	// Clear, bright shallows become opaque at swimming depth. Near-bank detail,
 	// including feet and submerged rocks, comes from the real geometry below.
 	float pond = max(fresh, lake);
-	vec3 shallow = mix(vec3(0.12, 0.65, 0.66), vec3(0.20, 0.48, 0.43), pond);
-	vec3 deep = mix(vec3(0.029, 0.18, 0.255), vec3(0.057, 0.21, 0.19), pond);
-	deep = mix(deep, vec3(0.032, 0.36, 0.43), reef);
-	shallow = mix(shallow, vec3(0.18, 0.35, 0.23), bog);
-	deep = mix(deep, vec3(0.079, 0.15, 0.10), bog);
+	vec3 shallow = mix(vec3(0.17, 0.43, 0.41), vec3(0.20, 0.28, 0.19), pond);
+	vec3 deep = mix(vec3(0.018, 0.105, 0.150), vec3(0.047, 0.098, 0.078), pond);
+	deep = mix(deep, vec3(0.030, 0.225, 0.260), reef);
+	shallow = mix(shallow, vec3(0.17, 0.22, 0.12), bog);
+	deep = mix(deep, vec3(0.058, 0.078, 0.046), bog);
 	vec3 tint = mix(shallow, deep, 1.0 - exp(-depth * 1.83));
-	tint = mix(tint, vec3(0.086, 0.70, 0.73) * (1.0 + tide * 0.4), spring);
+	tint = mix(tint, vec3(0.12, 0.50, 0.53) * (1.0 + tide * 0.4), spring);
 	tint = mix(tint, vec3(0.039, 0.033, 0.044), tar);
 	tint = mix(tint, vec3(0.52, 0.41, 0.25), smoothstep(0.022, 0.34, bank.b) * 0.7);
 	tint *= 1.0 + 0.12 * tide + 0.23 * wave - 0.24 * world_n.x + 0.21 * world_n.z + ripple * 0.12;
@@ -149,7 +149,7 @@ void fragment() {
 		}
 	}
 	float shine = pow(max(0.0, dot(world_n, normalize(vec3(-0.23, 0.91, -0.28)))), 97.0);
-	shine += smoothstep(0.37, 0.52, ripple + small * 0.41 + wave * 0.36) * 0.46;
+	shine += smoothstep(0.37, 0.52, ripple + small * 0.41 + wave * 0.36) * 0.17;
 	tint += mix(vec3(0.58, 0.55, 0.42), vec3(0.82, 0.44, 0.16), fs_gold.x) * shine * (1.0 - climate.y);
 	if (!underground) { tint *= mix(vec3(1.0), fs_light(m * 26.0, 0.0), 0.53); }
 	float opacity = 1.0 - exp(-depth * (2.8 - 0.89 * fresh + 3.0 * bog));

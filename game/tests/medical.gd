@@ -63,7 +63,7 @@ func wounds() -> void:
 	check("unknown herbs look alike", Items.NAMES.herb_hemlock == Items.NAMES.herb_yarrow)
 	me.busy = 0.0
 	med.treat(me, me, "herb_hemlock", "nowhere")
-	check("hemlock poisons and is known now", p.ill.has("poison") and Items.NAMES.herb_hemlock == "Hemlock" and Items.NAMES.herb_yarrow != "Yarrow", p.ill)
+	check("hemlock poisons and is known now", p.ill.has("poison") and Items.NAMES.herb_hemlock == "Silvianthemum" and Items.NAMES.herb_yarrow != "Caloda", p.ill)
 	var hp := me.hp
 	pass_time(20.0)
 	check("poison takes health", me.hp < hp, me.hp)
@@ -354,7 +354,7 @@ func keep2() -> void:
 	var p: Dictionary = main.mod.medical.of(main.me)
 	check("wounds, illness, marks and herbs are saved", p.wounds.size() == 1 and p.ill.has("fever") and p.marks.size() == 1 and p.known == ["herb_mint"], p)
 	check("nutrition too", absf(main.mod.nutrition.of(main.me).c - 33.0) < 1.0)
-	check("known herb has its name", Items.NAMES.herb_mint == "Mint" and Items.NAMES.herb_willow != "Willow")
+	check("known herb has its name", Items.NAMES.herb_mint == "Celastrophyllum" and Items.NAMES.herb_willow != "Sapindopsis")
 	check("the log is there", main.mod.objects.of("big_log").size() == 1)
 	done()
 
