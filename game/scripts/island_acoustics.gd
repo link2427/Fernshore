@@ -1,5 +1,5 @@
 class_name IslandAcoustics extends RefCounted
-## World audio is listener-relative. East is right, even when the camera zooms or shakes.
+## World audio is listener-relative. What is right on the screen sounds right, even when the camera zooms or shakes.
 ## Each ear gets a direct path. A third, independently attenuated path feeds the room.
 
 const SPEED := 343.0 * Art.M
@@ -172,6 +172,7 @@ func update(v: Voice, main: Node2D, ear: Vector2, dt: float) -> void:
 		var a: Actor = main.actors.get(v.actor)
 		if a != null: v.at = a.position
 	var delta := v.at - ear
+	if main.get("view"): delta = main.view.to_screen(delta)      # right is right on the screen
 	var d := delta.length()
 	if dt > 0.0 and d > v.radius:
 		v.stop()

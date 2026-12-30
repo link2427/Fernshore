@@ -1,5 +1,5 @@
 class_name Tracks extends Module
-## Footprints and blood. The host keeps them all; everybody gets those near them. Crouch and press E to read one.
+## Footprints and blood. The host keeps them all; everybody gets those near them. Crouch and click one to read it.
 ## Others may use: bleed(at, much).
 
 const MOST := 2600
@@ -197,6 +197,7 @@ func _draw_prints() -> void:
 	if main.me == null or not main.playing: return
 	var close: bool = main.mod.hunt.crouch_of(main.me)
 	var strong := 0.62 if close else 0.30
+	var real: bool = main.wild != null and main.wild.visible
 	var t0 := now()
 	for id: int in near(main.viewed(), SHOW):
 		var t: Array = all[id]
@@ -210,7 +211,11 @@ func _draw_prints() -> void:
 		if t[0] == "": continue
 		var s: Dictionary = Species.ALL[t[0]]
 		var size: float = clampf(s.wide * 0.22, 1.8, 11.0) * t[7]
-		var way := Vector2.from_angle(t[2])
+		var way: Vector2 = main.view.to_screen(Vector2.from_angle(t[2]))
+		if real and main.view.depth() > 0.0:
+			var near_by: float = main.wild.scale_at(t[1]) / (Art.M * main.camera.zoom.x)      # smaller further away
+			if near_by < 0.35: continue
+			size *= near_by
 		var out: Vector2 = way.orthogonal() * s.wide * 0.42 * t[7] * (1.0 if t[9] == 1 else -1.0)
 		var p: Vector2 = point + out
 		match s.print:

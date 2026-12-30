@@ -18,6 +18,7 @@ uniform float gone = 0.0;             // dead
 uniform float beat = 0.0;             // the heart, 0 to 1
 uniform float aspect = 1.78;
 uniform vec2 middle;                  // of the view, in the world
+uniform vec2 turn = vec2(1.0, 0.0);   // cosine and sine of the way the view faces
 uniform vec2 across;                  // size of the view in the world
 uniform float clouds = 0.0;           // shadows of single clouds that drift over the land
 
@@ -71,7 +72,8 @@ void fragment() {
 		col = (col * 0.5 + textureLod(screen, uv + o, blur).rgb * 0.27 + textureLod(screen, uv - o, blur).rgb * 0.23);
 	}
 	vec2 px = SCREEN_PIXEL_SIZE;
-	vec2 w = middle + (SCREEN_UV - 0.5) * across;
+	vec2 w = (SCREEN_UV - 0.5) * across;
+	w = middle + vec2(w.x * turn.x + w.y * turn.y, w.y * turn.x - w.x * turn.y);
 	if (blur < 0.02) col = crisp(col, uv, px);
 	float cloud = texture(grain, w * 0.00015 + TIME * vec2(0.0012, 0.0004)).r * 0.72 + texture(grain, w * 0.00055 + TIME * vec2(0.0022, 0.0005)).r * 0.28;
 	col *= mix(vec3(1.0), vec3(0.76, 0.83, 0.94), smoothstep(0.46, 0.68, cloud) * clouds);

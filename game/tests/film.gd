@@ -160,10 +160,10 @@ func camp() -> void:
 	await wait(1.5)
 	showing = false
 	numbers.text = ""
-	caption.text = "Hold right-click to look further that way"
+	caption.text = "Hold the middle button to look further that way"
 	var push := func(down: bool) -> void:
 		var e := InputEventMouseButton.new()
-		e.button_index = MOUSE_BUTTON_RIGHT
+		e.button_index = MOUSE_BUTTON_MIDDLE
 		e.pressed = down
 		e.position = get_viewport().get_visible_rect().size * Vector2(0.97, 0.6)
 		e.global_position = e.position
@@ -304,14 +304,14 @@ func far() -> void:
 	ready_field()
 	var spot := open_field()
 	titles()
-	caption.text = "Hold right-click to look far"
+	caption.text = "Hold the middle button to look far"
 	main.me.position = spot
 	main.me.goal = spot
 	look_at_place(spot, main.ZOOM)
 	main.set_process(true)
 	await wait(1.0)
 	var e := InputEventMouseButton.new()
-	e.button_index = MOUSE_BUTTON_RIGHT
+	e.button_index = MOUSE_BUTTON_MIDDLE
 	e.pressed = true
 	e.position = get_viewport().get_visible_rect().size * Vector2(0.98, 0.5)
 	e.global_position = e.position

@@ -64,7 +64,7 @@ func bind(material: ShaderMaterial) -> void:
 
 func _position() -> void:
 	var centre: Vector2 = main.camera.position
-	var span: Vector2 = get_viewport().get_visible_rect().size / main.camera.zoom + Vector2(144, 144)
+	var span: Vector2 = main.view.patch() + Vector2(144, 144)
 	# Snap to whole texels. Camera smoothing should never make tracks shimmer.
 	var pixel := ceilf(maxf(1.0, maxf(span.x / SIZE.x, span.y / SIZE.y)) * 2.0) * 0.5
 	var extent := Vector2(SIZE) * pixel

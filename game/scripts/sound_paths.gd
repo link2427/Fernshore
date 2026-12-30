@@ -36,7 +36,7 @@ func enclosure(main: Node2D, ear: Vector2) -> Dictionary:
 		var energy := ray.reflection * (1.0 - 0.62 * ray.first / HORIZON)
 		span += ray.first
 		power += energy
-		side += energy * direction.x
+		side += energy * (main.view.to_screen(direction) if main.get("view") else direction).x
 	return {"span": span / RAYS, "scatter": power / RAYS, "balance": side / maxf(1.0, power)}
 
 func _trace(main: Node2D, ear: Vector2, direction: Vector2, length: float, probe: bool) -> Ray:

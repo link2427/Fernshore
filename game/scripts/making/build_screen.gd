@@ -139,9 +139,9 @@ func _detail(me: Actor) -> Array:
 		swatch.mark(i == finish)
 		colors.append(swatch)
 	list.append(UI.row([UI.row(colors, 3), UI.spacer(), UI.text(Buildings.STYLES[finish], "small", UI.QUIET)], 2))
-	if b.has("hint"): list.append(UI.prose(b.hint.replace(" E ", " " + build.main.hud.key_name(KEY_E) + " ").replace(" E.", " " + build.main.hud.key_name(KEY_E) + "."), UI.QUIET))
+	if b.has("hint"): list.append(UI.prose(b.hint, UI.QUIET))
 	if picked in Build.DRIVES: list.append(MakingPanel.fact("Waterwheel", Build.DRIVES[picked]))
-	if picked == "bed": list.append(UI.prose("%s sets your home. Press %s to rest." % [build.main.hud.key_name(KEY_E), build.main.hud.key_name(KEY_Z)], UI.QUIET))
+	if picked == "bed": list.append(UI.prose("Click it to set your home. Press %s to rest." % build.main.hud.key_name(KEY_Z), UI.QUIET))
 	var cost := Buildings.cost(picked)
 	if not cost.is_empty():
 		list.append(UI.line())
@@ -151,7 +151,7 @@ func _detail(me: Actor) -> Array:
 	if build.storey(me) and (b.has("ground") or b.has("parts")): reason = "Build this on the ground"
 	var place := UI.button("Place blueprint" if reason == "" else reason, func() -> void: build.pick(picked, choice.duplicate(), finish), "main")
 	place.disabled = reason != ""
-	var help := "Build with %s or supply via Projects." % build.main.hud.key_name(KEY_E)
+	var help := "Hold click on it to build, or supply via Projects."
 	if cost.is_empty(): help = "This piece is ready to use as soon as you place it."
 	MakingPanel.fill(actions, [UI.prose(help, UI.QUIET), place])
 	return list

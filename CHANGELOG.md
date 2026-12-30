@@ -2,6 +2,17 @@
 
 The part under a version's number is shown in the launcher and on its release page.
 
+## 0.9
+
+- Drag with the right button to turn the camera all the way round, from straight above down to the grass. Low down, the view opens up to the horizon with sky, stars and haze.
+- Fog of war: land nobody has looked at lies under mist. Land you know but cannot see now is dim, and animals there are hidden until you see them again. Hills and cave walls block the view, and night, rain and fog shorten it. A torch or a watchtower helps, and from a low camera you see much further ahead. What you have uncovered is saved with your world. It can be turned off in Settings.
+- Hold the right button still to scout. From above, the view slides toward the pointer and clears the mist up to 80 metres out. From a low camera you peer further ahead. What you scout is added to your map.
+- P goes through five views: overhead, straight down, low angle, over the shoulder and through your own eyes. The wheel zooms all the way in to your eyes too. Camera speed and inverted turning are in Settings.
+- Everything is done with a click. Click a thing to pick it up, use it, open it or drink from it, and hold to keep gathering or building. The E key is gone. A click on an animal is still an attack, and Space always attacks.
+- Walking follows the camera: W goes the way you look.
+- Guarding is on F only.
+- A new launcher, with download speed and time left, a settings page, reinstall and uninstall, a desktop shortcut, and updates of the launcher itself that you can see and start.
+
 ## 0.8
 
 - New worlds are 28 times larger: continents, mountain chains, river valleys, island arcs and a deep ocean over three quarters of it. There is no edge. Sail far enough and you come back from the other side.

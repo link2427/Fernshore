@@ -3,7 +3,7 @@ class_name Build extends Module
 ## {"t": turn, "done", "left": {need: how many}, "all": how many at first, "hp": 0 to 1, ...}
 ## and, for some: "open", "burn" (when the fuel ends), "q" (waiting work), "out" (finished work), "bag" (contents), "sprung", "catch"
 
-## What E does with other kinds: kind -> {"say": func(a, o) -> String, "use": func(a, o)}. Food and Farm add theirs
+## What a click does with other kinds: kind -> {"say": func(a, o) -> String, "use": func(a, o)}. Food and Farm add theirs
 static var ACTS := {}
 const FUELS := ["wood", "driftwood", "stick", "bamboo", "dung", "charcoal", "coal", "tallow"]
 const STOREY := 2.35
@@ -327,7 +327,7 @@ func add_fuel(a: Actor, o: Dictionary, f := "") -> void:
 	main.mod.sound.everywhere("ignite", o.pos)
 	known.clear()
 
-# ------------------------------------------------------------ E
+# ------------------------------------------------------------ clicks
 func _say(a: Actor, o: Dictionary) -> String:
 	var b := kind_of(o)
 	var d: Dictionary = o.data
@@ -1236,9 +1236,11 @@ func cutaway(o: Dictionary) -> bool:
 				if exposed.has(cell): return true
 	if level != layer: return false
 	if b.get("snap", "") == "roof" or o.kind == "loft": return exposed.has(c)
-	if b.has("block") and o.data.get("t", 0) == 0:
+	if b.has("block") and not main.view.first:      # walls between you and the camera
 		var d: Vector2 = o.pos - main.me.position
-		return d.y > 0.0 and d.y < 44.0 and absf(d.x) < 40.0
+		var eye: Vector2 = main.view.to_land(Vector2.DOWN)
+		if o.data.get("t", 0) % 2 == 0: return absf(eye.y) > 0.4 and d.y * signf(eye.y) > 0.0 and absf(d.y) < 44.0 and absf(d.x) < 40.0
+		return absf(eye.x) > 0.4 and d.x * signf(eye.x) > 0.0 and absf(d.x) < 44.0 and absf(d.y) < 40.0
 	return false
 
 func _see_inside(dt: float) -> void:

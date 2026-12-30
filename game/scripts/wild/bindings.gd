@@ -1,16 +1,16 @@
 extends Node
 ## Action identities use their default keys. Modules never need to know the player's layout.
 const ACTIONS := {
-	KEY_W: "Walk north", KEY_A: "Walk west", KEY_S: "Walk south", KEY_D: "Walk east",
+	KEY_W: "Walk forward", KEY_A: "Walk left", KEY_S: "Walk back", KEY_D: "Walk right",
 	KEY_SHIFT: "Sprint / modifier", KEY_CTRL: "Crouch / dive", KEY_ALT: "Dodge",
-	KEY_E: "Interact / hold to work", KEY_SPACE: "Attack", KEY_F: "Guard / brace", KEY_R: "Weapon special",
+	KEY_SPACE: "Attack", KEY_F: "Guard / brace", KEY_R: "Weapon special",
 	KEY_G: "Off hand", KEY_B: "Handle / pass", KEY_Q: "Cycle tool", KEY_TAB: "Tool wheel",
 	KEY_I: "Inventory", KEY_C: "Craft", KEY_V: "Build", KEY_U: "Fire", KEY_H: "Health",
 	KEY_M: "Map", KEY_J: "Journal", KEY_T: "Animals", KEY_L: "Appearance", KEY_X: "Help", KEY_Z: "Rest",
 	KEY_Y: "Riverworks", KEY_K: "Species catalogue", KEY_N: "Calls and signals",
 	KEY_1: "Quick slot 1", KEY_2: "Quick slot 2", KEY_3: "Quick slot 3", KEY_4: "Quick slot 4",
 	KEY_5: "Quick slot 5", KEY_6: "Quick slot 6", KEY_7: "Quick slot 7", KEY_8: "Quick slot 8", KEY_9: "Quick slot 9",
-	KEY_MINUS: "Zoom out", KEY_EQUAL: "Zoom in", KEY_F1: "Field controls", KEY_F2: "Immersive view",
+	KEY_P: "Next view", KEY_MINUS: "Zoom out", KEY_EQUAL: "Zoom in", KEY_F1: "Field controls", KEY_F2: "Immersive view",
 }
 var main: Node2D
 var keys := {}

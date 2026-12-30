@@ -113,7 +113,7 @@ func _draw() -> void:
 func _creep(me: Actor) -> void:
 	for a: Actor in main.actors.values():
 		var sure: float = a.traits.get("wary", 0.0)
-		if sure <= 0.0 or a.dead or a.person() or a.position.distance_squared_to(me.position) > 490000.0: continue
+		if sure <= 0.0 or a.dead or a.person() or a.position.distance_squared_to(me.position) > 490000.0 or not main.mod.fog.sees(a): continue
 		var p := _p(a.position, clampf(Species.of(a.kind).wide * 0.075, 0.9, 4.0) * a.traits.get("size", 1.0) + a.altitude()) - Vector2(0, 16)
 		pen.draw_arc(p, 7.0, 0.0, TAU, 28, DARK, 4.0, true)
 		pen.draw_arc(p, 7.0, -PI * 0.5, sure * TAU - PI * 0.5, 28, DANGER if sure >= 1.0 else HEAVY if sure >= 0.4 else IVORY, 2.4, true)

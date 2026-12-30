@@ -14,7 +14,7 @@ var settings: ConfigFile:               # everything kept on this computer; see 
 	get: return Prefs.file
 var top := Control.new()                # dialogs, menus and wheels
 var ui_scale := 1.0                     # chosen in the settings; the size of the screen is taken care of apart from this
-var target := {}                        # what E would do now, from main.in_reach
+var target := {}                        # what a click would do now, from labour.focus
 
 func _ready() -> void:
 	layer = 10

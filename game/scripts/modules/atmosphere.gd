@@ -109,7 +109,7 @@ func step(dt: float) -> void:
 	var center: Vector2 = main.camera.get_screen_center_position()
 	var size: Vector2 = main.get_viewport_rect().size / main.camera.zoom
 	var outside: bool = main.mod.fx.over.visible and not World3.in_cave(main.me.position)
-	flecks.visible = outside
+	flecks.visible = outside and main.view.plain()
 	now += dt
 	drift += sky.wind * dt
 	var travel := sky.wind * (130.0 + 420.0 * sky.storm)
@@ -138,7 +138,8 @@ func step(dt: float) -> void:
 	var clear_day := gold.y * (1.0 - gold.z) * (1.0 - maxf(sky.snow, sky.rain))
 	var dawn := 1.0 - smoothstep(0.01, 0.115, absf(main.clock - 0.275))
 	var valley := dawn * (1.0 - sky.rain) * (1.0 - sky.fog) * (1.0 - sky.snow)
-	var shafts := 0.0 if crowns.is_empty() else clear_day * (0.32 + 0.68 * gold.x)
+	if not main.view.plain(): valley = 0.0      # both are painted for the usual view
+	var shafts := 0.0 if crowns.is_empty() or not main.view.plain() else clear_day * (0.32 + 0.68 * gold.x)
 	if valley > 0.01: _hollows(center)
 	air.set_shader_parameter("valley", valley)
 	air.set_shader_parameter("shafts", shafts)

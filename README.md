@@ -6,7 +6,7 @@ A solo and co-op survival game in the Cretaceous made with Godot 4.8. How to pla
 
 ## Your first world
 
-Hold **E** to gather sticks, stone and fibre. Open **C** to craft an axe and a campfire.
+Hold click on plants, trees and rocks to gather sticks, stone and fibre. Open **C** to craft an axe and a campfire.
 Press **U** by the fire to choose ingredients or fuel. Use **V** for the 88 building choices,
 including six complete plans. **F1** shows the current controls. Change keys under Settings.
 
@@ -30,7 +30,7 @@ include fossil photographs, sources for body lengths and the limits of the behav
 ## Rivers and calls
 
 Press **Y** to open Riverworks. A digging stick or spade cuts connected two-metre squares.
-Build a gate across a channel and press **E** beside it to change the flow.
+Build a gate across a channel and click it to change the flow.
 Follow the water downstream to see which fields it feeds and where the fish can pass.
 A waterwheel within six metres of a workbench powers grain milling. It can also drive a forge or loom.
 

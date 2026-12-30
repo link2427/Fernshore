@@ -1,7 +1,6 @@
 extends Node3D
-## Shared orthographic stage. The simulation uses island coordinates in 1/26 metres.
+## The stage. From above it is seen flat, from lower down in perspective (see view.gd). The simulation uses island coordinates in 1/26 metres.
 const Portrait := preload("res://scripts/wild/portrait.gd")
-const PITCH := deg_to_rad(53.0)
 const RADIUS := 54.0
 const DIM := Color("6e96c4")
 const NOON := Color("ffedd0")
@@ -23,18 +22,38 @@ var darkness := 0.0
 var below := false
 var span := Vector2.ZERO
 var elapsed := 0.0
+var heavens := MeshInstance3D.new()
+var haze := Color("255566")
+var arm := 1000.0              # how far back the camera can stand before a hill is in the way
+var picked := {}               # where the pointer meets the land, for this frame
+var eye_height := 1.6
 
 func setup(game: Node2D) -> void:
 	main = game
 	process_priority = 2
 	name = "Archipelago"
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.rotation.x = -PITCH
+	camera.rotation.x = -View.HOME
 	camera.near = 0.25
 	camera.far = 112
 	camera.environment = air
 	add_child(camera)
 	camera.make_current()
+	var dome := SphereMesh.new()
+	dome.radius = 1.0
+	dome.height = 2.0
+	heavens.mesh = dome
+	var sky_paint := ShaderMaterial.new()
+	sky_paint.shader = preload("res://art/heavens.gdshader")
+	sky_paint.set_shader_parameter("noise", load("res://art/noise.png"))
+	heavens.material_override = sky_paint
+	heavens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	heavens.hide()
+	add_child(heavens)
+	air.fog_mode = Environment.FOG_MODE_DEPTH
+	air.fog_density = 1.0
+	air.fog_depth_curve = 1.35
+	air.fog_sky_affect = 0.0
 	air.background_mode = Environment.BG_COLOR
 	air.background_color = Color("275061")
 	air.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -93,11 +112,22 @@ func ground(p: Vector2, height := 0.0) -> Vector3:
 	return Vector3(p.x / Art.M, terrain.y_at(p) + height, p.y / Art.M)
 
 func project(p: Vector2, up: float) -> Vector2:
-	return camera.unproject_position(ground(p, up))
+	var at := ground(p, up)
+	if camera.is_position_behind(at):      # far off the screen, to the side it is on
+		var local := camera.global_transform.affine_inverse() * at
+		return main.get_viewport_rect().size * 0.5 + Vector2(local.x, maxf(0.2, -local.y)).normalized() * 9000.0
+	return camera.unproject_position(at)
+
+## Pixels for one metre at a place
+func scale_at(p: Vector2, up := 0.0) -> float:
+	if camera.projection == Camera3D.PROJECTION_ORTHOGONAL: return main.get_viewport_rect().size.y / camera.size
+	var away := maxf(0.3, -(camera.global_transform.affine_inverse() * ground(p, up)).z)
+	return main.get_viewport_rect().size.y / (2.0 * away * tan(deg_to_rad(camera.fov) * 0.5))
 
 func pick(screen: Vector2, up: float) -> Vector2:
 	var start := camera.project_ray_origin(screen)
 	var ray := camera.project_ray_normal(screen)
+	if ray.y > -0.6: return _march(screen, start, ray, up)
 	var y := focus
 	var p := Vector2.ZERO
 	for i in 6:
@@ -108,16 +138,116 @@ func pick(screen: Vector2, up: float) -> Vector2:
 		y = h
 	return p
 
+## A flat look along the ground can meet a hill long before the plain behind it, or nothing at all
+func _march(screen: Vector2, start: Vector3, ray: Vector3, up: float) -> Vector2:
+	var key := Vector3(screen.x, screen.y, up)
+	if picked.has(key): return picked[key]
+	var far := View.FAR
+	var t := maxf(camera.near, start.distance_to(_middle()) - far) if not main.view.first else 0.2
+	var end := t + 2.0 * far
+	var step := 0.35
+	var before := t
+	while t < end:
+		var point := start + ray * t
+		if point.y < terrain.y_at(Vector2(point.x, point.z) * Art.M) + up:
+			for i in 7:
+				var half := (before + t) * 0.5
+				point = start + ray * half
+				if point.y < terrain.y_at(Vector2(point.x, point.z) * Art.M) + up: t = half
+				else: before = half
+			break
+		before = t
+		t += step
+		step = minf(step * 1.07, 2.4)
+	var hit := start + ray * minf(t, end)
+	picked[key] = Vector2(hit.x, hit.z) * Art.M
+	return picked[key]
+
+## A building around the camera
+func _built(p: Vector3) -> bool:
+	var at := Vector2(p.x, p.z) * Art.M
+	if p.y > terrain.y_at(at) + 3.0: return false
+	for o: Dictionary in main.mod.objects.near(at, 40.0):
+		if Buildings.KINDS.has(o.kind) and (Buildings.KINDS[o.kind].get("solid", 0.0) > 0.0 or Buildings.KINDS[o.kind].get("block", false) or Buildings.KINDS[o.kind].get("room", 0.0) > 20.0) and o.pos.distance_to(main.camera.position) > 46.0: return true
+	return false
+
+func _middle() -> Vector3: return Vector3(main.camera.position.x / Art.M, focus, main.camera.position.y / Art.M)
+
 func _aim(dt: float) -> void:
+	picked.clear()
+	var view: View = main.view
+	var deep := view.depth()
 	var anchor: Vector2 = main.camera.position + main.camera.offset
 	var level: float = main.mod.build.feet(main.me)
-	var target: float = terrain.y_at(anchor) + .74 + level + scenery.lift(anchor)
+	var target: float = terrain.y_at(anchor) + lerpf(.74, 1.32, deep) + level + scenery.lift(anchor)
 	if not initialized or absf(focus - target) > 4.0: focus = target
 	else: focus = lerpf(focus, target, 1.0 - exp(-9 * dt))
 	initialized = true
 	span = main.get_viewport_rect().size / main.camera.zoom
-	camera.size = span.y / Art.M
-	camera.position = Vector3(anchor.x / Art.M, focus, anchor.y / Art.M) + camera.basis.z * RADIUS
+	camera.rotation = Vector3(-view.pitch, view.yaw, 0.0)
+	var middle := Vector3(anchor.x / Art.M, focus, anchor.y / Art.M)
+	heavens.visible = deep > 0.0 and not below
+	air.fog_enabled = deep > 0.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if deep < 0.6 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	if deep <= 0.0:
+		arm = 1000.0
+		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+		camera.size = span.y / Art.M
+		camera.near = 0.25
+		camera.far = 112.0
+		camera.position = middle + camera.basis.z * RADIUS
+		sun.directional_shadow_max_distance = 80.0
+		sun.directional_shadow_fade_start = 0.8
+		return
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.fov = view.lens()
+	var back := 0.0
+	if view.first: camera.position = _eyes(dt)
+	else:
+		back = span.y / Art.M * 0.5 / tan(deg_to_rad(camera.fov) * 0.5)
+		if deep > 0.35:      # a hill or a cave wall in between brings the camera closer
+			var free := back
+			var t := 0.8
+			while t < back:
+				var p := middle + camera.basis.z * t
+				if p.y < terrain.y_at(Vector2(p.x, p.z) * Art.M) + 0.30 or t > 1.6 and _built(p):
+					free = maxf(0.8, t - 0.4)
+					break
+				t += 0.4
+			arm = free if free < arm else lerpf(minf(arm, back), free, 1.0 - exp(-4.0 * dt))
+			back = minf(back, arm)
+		camera.position = middle + camera.basis.z * back
+		var floor_y: float = terrain.y_at(Vector2(camera.position.x, camera.position.z) * Art.M) + 0.3
+		camera.position.y = maxf(camera.position.y, floor_y)
+	camera.near = maxf(0.08, back - 60.0)
+	var sky: Weather = main.mod.sky
+	var thick := clampf(sky.fog * .55 + sky.snow * sky.storm * .6 + sky.dust * .5 + sky.ash * .4 + sky.rain * .16, 0.0, 0.8)
+	var clear := View.FAR * (1.0 - thick)
+	if below: clear = 34.0
+	air.fog_depth_begin = back + clear * 0.22
+	air.fog_depth_end = back + clear
+	camera.far = back + View.FAR + 40.0
+	sun.directional_shadow_max_distance = back + 58.0
+	sun.directional_shadow_fade_start = (back + 40.0) / (back + 58.0)
+	heavens.position = camera.position
+	heavens.scale = Vector3.ONE * (camera.far * 0.94)
+
+## Your own eyes, a little in front of the head so that it never gets in the way
+func _eyes(dt: float) -> Vector3:
+	var a: Actor = main.me
+	var high := 1.62
+	if a.dead or a.much("down") > 0.0 or a.much("faint") > 0.0 or a.much("sleep") > 0.0: high = 0.35
+	elif a.traits.get("crawl", false): high = 0.42
+	elif a.much("swim") > 0.0: high = 0.22 - minf(a.much("dive") * 1.4, maxf(.12, terrain.depth_at(a.position) - .1))
+	elif a.traits.get("crouch", false): high = 1.05
+	elif a.traits.has("boat"): high = 1.25
+	var mount: Actor = main.actors.get(a.traits.get("ride", 0))
+	if mount: high += Species.of(mount.kind).pic[0] * .26 * mount.scale.x - 0.45
+	eye_height = lerpf(eye_height, high, 1.0 - exp(-9.0 * dt))
+	var p: Vector3 = ground(a.position, main.mod.build.feet(a) + scenery.lift(a.position) + eye_height)
+	focus = p.y
+	var ahead: Vector2 = main.view.forward()
+	return p + Vector3(ahead.x, 0.0, ahead.y) * 0.24
 
 func _light() -> void:
 	var sky: Weather = main.mod.sky
@@ -135,17 +265,43 @@ func _light() -> void:
 	sun.shadow_opacity = .85 - .4 * grey
 	sun.visible = not below
 	air.background_color = Color("05090c") if below else Color("255566").lerp(Color("102234"), moon)
+	if main.view.depth() > 0.0: _horizon(sky, moon, dusk, grey)
 	air.ambient_light_color = Color("dae5ff").lerp(Color("84aaed"), moon).lerp(Color("74bab1"), main.me.much("dive") * .6)
 	air.ambient_light_energy = .145 if below else (.57 + .12 * grey - .29 * moon + sky.flash * .8) * eclipse
 
+## The land fades into the colour of the sky above it
+func _horizon(sky: Weather, moon: float, dusk: float, grey: float) -> void:
+	haze = Color("a9c0c8").lerp(Color("d9a981"), dusk * .7 * (1.0 - moon)).lerp(Color("8f999c"), grey * .8)
+	haze = haze.lerp(Color("2b2622"), clampf(sky.ash, 0.0, 1.0) * .5).lerp(Color("b8976b"), clampf(sky.dust, 0.0, 1.0) * .7)
+	haze = haze.lerp(Color("121d2c"), moon * .96)
+	var top := Color("3f79ad").lerp(Color("5d6d8d"), dusk * .6).lerp(Color("7d878c"), grey * .85).lerp(Color("040914"), moon)
+	if below: haze = Color("05090c")
+	air.background_color = haze
+	air.fog_light_color = haze
+	var paint: ShaderMaterial = heavens.material_override
+	for k: Array in [["haze", haze], ["top", top], ["glow", DUSK if dusk > .3 else NOON]]: paint.set_shader_parameter(k[0], Vector3(k[1].r, k[1].g, k[1].b))
+	paint.set_shader_parameter("sun", sun.global_basis.z)
+	paint.set_shader_parameter("night", moon)
+	paint.set_shader_parameter("cloud", clampf(grey + sky.here.get("cloud", 0.0) * .4 + .15, 0.0, 1.0))
+	paint.set_shader_parameter("drift", elapsed * .12)
+
 func in_view(a: Actor) -> bool:
+	if not main.view.plain():
+		if not a.visible: return false
+		var gap: Vector2 = a.position - main.camera.position
+		var wide: Vector2 = main.view.reach() + Vector2.ONE * 330.0
+		if absf(gap.x) > wide.x or absf(gap.y) > wide.y: return false
+		if main.view.depth() <= 0.0 or gap.length_squared() < 250.0 * 250.0: return true
+		var at := camera.global_transform.affine_inverse() * ground(a.position, 1.0)      # nothing behind the camera
+		var side := tan(deg_to_rad(camera.fov) * .5) * span.x / span.y
+		return at.z < 12.0 and absf(at.x) < -at.z * side + 14.0
 	var d: Vector2 = (a.position - main.camera.position).abs()
 	return a.visible and d.x < span.x * .5 + 105 and d.y < span.y * .64 + 215
 
 func _people() -> void:
 	var seen := {}
 	for a: Actor in main.actors.values():
-		if not a.figure or not in_view(a) or a.traits.get("hid", false): continue
+		if not a.figure or not in_view(a) or a.traits.get("hid", false) or not main.mod.fog.sees(a): continue
 		seen[a.id] = true
 		var holder: Node3D = bodies.get(a.id)
 		if not holder:

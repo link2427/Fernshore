@@ -10,7 +10,6 @@ const STROKES := {"chop": 2, "mine": 3, "reach": 2, "pluck": 3, "pickup": 3, "di
 ## Seconds for one of those strokes. Hard work is slow work
 const BEAT := {"chop": 1.15, "mine": 1.0, "reach": 0.8, "pluck": 0.75, "pickup": 0.75, "dig": 1.1, "work": 0.9}
 const GROUND := ["pile", "laid"]
-const CLICKABLE := GROUND + ["big_log"]
 const HEAVY := ["chop", "mine", "dig", "strike", "cast"]
 var repeat := {}      # local, locked to the first target until the button goes up
 var retry := 0.0
@@ -28,85 +27,132 @@ func gather(a: Actor, id: int) -> Dictionary:
 	if t.kind == "tree" and a.hold == "axe": say = "Chop"
 	return {"do": "gather", "id": id, "near": d, "say": say}
 
-## Only resources and loose items can be singled out by clicking. Leave aimed
-## weapons and a click on a creature to Hunt, even over a gatherable.
+## How far the pointer is from a thing that stands so high, in units. Judged on the screen, as that is where one points
+func _off(p: Vector2, at: Vector2, tall: float, up := 0.0) -> float:
+	if main.wild == null or not main.wild.visible: return p.distance_to(Geometry2D.get_closest_point_to_segment(p, at, at + Vector2.UP * tall))
+	var mouse: Vector2 = main.view.cursor()
+	var foot: Vector2 = main.wild.project(at, up)
+	var head: Vector2 = main.wild.project(at, up + tall / Art.M)
+	return mouse.distance_to(Geometry2D.get_closest_point_to_segment(mouse, foot, head)) * Art.M / main.wild.scale_at(at, up)
+
+func _water_at(p: Vector2) -> bool: return main.island.ground(p) in [Island.RIVER, Island.POND, Island.SHALLOW, Island.DEEP] or main.island.can_drink(p)
+
+func _wild_animal(b: Actor) -> bool: return not b.person() and not b.dead and b.traits.get("tame", "") == ""
+
+## What the pointer is on, of all there is to do from here. Leave a creature to Hunt, even when it stands in front of something
 func _pointed(a: Actor) -> Dictionary:
 	if main.mod.hunt.aiming() or main.mod.build.placing != "" or main.mod.rivers.mode != "": return {}
 	var ranged: Dictionary = main.mod.hunt.ranged(a.hold)
-	if not ranged.is_empty() and a.bag.get(ranged.ammo, 0) > 0: return {}
+	var archer: bool = not ranged.is_empty() and a.bag.get(ranged.ammo, 0) > 0
+	var fight: bool = main.hud.game.combat
 	var p: Vector2 = main.pointer()
-	if a.position.distance_squared_to(p) > 106.0 * 106.0: return {}
 	var best := {}
-	var distance := 15.0
-	for o: Dictionary in main.mod.objects.near(p, 52.0):
-		if o.kind not in CLICKABLE: continue
-		var point := p + Vector2.DOWN * 4.0
-		var d := point.distance_to(Coop.on_log(point, o) if o.kind == "big_log" else o.pos)
-		if d >= distance: continue
+	var score := 0.7 if archer else 1.0      # below one is on it
+	for o: Dictionary in main.mod.objects.near(a.position, 90.0):
+		var loose: bool = o.kind in GROUND
+		if loose and (archer or fight): continue
+		var d: float
+		if o.kind == "big_log": d = _off(p, Coop.on_log(p + Vector2.DOWN * 4.0, o), 6.0) / 15.0
+		elif loose: d = _off(p, o.pos, 5.0) / 15.0
+		else: d = _off(p, o.pos, 30.0, Build.STOREY * o.data.get("level", 0)) / clampf(Objects.KINDS.get(o.kind, {}).get("reach", 46.0) - 25.0, 19.0, 46.0)
+		if d >= score: continue
 		var r: Dictionary = main.mod.objects.offer(a, o)
 		if not r.is_empty():
-			distance = d
+			score = d
 			best = r
-	for id: int in main.island.near(a.position, 46.0):
-		var t: Dictionary = main.island.things[id]
-		if t.left <= 0: continue
-		var h := 46.0 if t.kind == "tree" else 18.0 if t.kind in ["rock", "bush", "reed", "bamboo"] else 7.0
-		var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p, t.pos, t.pos + Vector2.UP * h))
-		if d >= distance: continue
-		var r := gather(a, id)
-		if not r.is_empty():
-			distance = d
+	if not archer and not fight:
+		for id: int in main.island.near(a.position, 46.0):
+			var t: Dictionary = main.island.things[id]
+			if t.left <= 0: continue
+			var h := 46.0 if t.kind == "tree" else 18.0 if t.kind in ["rock", "bush", "reed", "bamboo"] else 7.0
+			var d := _off(p, t.pos, h) / 15.0
+			if d >= score: continue
+			var r := gather(a, id)
+			if not r.is_empty():
+				score = d
+				best = r
+	for r: Dictionary in main.all_reach(a):
+		var d := 2.0
+		match r.do:
+			"object", "gather": continue
+			"meat", "butcher", "tame_feed", "tame_ride", "farm_milk", "coop_help":
+				var b: Actor = main.actors.get(r.id)
+				if b == null or (archer or fight) and r.do != "coop_help": continue
+				var wide: float = 0.0 if b.person() else Species.of(b.kind).wide * b.traits.get("size", 1.0)
+				d = _off(p, b.position, 12.0) / 24.0 if b.person() else minf(b.animal_distance(p), _off(p, b.position, 6.0)) / maxf(18.0, wide * 0.8)
+			"drink", "food_fill", "food_line", "food_spear", "mud":
+				if fight: continue
+				if a.traits.has("line"): d = 0.0      # any click pulls the line in
+				elif _water_at(p) and a.position.distance_to(p) < 190.0: d = 0.94 + 0.001 * r.get("near", 40.0)
+			"river_use": d = _off(p, RiverFlow.center(r.cell), 8.0) / 34.0
+			"way": d = _off(p, r.pos, 24.0) / 40.0
+			"relight": d = _off(p, a.position, 46.0) / 16.0
+			"boats_leave", "boats_helm": if not fight and not _water_at(p) and a.position.distance_to(p) < 220.0: d = 0.96
+			_: if r.has("pos"): d = _off(p, r.pos, 8.0) / 26.0
+		if d < score:
+			score = d
 			best = r
 	if best.is_empty(): return {}
 	for b: Actor in main.actors.values():
-		if b.person() or b.dead or b.position.distance_squared_to(p) > 320.0 * 320.0: continue
-		var width: float = Species.of(b.kind).wide * b.traits.get("size", 1.0)
-		if b.animal_distance(p) < maxf(12.0, width * 0.65): return {}
+		if not _wild_animal(b) or b.id == best.get("id") and best.do.begins_with("tame_"): continue
+		if b.position.distance_squared_to(a.position) > 500.0 * 500.0: continue
+		if b.animal_distance(p) < maxf(12.0, Species.of(b.kind).wide * b.traits.get("size", 1.0) * 0.65): return {}
+	best = best.duplicate()
 	best.pointed = true
 	return best
 
+## With nothing under the pointer a click does the nearest thing, unless it is meant as a blow
+func _nearest(a: Actor) -> Dictionary:
+	var hunt: Module = main.mod.hunt
+	if hunt.aiming() or main.mod.build.placing != "" or main.mod.rivers.mode != "" or a.swing > 0.0: return {}
+	var ranged: Dictionary = hunt.ranged(a.hold)
+	if not ranged.is_empty() and a.bag.get(ranged.ammo, 0) > 0: return {}
+	if main.hud.game.combat or main.hud.game.threat > 0.0: return {}
+	var r: Dictionary = main.in_reach(a)
+	if r.is_empty(): return {}
+	var p: Vector2 = main.pointer()
+	for b: Actor in main.actors.values():
+		if not _wild_animal(b) or b.id == r.get("id"): continue
+		var gap := b.position - a.position
+		var wide: float = Species.of(b.kind).wide * b.traits.get("size", 1.0)
+		if gap.length() < 110.0 + wide and absf(gap.angle_to(p - a.position)) < 1.2 or gap.length() < 900.0 and b.animal_distance(p) < maxf(12.0, wide * 0.65): return {}
+	return r
+
+## What a click does now. The prompt says the same
 func focus(a: Actor) -> Dictionary:
 	if not a.hand_action.is_empty() or main.hud.typing() or main.hud.open != "": return {}
 	var r := _pointed(a)
-	return main.in_reach(a) if r.is_empty() else r
+	return _nearest(a) if r.is_empty() else r
 
 func mouse(e: InputEventMouseButton, _aim: Vector2) -> bool:
-	if e.button_index != MOUSE_BUTTON_LEFT or not e.pressed: return false
-	if main.me.dead or main.hud.typing() or main.hud.open != "": return false
-	var r := _pointed(main.me)
-	if r.is_empty(): return false
-	_request(r, true)
-	return true
-
-func press(code: Key) -> bool:
-	if code != KEY_E or main.me.dead: return false
+	if e.button_index != MOUSE_BUTTON_LEFT or not e.pressed or main.down(KEY_F): return false
+	if main.me.dead: return false
 	var r := focus(main.me)
-	if not r.is_empty(): _request(r, false)
+	if r.is_empty(): return false
+	_request(r)
 	return true
 
-func _request(r: Dictionary, click: bool) -> void:
-	var targeted: bool = r.do == "gather"
+func _request(r: Dictionary) -> void:
+	var targeted: bool = r.do in ["gather", "object"]
 	var again: bool = r.do in ["gather", "coop_help"]
 	if r.do == "object":
 		var o: Dictionary = main.mod.objects.all[r.id]
-		targeted = o.kind in CLICKABLE
 		again = o.kind in ["big_log", "meteorite", "rubble"] or o.data.get("done", true) == false or r.say.begins_with("Repair")
-	repeat = {"r": r, "click": click, "tool": main.me.hold} if again else {}
+	repeat = {"r": r, "tool": main.me.hold} if again else {}
 	retry = 0.30
 	main.ask("use", [r.do, r.id] if targeted else [r.do, r.get("id"), r.get("cell"), r.get("how")])
 
 func _repeat(dt: float) -> void:
 	if repeat.is_empty(): return
 	var a: Actor = main.me
-	var held: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) if repeat.click else main.down(KEY_E)
-	if not held or a.dead or main.hud.typing() or main.hud.open != "" or a.hold != repeat.tool or a.doing == "dodge":
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or a.dead or main.hud.typing() or main.hud.open != "" or a.hold != repeat.tool or a.doing == "dodge":
 		repeat = {}
 		return
 	retry -= dt
 	if retry > 0.0 or not a.hand_action.is_empty() or a.busy > 0.0: return
 	var old: Dictionary = repeat.r
 	var r := _check(a, old)
-	if _same(old, r): _request(r, repeat.click)
+	if _same(old, r): _request(r)
 	else: repeat = {}
 
 # ------------------------------------------------------------ choosing a motion (host)
@@ -124,11 +170,12 @@ func begin_use(a: Actor, data: Variant) -> void:
 			if data[1] in main.island.near(a.position, 46.0): r = gather(a, data[1])
 		elif data[0] == "object":
 			var o: Dictionary = main.mod.objects.all.get(data[1], {})
-			if o.get("kind", "") in CLICKABLE: r = main.mod.objects.offer(a, o)
+			if not o.is_empty(): r = main.mod.objects.offer(a, o)
 	elif data is Array and data.size() == 4:
-		var candidate: Dictionary = main.in_reach(a)
-		if data == [candidate.get("do"), candidate.get("id"), candidate.get("cell"), candidate.get("how")]:
-			r = candidate
+		for candidate: Dictionary in main.all_reach(a):
+			if data == [candidate.do, candidate.get("id"), candidate.get("cell"), candidate.get("how")]:
+				r = candidate
+				break
 	if r.is_empty(): return
 	var action := "use"
 	var target := a.position + a.ahead() * 18.0
@@ -307,7 +354,9 @@ func _check(a: Actor, r: Dictionary) -> Dictionary:
 		"object":
 			var o: Dictionary = main.mod.objects.all.get(r.id, {})
 			return {} if o.is_empty() else main.mod.objects.offer(a, o)
-	return main.in_reach(a)
+	for now: Dictionary in main.all_reach(a):
+		if _same(r, now): return now
+	return {}
 
 func _touch(a: Actor, h: Dictionary) -> void:
 	if h.stand_off > 0.0 and a.position.distance_to(h.target) > h.stand_off + 8.0:

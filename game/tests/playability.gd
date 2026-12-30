@@ -61,7 +61,7 @@ func intent() -> void:
 		if page == "pause": main.hud.toggle_pause()
 		else: main.hud.toggle_screen(page)
 		await wait(.18)
-		for key: Key in [KEY_1, KEY_ALT, KEY_SPACE, KEY_E, KEY_D]:
+		for key: Key in [KEY_1, KEY_ALT, KEY_SPACE, KEY_D]:
 			press(key,true)
 			await wait(.06)
 			press(key,false)
@@ -83,9 +83,9 @@ func intent() -> void:
 			break
 	check("reached a fishing bank",found)
 	if found:
-		press(KEY_E,true)
+		hold_click(a.position,true)
 		await wait(1.7)
-		press(KEY_E,false)
+		hold_click(a.position,false)
 		check("hold casts only once", main.mod.food.lines.has(a.id))
 		main.mod.food.lines.clear()
 		a.traits.erase("line")
@@ -94,10 +94,10 @@ func intent() -> void:
 		check("no drink at full hydration", main.in_reach(a).get("do") != "drink")
 		a.body.water = 43.0
 		check("warn before drinking",main.in_reach(a).get("say","").contains("untreated"))
-		press(KEY_E,true)
+		hold_click(a.position,true)
 		await wait(2.0)
-		press(KEY_E,false)
-		check("one press drinks once", a.body.water > 59.0 and a.body.water < 62.0, a.body.water)
+		hold_click(a.position,false)
+		check("one click drinks once", a.body.water > 59.0 and a.body.water < 62.0, a.body.water)
 	await done("intent")
 
 func version_host() -> void:

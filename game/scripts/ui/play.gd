@@ -19,7 +19,7 @@ var bar := HBoxContainer.new()
 var slots: Array[UISlot] = []
 var places: Array[String] = []          # what is in the quick bar
 var pinned := {}                        # place -> item, chosen by dragging
-var prompt := UIPrompt.new("E", "")
+var prompt := UIPrompt.new("Click", "")
 var veil := ColorRect.new()
 var left := VBoxContainer.new()
 var offhand := UISlot.new()
@@ -365,7 +365,7 @@ func _show_prompt() -> void:
 	var fighting: bool = combat or main.me.swing > 0.0 or main.mod.hunt.draw >= 0 or main.mod.hunt.brace or threat > 0.0 or work.get("verb") == "hit"
 	var can: String = main.mod.hands.hint(main.me) if free and not fighting and not immersed and work.is_empty() else ""
 	var hint: String = r.get("say", main.hint)
-	prompt.visible = free and hint != "" and (not fighting or r.get("do") == "coop_help" or not active.is_empty())
+	prompt.visible = free and hint != "" and (not fighting or r.get("pointed", false) or r.get("do") == "coop_help" or not active.is_empty())
 	strapped.visible = free and can != ""
 	if not prompt.visible and not strapped.visible: return
 	var p := place_of(r)
@@ -380,11 +380,11 @@ func _show_prompt() -> void:
 		if ally: lift += main.mod.build.feet(ally)
 	var at := on_screen(p, lift)
 	if prompt.visible:
-		prompt.say(hint, hud.key_name(KEY_E), active.get("click", r.get("pointed", false)))
+		prompt.say(hint)
 		var id: Variant = r.get("id")
 		var friend: Actor = main.actors.get(id) if id is int and r.get("do") == "coop_help" else null
 		if friend and friend.much("down") > 0.0:
-			prompt.say("Hold to revive %s  ·  %d s" % [friend.title, ceili(90 * friend.much("down"))], hud.key_name(KEY_E))
+			prompt.say("Hold to revive %s  ·  %d s" % [friend.title, ceili(90 * friend.much("down"))])
 			prompt.progress(friend.much("rescue"))
 		else: prompt.progress(work.get("phase", -1.0) if not active.is_empty() else -1.0)
 		# Keep the character's silhouette and hands clear, even at the closest zoom.
@@ -679,18 +679,18 @@ func _guide(quiet: bool) -> void:
 			detail = "Choose the recipe in Craft" if ready else "   ".join(list)
 			if not ready and a.bag.is_empty():
 				task = goal + " before dusk"
-				detail = "Move with %s. Hold %s at trees, rocks and fibre plants." % ["".join([hud.key_name(KEY_W), hud.key_name(KEY_A), hud.key_name(KEY_S), hud.key_name(KEY_D)]), hud.key_name(KEY_E)]
+				detail = "Move with %s. Hold click on trees, rocks and fibre plants." % "".join([hud.key_name(KEY_W), hud.key_name(KEY_A), hud.key_name(KEY_S), hud.key_name(KEY_D)])
 		elif main.days <= 2:
 			heading = "AT CAMP     ·     %s  COOK OR REFUEL" % hud.key_name(KEY_U)
 			if numbers.get("drinks", 0) == 0 and a.body.water < 95:
 				task = "Find drinking water"
-				detail = "Check a river with %s. Untreated water can make you sick." % hud.key_name(KEY_E)
+				detail = "Click a river to drink. Untreated water can make you sick."
 			elif numbers.get("meals", 0) == 0:
 				task = "Have a meal"
 				detail = "%s   Eat berries from your bag or cook meat by a fire." % hud.key_name(KEY_I)
 			elif not a.camp.is_finite():
 				task = "Choose a home"
-				detail = "%s   Build a bed. Use %s to set home, %s to rest." % [hud.key_name(KEY_V), hud.key_name(KEY_E), hud.key_name(KEY_Z)]
+				detail = "%s   Build a bed. Click it to set home, %s to rest." % [hud.key_name(KEY_V), hud.key_name(KEY_Z)]
 			elif not book.directions.has(book.owner_of(a)):
 				task = "%s   Choose your next goal" % hud.key_name(KEY_J)
 				detail = "Home set. Use %s to build a bed, or pick a new field goal." % hud.key_name(KEY_V)
@@ -727,7 +727,7 @@ func _impact() -> void:
 func _compass() -> void:
 	var centre := Vector2(size.x * 0.5, 39)
 	var step := clampf(size.x * 0.063, 51, 85)
-	var bearing: float = main.me.ahead().angle() + PI * 0.5
+	var bearing: float = -main.view.yaw      # the way you look
 	var f := UILook.font(600)
 	var directions := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 	for k in 32:
@@ -778,11 +778,12 @@ func controls() -> Control:
 	var move := " ".join([hud.key_name(KEY_W), hud.key_name(KEY_A), hud.key_name(KEY_S), hud.key_name(KEY_D)])
 	for chapter: Array in [
 		["Movement", [[move, "Move"], [KEY_SHIFT, "Sprint"], [KEY_CTRL, "Crouch or dive"], [hud.key_name(KEY_SHIFT) + " + " + hud.key_name(KEY_CTRL), "Crawl"], [KEY_ALT, "Dodge"], [hud.key_name(KEY_EQUAL) + " / " + hud.key_name(KEY_MINUS), "Zoom"]]],
-		["Hands", [[KEY_E, "Tap to use, hold to gather"], ["Click", "Pick a pointed resource"], [KEY_B, "Lift, pass or put down"], [hud.key_name(KEY_SHIFT) + " + " + hud.key_name(KEY_B), "Toss"], [KEY_G, "Change left hand"], [KEY_TAB, "Hold for tool wheel"], [KEY_Q, "Next tool"]]],
-		["Combat", [["Click / " + hud.key_name(KEY_SPACE), "Strike or draw"], [hud.key_name(KEY_F) + " / RMB", "Guard or brace"], [hud.key_name(KEY_F) + " + Click", "Heavy strike"], [KEY_R, "Throw spear or bash"], [hud.key_name(KEY_1) + " – " + hud.key_name(KEY_9), "Use quick slot"], [KEY_H, "Check wounds"]]],
+		["Camera", [["Hold right button", "Scout"], ["Right button + drag", "Turn the view"], [KEY_P, "Next view"], ["Wheel", "Zoom, or in to your own eyes"]]],
+		["Hands", [["Click", "Use or pick up"], ["Hold click", "Keep gathering or building"], [KEY_B, "Lift, pass or put down"], [hud.key_name(KEY_SHIFT) + " + " + hud.key_name(KEY_B), "Toss"], [KEY_G, "Change left hand"], [KEY_TAB, "Hold for tool wheel"], [KEY_Q, "Next tool"]]],
+		["Combat", [["Click / " + hud.key_name(KEY_SPACE), "Strike or draw"], [hud.key_name(KEY_F), "Guard or brace"], [hud.key_name(KEY_F) + " + Click", "Heavy strike"], [KEY_R, "Throw spear or bash"], [hud.key_name(KEY_1) + " – " + hud.key_name(KEY_9), "Use quick slot"], [KEY_H, "Check wounds"]]],
 		["Camp", [[KEY_I, "Open bag"], [KEY_C, "Craft and track"], [KEY_U, "Cook or refuel"], [KEY_V, "Build"], [KEY_Y, "Riverworks"], [KEY_R, "Rotate or use boat"], [KEY_Z, "Sleep"]]],
 		["Fieldwork", [[KEY_J, "Journal and notes"], [KEY_M, "Bark map"], [KEY_T, "Tamed animals"], [KEY_K, "Species catalogue"], [KEY_N, "Calls and signals"], [KEY_L, "Appearance"]]],
-		["Co-op and interface", [[KEY_X, "Carry or put down"], [hud.key_name(KEY_SHIFT) + " + " + hud.key_name(KEY_X), "Treat ally"], [KEY_E, "Hold to revive"], [KEY_F1, "Field controls"], [KEY_F2, "Immersive view"], ["Esc", "Menu or close"], ["Esc → Invite", "Friends and LAN"]]]]:
+		["Co-op and interface", [[KEY_X, "Carry or put down"], [hud.key_name(KEY_SHIFT) + " + " + hud.key_name(KEY_X), "Treat ally"], ["Hold click", "Revive"], [KEY_F1, "Field controls"], [KEY_F2, "Immersive view"], ["Esc", "Menu or close"], ["Esc → Invite", "Friends and LAN"]]]]:
 		var lines := [UI.text(chapter[0], "heading", UI.FIRE)]
 		for pair: Array in chapter[1]:
 			var cap := UI.key(hud.key_name(pair[0]) if pair[0] is int else pair[0])
