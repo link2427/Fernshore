@@ -75,7 +75,7 @@ func _pointed(a: Actor) -> Dictionary:
 		var d := 2.0
 		match r.do:
 			"object", "gather": continue
-			"meat", "butcher", "tame_feed", "tame_ride", "farm_milk", "coop_help":
+			"butcher", "tame_feed", "tame_ride", "farm_milk", "coop_help":
 				var b: Actor = main.actors.get(r.id)
 				if b == null or (archer or fight) and r.do != "coop_help": continue
 				var wide: float = 0.0 if b.person() else Species.of(b.kind).wide * b.traits.get("size", 1.0)
@@ -94,7 +94,7 @@ func _pointed(a: Actor) -> Dictionary:
 			best = r
 	if best.is_empty(): return {}
 	for b: Actor in main.actors.values():
-		if not _wild_animal(b) or b.id == best.get("id") and best.do.begins_with("tame_"): continue
+		if not _wild_animal(b) or best.do.begins_with("tame_") and is_same(b.id, best.get("id")): continue
 		if b.position.distance_squared_to(a.position) > 500.0 * 500.0: continue
 		if b.animal_distance(p) < maxf(12.0, Species.of(b.kind).wide * b.traits.get("size", 1.0) * 0.65): return {}
 	best = best.duplicate()
@@ -112,7 +112,7 @@ func _nearest(a: Actor) -> Dictionary:
 	if r.is_empty(): return {}
 	var p: Vector2 = main.pointer()
 	for b: Actor in main.actors.values():
-		if not _wild_animal(b) or b.id == r.get("id"): continue
+		if not _wild_animal(b) or is_same(b.id, r.get("id")): continue      # the id of a cave mouth is a word
 		var gap := b.position - a.position
 		var wide: float = Species.of(b.kind).wide * b.traits.get("size", 1.0)
 		if gap.length() < 110.0 + wide and absf(gap.angle_to(p - a.position)) < 1.2 or gap.length() < 900.0 and b.animal_distance(p) < maxf(12.0, wide * 0.65): return {}
@@ -202,10 +202,10 @@ func begin_use(a: Actor, data: Variant) -> void:
 			elif not o.data.get("done", true) or r.say.begins_with("Repair"):
 				action = "mine" if a.held_kind() == "hammer" else "work"
 			elif o.kind in ["plot", "nest", "castaway_grave"]: action = "work"
-		"meat", "butcher", "coop_help", "farm_milk", "tame_feed", "tame_ride":
+		"butcher", "coop_help", "farm_milk", "tame_feed", "tame_ride":
 			var b: Actor = main.actors[r.id]
 			target = b.position
-			action = "work" if r.do in ["meat", "butcher", "coop_help"] else "reach"
+			action = "work" if r.do in ["butcher", "coop_help"] else "reach"
 			if r.do == "tame_feed": item = main.mod.taming.food_of(a, b)
 		"food_cook":
 			target = r.pos
@@ -260,7 +260,7 @@ func _strokes(a: Actor, r: Dictionary, action: String) -> int:
 	var hunt: Module = main.mod.hunt
 	match r.do:
 		"gather": return STROKES.get(action, 1)
-		"meat", "butcher":
+		"butcher":
 			var n := 4 if hunt.blade(a) else 6
 			if main.mod.craft.skill(a, "butchering") > 0.5: n -= 1
 			return n
@@ -330,7 +330,7 @@ func step(dt: float) -> void:
 ## One of the strokes before the piece comes free
 func _stroke(a: Actor, h: Dictionary) -> void:
 	var at: Vector2 = h.target
-	if h.verb in ["meat", "butcher"]:
+	if h.verb == "butcher":
 		main.mod.fx.burst("drops", at.lerp(a.position, 0.35), (a.position - at).normalized(), 0.35)
 		main.mod.sound.play("cut", at, 0.85, 0.45)
 	elif h.action == "chop": main.mod.sound.play("chop", at, 1.0, 0.7)
@@ -340,8 +340,10 @@ func _stroke(a: Actor, h: Dictionary) -> void:
 	else: main.mod.sound.play("leaves", at, 1.1, 0.45)
 
 func _same(before: Dictionary, now: Dictionary) -> bool:
-	for k: String in ["do", "id", "cell", "who", "how", "to", "pos"]:
+	for k: String in ["do", "id", "cell", "who", "how", "pos"]:
 		if before.get(k) != now.get(k): return false
+	# The far side of a cliff follows from where one faces, and turning to it rounds that a little.
+	if before.has("to") != now.has("to") or before.has("to") and before.to.distance_to(now.to) > 24.0: return false
 	if before.get("do") == "object" and before.get("say") != now.get("say"):
 		var o: Dictionary = main.mod.objects.all.get(before.id, {})
 		if o.is_empty(): return false
@@ -398,7 +400,8 @@ func told(what: String, d: Variant) -> bool:
 			h.touched = true
 			h.item = d[1]
 			h.phase = HandPose.CONTACT
-			h.age = clampf(h.age, h.duration * HandPose.CONTACT, h.duration * HandPose.CONTACT + 0.04)
+			var work: float = h.get("work", h.duration * HandPose.CONTACT)
+			h.age = clampf(h.age, work, work + 0.04)
 			if h.action in ["chop", "mine"]: Figure.AnimalMotion.react(main, a)
 			if h.verb in ["drink", "food_fill", "food_spear"]:
 				main.mod.contact.scoop(h.target)

@@ -1,4 +1,4 @@
-FERNSHORE  version 0.9
+FERNSHORE  version 0.9.1
 
 Getting started
 

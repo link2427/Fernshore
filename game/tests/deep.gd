@@ -397,7 +397,7 @@ func menus() -> void:
 	main.hud.toggle_pause()
 	await wait(0.2)
 	await tap("Settings")
-	check("settings in the game", main.hud.pause.find_children("*", "HSlider", true, false).size() == 4)
+	check("settings in the game", main.hud.pause.find_children("*", "HSlider", true, false).size() == Prefs.BUSES.size() + 2)
 	main.hud.pause.find_children("*", "HSlider", true, false)[1].value = 0.0
 	check("volume works", AudioServer.is_bus_mute(AudioServer.get_bus_index("Music")) and Prefs.get_it("Music") == 0.0)
 	Prefs.set_it("Music", 0.6)

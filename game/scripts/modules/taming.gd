@@ -226,7 +226,7 @@ func stats(a: Actor) -> Variant:
 	for b: Actor in main.actors.values():
 		if b.kind == "player" or b.dead or b.mind.get("tame", {}).get("owner", "") != a.character_id: continue
 		var t: Dictionary = b.mind.tame
-		list.append([b.id, b.kind, b.mind.name, snappedf(b.hp / Actor.FULL[b.kind], 0.02), snappedf(t.trust, 0.05), t.order, t.learnt, t.points, t.load, snappedf(clampf(b.mind.full / 200.0 + 0.5, 0.0, 1.0), 0.05), t.get("rider", 0) == a.id])
+		list.append([b.id, b.kind, b.mind.name, snappedf(b.hp / Actor.FULL[b.kind], 0.02), snappedf(t.trust, 0.05), t.order, t.learnt, t.points, t.load, _meal(b), t.get("rider", 0) == a.id])
 	return list
 func stats_got(d: Variant) -> void: mine = d
 
@@ -322,6 +322,13 @@ func knows(id: int, what: String) -> bool:
 		if k[0] == id: return what in k[6]
 	return false
 
+## Host and guest have to agree on this, so both use the figure that stats() sends
+func _fed(b: Actor) -> bool:
+	if main.hosting: return _meal(b) > 0.8
+	return mine.any(func(k: Array) -> bool: return k[0] == b.id and k[9] > 0.8)
+
+static func _meal(b: Actor) -> float: return snappedf(clampf(b.mind.get("full", 0.0) / 200.0 + 0.5, 0.0, 1.0), 0.05)
+
 func reach(a: Actor) -> Dictionary:
 	if a.traits.has("ride"): return {"do": "tame_off", "say": "Get off", "near": 34.0}
 	var best := {}
@@ -336,7 +343,7 @@ func reach(a: Actor) -> Dictionary:
 		if owner_is != "" and owner_is == a.character_id:
 			if d > 34.0: continue
 			var rides: bool = "ride" in b.mind.tame.learnt if main.hosting else knows(b.id, "ride")
-			if food != "" and not (rides and b.mind.get("full", 0.0) > 60.0 and main.hosting): best = {"do": "tame_feed", "id": b.id, "say": "Feed " + b.traits.get("name", ""), "near": clampf(d, 1.0, 44.0)}
+			if food != "" and not (rides and _fed(b)): best = {"do": "tame_feed", "id": b.id, "say": "Feed " + b.traits.get("name", ""), "near": clampf(d, 1.0, 44.0)}
 			elif rides: best = {"do": "tame_ride", "id": b.id, "say": "Ride " + b.traits.get("name", ""), "near": clampf(d, 1.0, 44.0)}
 			else: continue
 		elif owner_is == "" and food != "" and (not Species.of(b.kind).tame.get("egg", false) or b.traits.get("size", 1.0) < 0.6) and (still or d < 40.0): best = {"do": "tame_feed", "id": b.id, "say": "Offer " + Items.NAMES[food].to_lower(), "near": 47.0}

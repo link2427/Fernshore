@@ -417,14 +417,17 @@ func _make(a: Actor, what: String, choice: Dictionary) -> void:
 	if not place.is_empty() and place.data.get("q", []).size() >= Buildings.LINE:
 		main.tell(a.id, "note", "No room")
 		return
-	for k: String in used: main.give(a, used[k], -need[k])
+	var spent := {}
+	for k: String in used:
+		main.give(a, used[k], -need[k])
+		spent[used[k]] = spent.get(used[k], 0) + need[k]
 	var duration := work_time(a, what) if not place.is_empty() else 0.0
 	learn(a, skill_for(what), 1.0 + need.size() * 0.3)
 	var process := Workshop.process(what)
 	if process != "" and not of(a).processes.has(process):
 		of(a).processes[process] = true
 		main.tell(a.id, "note", "%s learned · Batch production unlocked" % process)
-	if not place.is_empty(): main.mod.build.put_in_line(place, what, made, duration, made_of if Items.one_only(what) else {})
+	if not place.is_empty(): main.mod.build.put_in_line(place, what, made, duration, made_of if Items.one_only(what) else {}, spent)
 	else:
 		if Items.NAMES.has(what): receive(a, made, {what: [made_of]} if Items.one_only(what) else {})
 		if what == "shield": main.mod.hands.asked(a, "hands_left", what)

@@ -244,8 +244,8 @@ func station(p: Vector2, what: String, level := 0) -> Dictionary:      # the nea
 	return {}
 
 # ------------------------------------------------------------ work that takes time (host)
-func put_in_line(o: Dictionary, what: String, make: Dictionary, seconds: float, about := {}) -> void:
-	o.data.get_or_add("q", []).append({"what": what, "make": make, "left": seconds, "for": seconds, "end": 0.0, "about": about})
+func put_in_line(o: Dictionary, what: String, make: Dictionary, seconds: float, about := {}, from := {}) -> void:
+	o.data.get_or_add("q", []).append({"what": what, "make": make, "left": seconds, "for": seconds, "end": 0.0, "about": about, "from": from})
 	_work(o)
 	main.mod.objects.changed(o.id)
 
@@ -268,7 +268,7 @@ func _mill(a: Actor, o: Dictionary, unload: bool) -> void:
 	var n := mini(MILL_BATCH, a.bag.get("grain", 0))
 	if n <= 0 or wheel(o) <= 0.0 or q.size() >= Buildings.LINE: return
 	main.give(a, "grain", -n)
-	put_in_line(o, "flour", {"flour": n}, mill_time(n))
+	put_in_line(o, "flour", {"flour": n}, mill_time(n), {}, {"grain": n})
 	main.mod.sound.everywhere("stone", o.pos, 0.75, 0.45)
 
 static func remaining(w: Dictionary, t: float) -> float:
@@ -388,7 +388,7 @@ func _use(a: Actor, o: Dictionary) -> void:
 			main.tell(a.id, "note", "Needs %d %s" % [recipe[1], Items.NAMES[recipe[0]].to_lower()])
 			return
 		main.give(a, recipe[0], -recipe[1])
-		put_in_line(o, recipe[2].keys()[0], recipe[2].duplicate(), recipe[3])
+		put_in_line(o, recipe[2].keys()[0], recipe[2].duplicate(), recipe[3], {}, {recipe[0]: recipe[1]})
 		main.mod.sound.everywhere("craft", o.pos)
 	elif b.get("opens", false):
 		d.open = not d.get("open", false)
@@ -606,14 +606,17 @@ func _dismantle(o: Dictionary, part: float) -> void:
 		if n > 0: back[k] = n
 	for from: String in ["bag", "out"]:
 		for k: String in o.data.get(from, {}): back[k] = back.get(k, 0) + o.data[from][k]
-	if o.kind == "workbench":
-		for w: Dictionary in o.data.get("q", []):
-			if w.what == "flour": back.grain = back.get("grain", 0) + w.make.flour
+	var about: Dictionary = o.data.get("about", {}).duplicate()
+	for w: Dictionary in o.data.get("q", []):      # what was still being made
+		var into: Dictionary = w.get("from", {"grain": w.make.flour} if w.what == "flour" else w.make)      # older saves do not say what went in
+		for k: String in into: back[k] = back.get(k, 0) + into[k]
+		if not w.has("from") and not w.get("about", {}).is_empty(): about[w.what] = [w.about]
+	if o.data.has("catch"): back[o.data["catch"]] = back.get(o.data["catch"], 0) + 1
 	for a: Actor in main.players():
 		if a.traits.get("up", 0) == o.id: _climb(a, o)
 		if a.traits.get("pull", 0) == o.id: a.traits.erase("pull")
 	main.mod.objects.remove(o.id)
-	if not back.is_empty(): main.mod.objects.add("pile", o.pos, {"bag": back, "about": o.data.get("about", {}), "age": o.data.get("age", {})})
+	if not back.is_empty(): main.mod.objects.add("pile", o.pos, {"bag": back, "about": about, "age": o.data.get("age", {})})
 
 func _stairs(a: Actor, o: Dictionary) -> void:
 	if a.traits.has("ride") or a.traits.has("pull") or a.traits.has("up"):
@@ -794,7 +797,7 @@ func host_tick() -> void:
 	wait = 6.0
 	for o: Dictionary in main.mod.objects.all.values():      # wood and straw suffer in storms, stone does not
 		var b := kind_of(o)
-		if b.is_empty() or not built(o) or b.get("hp", 0.0) >= 200.0: continue
+		if b.is_empty() or not built(o) or b.get("hp", 0.0) >= 200.0 or b.need.is_empty(): continue      # bare ground does not fall apart
 		var n: float = storm * 1.1 + main.mod.sky.rain * 0.12 + main.mod.sky.snow * 0.15
 		if frame.protected_by_levee(square(o.pos)): n *= 0.45
 		if n > 0.0 and (b.get("snap", "") == "roof" or shelter(o.pos, o.data.get("level", 0)).roof < 0.5): damage(o, n * randf())

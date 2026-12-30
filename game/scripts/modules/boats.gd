@@ -11,6 +11,7 @@ const WATER := [Island.DEEP, Island.SHALLOW, Island.POND, Island.RIVER]
 
 var moving := Vector2.ZERO      # how the boat at my helm goes
 var helm := 0.0
+var bearing := 0                # the eighth my boat points to. I may face elsewhere, to strike or to drink
 var was_boat := 0
 var tired := 0.0
 var water_wait := 0.0
@@ -94,7 +95,7 @@ func step(dt: float) -> void:
 	if id != was_boat:
 		was_boat = id
 		moving = Vector2.ZERO
-		helm = me.turn * PI / 4.0
+		_take_helm(main.mod.objects.all.get(id, {}).get("data", {}).get("turn", me.turn))
 		if id == 0 and main.hud.open == "cargo": main.hud.close_screen()
 	if id != 0 and main.mod.objects.all.has(id):
 		if int(me.traits["boat"][1]) == 0: _steer(me, main.mod.objects.all[id], minf(dt, 0.05))
@@ -122,10 +123,11 @@ func step(dt: float) -> void:
 		if b.is_empty(): continue
 		var n: int = a.traits["boat"][1]
 		if n == 0:
-			var at := a.position - seat(b.kind, 0, a.turn)
+			var points: int = bearing if a == me else b.data.get("turn", a.turn) if _busy(a) else a.turn
+			var at := a.position - seat(b.kind, 0, points)
 			if at != b.pos: main.mod.objects.told("obj_move", [b.id, at])
-			if b.data.get("turn", -1) != a.turn:
-				b.data["turn"] = a.turn
+			if b.data.get("turn", -1) != points:
+				b.data["turn"] = points
 				_turn(b)
 		elif not at_helm.has(b.id) or at_helm[b.id] != a:
 			a.position = b.pos + seat(b.kind, mini(n, KIND[b.kind].seats.size() - 1), b.data.get("turn", 0))
@@ -137,6 +139,13 @@ func step(dt: float) -> void:
 	if water_wait <= 0.0:
 		water_wait = 0.06
 		_waterline()
+
+## Striking, drinking and such turn the body, not the boat
+func _busy(a: Actor) -> bool: return a.swing > 0.0 or not a.hand_action.is_empty()
+
+func _take_helm(turn: int) -> void:
+	bearing = turn
+	helm = turn * PI / 4.0
 
 func _steer(me: Actor, b: Dictionary, dt: float) -> void:
 	var k: Dictionary = KIND[b.kind]
@@ -166,9 +175,10 @@ func row(me: Actor, b: Dictionary, way: Vector2, k: Dictionary, dt: float) -> vo
 			break
 		moving *= 0.96
 	var turn := posmod(roundi(helm / (PI / 4.0)), 8)
-	if turn != me.turn:
-		me.position += seat(b.kind, 0, turn) - seat(b.kind, 0, me.turn)
-		me.turn = turn
+	if turn != bearing:
+		me.position += seat(b.kind, 0, turn) - seat(b.kind, 0, bearing)
+		bearing = turn
+	if me.turn != turn and not _busy(me): me.turn = turn
 	me.goal = me.position
 	me.moving = false
 
@@ -265,12 +275,14 @@ func _use(a: Actor, o: Dictionary) -> void:
 	for n in KIND[o.kind].seats.size():
 		if there.has(n): continue
 		a.traits.erase("drag")
-		if n == 0:
-			_put(a, o.pos + seat(o.kind, 0, o.data.get("turn", 0)))
-			main.tell_all("boats_turn", [a.id, o.data.get("turn", 0)])
+		if n == 0: _to_helm(a, o)
 		a.traits["boat"] = [o.id, n]
 		main._send_traits()
 		return
+
+func _to_helm(a: Actor, o: Dictionary) -> void:
+	_put(a, o.pos + seat(o.kind, 0, o.data.get("turn", 0)))
+	main.tell_all("boats_turn", [a.id, o.data.get("turn", 0)])
 
 func _put(a: Actor, at: Vector2) -> void:
 	a.position = at
@@ -279,7 +291,9 @@ func _put(a: Actor, at: Vector2) -> void:
 
 func use(a: Actor, r: Dictionary) -> bool:
 	if r.do == "boats_helm":
+		_to_helm(a, boat_of(a))
 		a.traits["boat"] = [aboard(a), 0]
+		main._send_traits()
 		return true
 	if r.do != "boats_leave": return false
 	var at := shore(a.position)
@@ -292,6 +306,7 @@ func leave(a: Actor) -> void:
 	var b := boat_of(a)
 	a.traits.erase("boat")
 	if not b.is_empty():
+		main._send_traits()      # first, or their own computer still moves the boat along with them
 		main.mod.objects.changed(b.id)
 		main.mod.objects.move(b.id, b.pos)
 
@@ -383,7 +398,7 @@ func told(what: String, d: Variant) -> bool:
 	if what != "boats_turn": return false
 	if main.actors.has(d[0]):
 		main.actors[d[0]].turn = d[1]
-		if main.actors[d[0]] == main.me: helm = d[1] * PI / 4.0
+		if main.actors[d[0]] == main.me: _take_helm(d[1])
 	return true
 
 func save_player(a: Actor) -> Variant: return a.traits.get("boat")

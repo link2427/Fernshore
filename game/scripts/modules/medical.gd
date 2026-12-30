@@ -403,7 +403,7 @@ func remedies(a: Actor, illness: String) -> Array:
 		if cures.has(illness): choices.append(i)
 	return choices
 
-func near_fire(p: Vector2) -> bool: return main.fires.values().any(func(f: Thing) -> bool: return f.fuel > 0.0 and f.position.distance_to(p) < 80.0)
+func near_fire(p: Vector2) -> bool: return main.fires.values().any(func(f: Thing) -> bool: return f.fuel > 0.0 and f.position.distance_to(p) < 80.0) or main.mod.build.fire_near(p, 80.0) != Vector2.INF
 
 ## Host: does something about an injury or illness. item: something from the bag of a, or a word of HANDS. where: a part, or the number of one wound.
 ## Without a wound it helps, the medicine is swallowed.

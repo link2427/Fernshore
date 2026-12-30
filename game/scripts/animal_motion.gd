@@ -81,7 +81,7 @@ func _spring(dt: float, tempo: float) -> void:
 ## handler may move or abandon the offer before the jaws close.
 func _offer(a: Actor, p: Dictionary, two: bool, free: float, forward: Vector2, right: Vector2) -> void:
 	var person: Actor = a.main.actors.get(handler)
-	if not person or person.dead or person.hand_action.get("id") != a.id or person.hand_action.get("verb") not in ["tame_feed", "farm_milk"]:
+	if not person or person.dead or not is_same(person.hand_action.get("id"), a.id) or person.hand_action.get("verb") not in ["tame_feed", "farm_milk"]:
 		handler = 0
 		return
 	var t: float = person.hand_action.phase

@@ -255,6 +255,9 @@ func load_from(d: Dictionary) -> void:
 	next_uid = d.get("uid", 1)
 	packed = d.get("packed", {})
 	asleep = d.get("asleep", {})
+	# Up to 0.9 a region looked at twice in a row lost its clock and stood still. Those go on from now.
+	for r: Vector2i in looked: if not is_finite(looked[r]): looked[r] = now()
+	for r: Vector2i in asleep: if not is_finite(asleep[r][2]): asleep[r][2] = now()
 	for r: Vector2i in d.get("filled", []): filled[r] = true
 	for r: Vector2i in packed: animals.stored[r] = bytes_to_var(packed[r][1].decompress(packed[r][0], FileAccess.COMPRESSION_ZSTD))
 
@@ -263,7 +266,7 @@ func live(r: Vector2i) -> void:
 	var gone: float = clampf(now() - looked.get(r, now()), 0.0, 40.0)
 	looked[r] = now()
 	if gone <= 0.0: return
-	var n := ceili(gone / (STEP if not Island.wide or away(r) < BY else FAR_STEP) - 0.01)
+	var n := maxi(1, ceili(gone / (STEP if not Island.wide or away(r) < BY else FAR_STEP) - 0.01))
 	var now_ := mini(n, 6) if Island.wide else n      # whoever slept for long catches up bit by bit
 	looked[r] -= gone * (n - now_) / n
 	for i in now_:

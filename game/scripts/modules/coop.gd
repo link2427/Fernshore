@@ -173,12 +173,29 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 			if not (d is Array and d.size() == 3 and d[1] is String and d[2] is int) or d[2] < 1 or not main.can_act(a): return true
 			var b := _friend(a, d[0])
 			if b == null or a.bag.get(d[1], 0) < d[2] or not Items.NAMES.has(d[1]): return true
-			main.give(a, d[1], -d[2])
-			if a.bag.get(a.hold, 0) <= 0: a.hold = ""
-			main.gained(b, d[1], d[2])
+			_hand_over(a, b, d[1], d[2])
 			main.tell_stats(a)
 			main.tell_stats(b)
 	return true
+
+## What is special about a tool, and how old food is, goes along with it
+func _hand_over(a: Actor, b: Actor, item: String, n: int) -> void:
+	var craft: Craft = main.mod.craft
+	var have: int = b.bag.get(item, 0)
+	if Items.one_only(item) and have > 0:
+		main.tell(a.id, "note", b.title + " already carries one")
+		return
+	if Items.one_only(item): n = 1
+	var ages: Dictionary = craft.of(b).age
+	ages[item] = (ages.get(item, 0.0) * have + craft.of(a).age.get(item, 0.0) * n) / (have + n)
+	var info: Dictionary = craft._facts_out(a, item).duplicate(true)
+	main.give(a, item, -n)
+	if a.bag.get(a.hold, 0) <= 0: a.hold = ""
+	if a.traits.get("offhand", "") == item and not a.bag.has(item): a.traits.erase("offhand")
+	if Items.one_only(item): craft.of(b).facts.erase(item)
+	craft.receive(b, {item: n}, {item: [info]} if not info.is_empty() else {}, true)
+	main.mod.food.remember_transfer(b, item)
+	for who: Actor in [a, b]: craft.dirty[who.id] = true
 
 func _friend(a: Actor, id: Variant) -> Actor:
 	var b: Actor = main.actors.get(id) if id is int else null
