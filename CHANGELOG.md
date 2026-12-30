@@ -2,6 +2,22 @@
 
 The part under a version's number is shown in the launcher and on its release page.
 
+## 0.9.1
+
+Fixes:
+
+- Butchering with a click gives everything in the carcass again: hide, bone, fat, sinew and organs, not only meat.
+- Cliffs outdoors can be climbed again.
+- Cave entrances work when an animal is nearby.
+- Wildlife no longer stands still for good in parts of the world. Worlds where it did repair themselves.
+- Striking or drinking at the helm no longer throws the boat aside.
+- Taking down a workplace gives back what was still being made there, and a trap gives back its catch.
+- Rain no longer wears fields away.
+- Fire pits and hearths count as a fire when treating wounds.
+- You can set sail more than once in the same world.
+- If you die and leave, you wake up at your bed or camp when you open the world again.
+- Playing together: guests can feed and ride their trained animals with food in the bag. Everyone sees a boat in the same place after someone leaves it. Tools and food you give a friend keep their wear and age, and a tool they already have stays with you.
+
 ## 0.9
 
 - Drag with the right button to turn the camera all the way round, from straight above down to the grass. Low down, the view opens up to the horizon with sky, stars and haze.

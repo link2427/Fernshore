@@ -142,7 +142,7 @@ func _cook(a: Actor, way: String, things: Dictionary) -> void:
 	craft.of(a).book[makes] = [way, things.duplicate()]
 	craft.dirty[a.id] = true
 	if place.is_empty(): craft.receive(a, good, {}, true)
-	else: main.mod.build.put_in_line(place, makes, good, 9.0)
+	else: main.mod.build.put_in_line(place, makes, good, 9.0, {}, things.duplicate())
 	for m: Module in main.mod.values(): m.made(a, makes)
 
 # ------------------------------------------------------------ water

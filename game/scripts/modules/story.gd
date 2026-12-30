@@ -414,7 +414,9 @@ func asked(a: Actor, what: String, d: Variant) -> bool:
 		return true
 	if what != "story_sail": return false
 	var o: Dictionary = main.mod.objects.all.get(d, {}) if d is int else {}
-	if not o.is_empty() and o.kind == "ship" and stage(o) == 3 and o.pos.distance_to(a.position) < 300.0: complete("ship", a)
+	if not o.is_empty() and o.kind == "ship" and stage(o) == 3 and o.pos.distance_to(a.position) < 300.0:
+		if done.has("ship"): main.tell(a.id, "story_end", "ship")      # it can be sailed more than once
+		else: complete("ship", a)
 	return true
 
 # ------------------------------------------------------------ everybody

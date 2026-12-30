@@ -2,7 +2,7 @@ extends Node2D
 ## Runs a game. One player hosts: their computer decides everything except where the friend walks.
 ## Messages: a player asks the host with ask(), the host answers with tell() or tell_all().
 
-const VERSION := "0.9"
+const VERSION := "0.9.1"
 const DAY := 900.0             # seconds in a full day and night
 const WALK := Actor.WALK
 const RUN := Actor.RUN
@@ -135,6 +135,7 @@ func host_game(who: String, fixed_seed := 0, saved := 0, how := {}) -> void:
 		if characters.migrating:
 			mod.taming.migrate()
 			characters.migrating = false
+		if old.host.dead: revive(me)
 	begin()
 	save()
 
@@ -159,7 +160,7 @@ func unpack_player(a: Actor, k: Dictionary) -> void:
 	a.goal = k.at
 	for m: String in k.get("mods", {}):
 		if mod.has(m): mod[m].load_player(a, k.mods[m])
-	if k.dead: revive(a)
+	if k.dead and a != me: revive(a)      # the host has to wait until the world is there, see host_game
 
 func save() -> bool:
 	if not hosting or not playing: return false
@@ -651,13 +652,7 @@ func all_reach(a: Actor) -> Array:
 func _usual_reach(a: Actor) -> Dictionary:
 	if a.traits.get("storey", 0) != 0: return {}
 	var best := {}
-	var near := 58.0
-	for b: Actor in actors.values():
-		if b.kind != "player" and b.dead and b.meat > 0 and b.position.distance_to(a.position) < near:
-			near = b.position.distance_to(a.position)
-			best = {"do": "meat", "id": b.id, "say": "Take meat", "near": near}
-	if not best.is_empty(): return best
-	near = 46.0
+	var near := 46.0
 	for id in island.near(a.position, near):
 		var t: Dictionary = island.things[id]
 		var d: float = t.pos.distance_to(a.position)
@@ -687,11 +682,6 @@ func finish_use(a: Actor, r: Dictionary) -> void:
 			return
 	if r.do == "gather": a.body.effort(1.0 if island.things[r.id].kind in ["tree", "rock"] else 0.3)
 	match r.do:
-		"meat":
-			var b: Actor = actors[r.id]
-			gained(a, "raw_meat")
-			b.meat -= 1
-			if b.meat <= 0: animals.gone(b)
 		"gather":
 			var t: Dictionary = island.things[r.id]
 			gained(a, Items.THINGS[t.kind].gives)
