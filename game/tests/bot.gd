@@ -275,6 +275,16 @@ func click(at: Vector2) -> void:
 	Input.flush_buffered_events()
 	await wait(0.2)
 
+## The left button down on a place in the land, or up again
+func hold_click(p: Vector2, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.position = get_viewport().get_screen_transform() * (main.hud.game.on_screen(p) * main.hud.scale.x)
+	e.global_position = e.position
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
 func button(text: String, from: Node) -> Button:
 	for b: Button in from.find_children("*", "Button", true, false):
 		if (b.title.text if b is UIRow else b.text).begins_with(text) and b.is_visible_in_tree(): return b
@@ -295,11 +305,11 @@ func keys() -> void:
 		if k == KEY_W: check("walking moves you", main.me.position.distance_to(spot) > 5.0 or not main.island.walkable(spot + Vector2(0, -12)), main.me.position - spot)
 	var tree: Dictionary = main.island.things.values().filter(func(t: Dictionary) -> bool: return t.kind == "tree")[0]
 	await stand(tree.pos + Vector2(0, 24))
-	press(KEY_E, true)
+	hold_click(tree.pos + Vector2.UP * 8.0, true)
 	await until(func() -> bool: return have("stick") >= 3, 4.0)
-	press(KEY_E, false)
+	hold_click(tree.pos, false)
 	await hands_free()
-	check("holding E gathers", have("stick") >= 3, main.me.bag)
+	check("holding the button gathers", have("stick") >= 3, main.me.bag)
 	main.me.bag.merge({"stone": 1, "fibre": 1, "berries": 2})
 	press(KEY_C, true)
 	press(KEY_C, false)

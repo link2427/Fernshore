@@ -34,11 +34,11 @@ func flame(p: Vector3, amount := 1.0) -> void:
 		f.mesh = quad
 		f.material_override = fire
 		f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		f.rotation.x = -0.54
 		add_child(f)
 		flames.append(f)
 	var fire3 := flames[count]
 	fire3.show()
+	fire3.rotation = Vector3(-minf(0.54, scene.main.view.pitch), scene.main.view.yaw, 0.0)      # it stands up, turned to whoever looks
 	var heat := amount * (1.0 + sin(scene.elapsed*16.0+p.z) * .046)
 	fire3.scale = Vector3.ONE * heat
 	fire3.position = p + Vector3.UP * heat * .35
@@ -74,7 +74,8 @@ func start(dt: float) -> void:
 			elif n.position.y < o.bottom and o.v.y < 0.0:
 				n.position.y = o.bottom
 				o.v *= Vector3(.48,-.18,.48)
-			n.rotation.z += o.spin * dt
+			o.roll += o.spin * dt
+			n.rotation = Vector3(-scene.main.view.pitch, scene.main.view.yaw, o.roll)
 		if o.blood:      # fresh and red, then dark, then a brown stain in the ground
 			var dry := smoothstep(4.0, 110.0, o.age)
 			n.modulate = Color(o.tint.r * lerpf(1.0, 0.42, dry), lerpf(o.tint.g, 0.035, dry), lerpf(o.tint.b, 0.022, dry), n.modulate.a)
@@ -127,8 +128,10 @@ func spawn(kind: String, at: Vector2, way: float, wide: float, fly: Vector2, siz
 	var gravity: float = motion.get("gravity", 0.0) / Art.M
 	var p: Vector3 = scene.ground(at, .027)
 	var v := Vector3.ZERO
+	var roll := 0.0
 	if air:
-		n.rotation = Vector3(-deg_to_rad(53),0,rng.randf_range(-PI,PI))
+		roll = rng.randf_range(-PI, PI)
+		n.rotation = Vector3(-scene.main.view.pitch, scene.main.view.yaw, roll)
 		var start: float = {"breath":1.5, "drops":.65, "chips":.65, "leaves":.72, "spark":.6, "ember":.36, "smoke":.34, "fly":.52}.get(kind, .042)
 		p.y += start
 		v = Vector3(fly.x/Art.M, rng.randf_range(.64,1.52) if gravity > 0 else rng.randf_range(.15,.4), fly.y/Art.M)
@@ -139,6 +142,6 @@ func spawn(kind: String, at: Vector2, way: float, wide: float, fly: Vector2, siz
 		var z: Vector3 = (scene.ground(at + along.orthogonal()) - scene.ground(at - along.orthogonal())).normalized()
 		n.basis = Basis(x, -z, z.cross(x).normalized()).orthonormalized()
 	n.position = p
-	live.append({"kind":kind,"blood":kind in ["blood","pool"],"tint":c,"soak":motion.get("soak",0.0),"node":n,"age":0.0,"air":air,"bottom":scene.terrain.y_at(at)+.02,"v":v,
+	live.append({"kind":kind,"blood":kind in ["blood","pool"],"tint":c,"soak":motion.get("soak",0.0),"node":n,"roll":roll,"age":0.0,"air":air,"bottom":scene.terrain.y_at(at)+.02,"v":v,
 		"life":params[1], "alpha":c.a, "scale":n.pixel_size, "gravity":gravity,
 		"drag":motion.get("drag", 1.), "grow":motion.get("grow",1.), "spin":motion.get("spin",.0)*rng.randf_range(-3,3), "hold":motion.get("hold",.0)})

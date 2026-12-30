@@ -60,7 +60,7 @@ func quad(name: String) -> QuadMesh:
 	return quads[k]
 
 func around(at: Vector2, more: Vector2) -> Rect2i:
-	var half: Vector2 = main.get_viewport_rect().size / main.camera.zoom * 0.5 + more
+	var half: Vector2 = main.view.reach() + more
 	var a: Vector2i = main.island.chunk_of(at - half)
 	return Rect2i(a, main.island.chunk_of(at + half) - a + Vector2i.ONE)
 

@@ -95,11 +95,11 @@ func contact() -> void:
 func controls() -> void:
 	await clearing()
 	var t: Dictionary = main.island.things[tree_id]
-	press(KEY_E, true)
+	hold_click(t.pos + Vector2.UP * 12.0, true)
 	await until(func() -> bool: return have("wood") >= 2, 4.0)
-	press(KEY_E, false)
+	hold_click(t.pos, false)
 	await hands_free()
-	check("holding E gives separate strokes", have("wood") == 2 and t.left == 2, main.me.bag)
+	check("holding the button gives separate strokes", have("wood") == 2 and t.left == 2, main.me.bag)
 	var pile: int = main.mod.objects.add("pile", main.me.position + Vector2(-17, 9), {"bag": {"stone": 2}, "about": {}})
 	await wait(0.25)
 	# Click the trunk, even though the pile is closer.
@@ -159,8 +159,8 @@ func demo() -> void:
 			42: main.hold("axe")
 			50: press(KEY_D, true)
 			70: press(KEY_D, false)
-			82, 111, 135, 159: press(KEY_E, true)
-			83, 112, 136, 160: press(KEY_E, false)
+			82, 111, 135, 159: hold_click(main.island.things[tree_id].pos, true)
+			83, 112, 136, 160: hold_click(main.island.things[tree_id].pos, false)
 			217: main.ask("eat", "berries")
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(Saves.dir.path_join("hands_%03d.png" % i))

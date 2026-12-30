@@ -455,7 +455,14 @@ func animal_distance(point: Vector2) -> float:
 	var camera := Basis.IDENTITY
 	if outside:
 		camera = main.wild.camera.global_basis.inverse()
-		var delta: Vector3 = main.wild.ground(point) - main.wild.ground(position, altitude())
+		var here_is: Vector3 = main.wild.ground(position, altitude())
+		var there: Vector3 = main.wild.ground(point)
+		var eye: Camera3D = main.wild.camera
+		if eye.projection == Camera3D.PROJECTION_PERSPECTIVE:      # along the line of sight, as far away as the animal is
+			var ahead_of := -eye.global_basis.z
+			var deep := (there - eye.global_position).dot(ahead_of)
+			if deep > 0.1: there = eye.global_position + (there - eye.global_position) * (here_is - eye.global_position).dot(ahead_of) / deep
+		var delta := there - here_is
 		var projected := camera * delta
 		local_point = Vector2(projected.x, projected.y) * Art.M
 	var j: PackedVector3Array = shown.j

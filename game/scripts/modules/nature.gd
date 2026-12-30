@@ -529,7 +529,7 @@ func creature(p: Vector2) -> Actor:
 		if a.kind == "player" or a.dead: continue
 		var width: float = Species.of(a.kind).wide * a.traits.get("size", 1.0)
 		var d := a.animal_distance(p)
-		if d < near and d < 26.0 + width:
+		if d < near and d < 26.0 + width and main.mod.fog.sees(a):
 			near = d
 			best = a
 	return best

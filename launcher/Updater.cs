@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -176,25 +177,58 @@ namespace Fernshore.Launcher
             }
         }
 
-        /// Replaces this program if the release has a newer one. True means a new copy should be started.
-        public async Task<bool> UpdateSelf(Release latest, CancellationToken stop)
+        public static Version SelfVersion
         {
-            var mine = Assembly.GetExecutingAssembly().GetName().Version;
-            if (latest.launcher == null || new Version(latest.launcher.version) <= new Version(mine.Major, mine.Minor, mine.Build)) return false;
+            get
+            {
+                var v = Assembly.GetExecutingAssembly().GetName().Version;
+                return new Version(v.Major, v.Minor, v.Build);
+            }
+        }
+
+        public bool LauncherNeedsUpdate(Release latest) => latest?.launcher != null && new Version(latest.launcher.version) > SelfVersion;
+
+        /// Puts the release's launcher in the place of this one. Start SelfPath afterwards; this copy keeps running until it closes.
+        public async Task UpdateSelf(Release latest, IProgress<double> progress, CancellationToken stop)
+        {
             var fresh = Self + ".new";
             var old = Self + ".old";
             try
             {
-                await Fetch(latest.launcher, latest, fresh, null, stop);
+                await Fetch(latest.launcher, latest, fresh, progress, stop);
                 File.Delete(old);
                 File.Move(Self, old);      // Windows lets a running program be renamed, but not overwritten
                 try { File.Move(fresh, Self); }
                 catch (Exception) { File.Move(old, Self); throw; }
-                return true;
             }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception) { return false; }      // a folder we may not write to, say: this launcher still works
             finally { Try(() => File.Delete(fresh)); }
+        }
+
+        /// Takes the game off this computer. Worlds are kept elsewhere and stay.
+        public void Uninstall()
+        {
+            foreach (var dir in Directory.Exists(Versions) ? Directory.GetDirectories(Versions) : new string[0])
+            {
+                var exe = Path.Combine(dir, GameExe);
+                if (File.Exists(exe)) File.Delete(exe);      // fails while it runs, before anything else is touched
+                Remove(dir);
+            }
+            File.Delete(Record);
+            Current = null;
+        }
+
+        public string SettingsPath => Path.Combine(home, "launcher.json");
+        public string GameFolder => Current == null ? null : Path.GetDirectoryName(GamePath);
+        public static string Worlds => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Godot", "app_userdata", "Fernshore", "islands");
+
+        /// The game started from here, also when an earlier launcher did it.
+        public Process Running()
+        {
+            if (Current == null) return null;
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(GameExe)))
+                try { if (string.Equals(p.MainModule.FileName, GamePath, StringComparison.OrdinalIgnoreCase)) return p; }
+                catch (Exception) { }      // not ours to look at, or just closed
+            return null;
         }
 
         public static string SelfPath => Self;

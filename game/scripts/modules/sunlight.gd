@@ -110,7 +110,7 @@ func step(dt: float) -> void:
 	RenderingServer.global_shader_parameter_set("fs_sun", sun)
 	RenderingServer.global_shader_parameter_set("fs_gold", gold)
 	# Snap the atlas to whole texels so that a walking camera does not drag shadows.
-	var span: Vector2 = get_viewport().get_visible_rect().size / main.camera.zoom + Vector2(320, 320)
+	var span: Vector2 = main.view.patch() + Vector2(320, 320)
 	var pixel := ceilf(maxf(span.x / SIZE.x, span.y / SIZE.y))
 	var size := Vector2(SIZE) * pixel
 	var origin: Vector2 = (main.camera.position - size * 0.5).snappedf(pixel * 24.0)

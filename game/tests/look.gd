@@ -36,7 +36,7 @@ func gallery() -> void:
 	var box: LineEdit = UI.search(hit)
 	var left := UI.column([
 		UI.section("Buttons", UI.flow([UI.button("Craft", hit, "main", "craft"), UI.button("Open", hit), UI.button("Later", hit, "quiet"), UI.button("Delete", hit, "danger", "trash"), UI.icon_button("settings", hit)])),
-		UI.section("Items", grid), UI.section("List", rows), UI.section("Prompt", UI.row([UI.prompt("E", "Milk goat"), UI.key("Tab"), UI.badge("New", UI.WARN)]))], 16)
+		UI.section("Items", grid), UI.section("List", rows), UI.section("Prompt", UI.row([UI.prompt("Click", "Milk goat"), UI.key("Tab"), UI.badge("New", UI.WARN)]))], 16)
 	var step: Array = [0]
 	var meter: UIMeter = UI.meter("health", 72, 100.0, Color.TRANSPARENT, "72")
 	var right := UI.column([
@@ -240,7 +240,7 @@ func play() -> void:
 	for w in ["+1 Stick", "+2 Stick", "+1 Raw meat", "Buddy has joined."]: hud.note(w)
 	main.tell_all("hurt", [main.me.id, main.me.position, 12])
 	await wait(0.5)
-	check("E is explained at the target", hud.game.prompt.visible and main.hint != "", main.hint)
+	check("the click is explained at the target", hud.game.prompt.visible and main.hint != "", main.hint)
 	await pic("play")
 	await pic("play2")
 	await wait(0.6)

@@ -23,7 +23,7 @@ func make() -> Control:
 	return UI.row([MakingPanel.wide(jobs, 236, 340), UI.card(MakingPanel.wide(detail, 300))], 14)
 
 func _hint(tip: String) -> String:
-	return tip.replace("Press E ", "Press " + rivers.main.hud.key_name(KEY_E) + " ")
+	return tip
 
 func _select(id: String) -> void:
 	picked = id

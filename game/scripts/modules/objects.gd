@@ -8,7 +8,7 @@ class_name Objects extends Module
 ##     "change": func(n: Node2D, o: Dictionary) -> void,   # optional: data changed, without this the node is made anew
 ##     "solid": 0.0,                                       # optional: how wide it blocks the way, in units. May be a Callable(o) -> float
 ##     "reach": 46.0,                                      # optional: how near one has to be
-##     "say": func(a: Actor, o: Dictionary) -> String,     # optional: what E does; "" for nothing. Runs on every side
+##     "say": func(a: Actor, o: Dictionary) -> String,     # optional: what a click does; "" for nothing. Runs on every side
 ##     "use": func(a: Actor, o: Dictionary) -> void,       # optional, host
 ##     "hurt": func(o: Dictionary, n: float, by: Actor) -> void,  # optional, host: somebody hits it
 ##   }

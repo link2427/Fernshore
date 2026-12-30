@@ -1,4 +1,4 @@
-FERNSHORE  version 0.8
+FERNSHORE  version 0.9
 
 Getting started
 
@@ -17,8 +17,11 @@ Moving and exploring
   Shift           Sprint and vault low obstacles with a run-up
   Ctrl            Crouch on land or dive in deep water
   Ctrl + Shift    Crawl
-  E               Interact, gather, use stairs, scramble or board a boat
-  Hold E          Keep harvesting, building or helping the same person
+  Click           Do what the prompt says: pick up, use, climb, drink, board
+  Hold click      Keep harvesting, building or helping the same person
+  Hold right      Scout: look further and clear the fog of war
+  Drag right      Turn the camera
+  P               Next camera view
   Wheel / + / -   Zoom
   M               Map, routes and waypoints
   J               Journal, discoveries, notes and the bestiary
@@ -32,7 +35,7 @@ Hands and fighting
 
   Click / Space   Attack. Hold to draw a bow and release to shoot
   Click a resource to gather it. Change tools or dodge to interrupt a swing.
-  F / right mouse Brace a spear, guard a shield or steady your bow
+  F               Brace a spear, guard a shield or steady your bow
   Guard + attack  Heavy attack, including a wide spear sweep
   R               Throw a spear or bash with a shield
   Alt             Dodge
@@ -68,10 +71,10 @@ A hardwood spear hits harder and lasts longer than one made with giant horsetail
 but the shafts add 3.5 kg to your load. Open Craft to compare parts.
 
 Clear the site before placing a plan. Deliver supplies from Projects or
-hold E beside an unfinished piece. Support the loft from below. Taking
+hold click on an unfinished piece. Support the loft from below. Taking
 down a support can collapse attached structures. Leave room for smoke to
 escape, and use drains or channels to manage water. The roof cuts away
-when you go inside. In co-op, hold E beside a downed player to revive them.
+when you go inside. In co-op, hold click on a downed player to revive them.
 
 Rivers and wildlife
 

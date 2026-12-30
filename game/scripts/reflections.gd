@@ -42,7 +42,7 @@ func _has_water() -> bool:
 	return false
 
 func _process(dt: float) -> void:
-	if not main.playing or not main.island is World3:
+	if not main.playing or not main.island is World3 or not main.view.plain():      # drawn upside down below the bank, which only fits a view from the south
 		if window.has_area():
 			window = Rect2()
 			bank_area = Rect2()
@@ -55,7 +55,7 @@ func _process(dt: float) -> void:
 	refresh -= dt
 	if elapsed < 1.0 / 30.0 and window.has_point(main.camera.position): return
 	elapsed = 0.0
-	var extent: Vector2 = main.get_viewport_rect().size / main.camera.zoom + Vector2(40, 40)
+	var extent: Vector2 = main.view.patch() + Vector2(40, 40)
 	var units := extent / Vector2(size)
 	# Keep the reflection anchored to texels while the player walks.
 	window = Rect2((main.camera.position - extent * 0.5).snapped(units), extent)

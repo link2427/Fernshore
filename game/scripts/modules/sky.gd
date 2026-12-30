@@ -299,19 +299,26 @@ func _shaders(light: Color, dt: float) -> void:
 		m.set_shader_parameter("spring", all.spring)
 		m.set_shader_parameter("viewer", main.me.position)
 	var a: ShaderMaterial = air.material
-	var size: Vector2 = main.get_viewport_rect().size / main.camera.zoom
+	var size: Vector2 = main.get_viewport_rect().size / minf(main.camera.zoom.x, 3.0)
 	for k: String in ["rain", "snow", "fog", "dust", "ash", "wind", "storm"]: a.set_shader_parameter(k, get(k))
 	a.set_shader_parameter("cloud", here.cloud * (1.0 - main.dark()))
 	a.set_shader_parameter("smoke", clampf(burning.size() / 60.0, 0.0, 1.0) if event == "fire" and main.me.position.distance_to(info.where) < 3000.0 else 0.0)
 	a.set_shader_parameter("flash", flash)
 	a.set_shader_parameter("lamp", Vector3(light.r, light.g, light.b))
-	a.set_shader_parameter("corner", main.camera.get_screen_center_position() - size * 0.5)
+	# Weather slides past as you walk, whichever way you look, and stays put while the view turns
+	var here_now: Vector2 = main.camera.get_screen_center_position()
+	if main.view.plain() or here_now.distance_squared_to(seen_from) > 4e6: middle_of_view = here_now
+	else: middle_of_view += main.view.to_screen(here_now - seen_from)
+	seen_from = here_now
+	a.set_shader_parameter("corner", middle_of_view - size * 0.5)
 	a.set_shader_parameter("size", size)
 	a.set_shader_parameter("frost", clampf(-temperature(main.me.position) / 22.0, 0.0, 1.0) * maxf(snow, 0.35) if look > 0.3 else a.get_shader_parameter("frost"))
 	air.visible = rain + snow + fog + dust + ash + flash + here.cloud > 0.01
 	shimmer.visible = heat > 0.03
 	shimmer.material.set_shader_parameter("much", heat)
 var fallen := 0.0
+var seen_from := Vector2.ZERO
+var middle_of_view := Vector2.ZERO
 
 # ------------------------------------------------------------ host: events
 func start_event(name: String, where := Vector2.INF) -> void:

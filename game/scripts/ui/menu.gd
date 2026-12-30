@@ -380,6 +380,9 @@ func _settings() -> Array:
 		UI.field("Vertical sync", UI.toggle(Prefs.get_it("vsync"), func(on: bool) -> void: Prefs.set_it("vsync", on))),
 		UI.field("Interface size", UI.choice(["75%", "100%", "125%", "150%"], clampi(roundi((Prefs.get_it("scale") - 0.75) * 4.0), 0, 3), func(i: int) -> void: Prefs.set_it("scale", 0.75 + i * 0.25))),
 		UI.field("Screen shake", _slide("shake", 0.0, 1.0)),
+		UI.field("Camera speed", _slide("turn", 0.3, 2.5)),
+		UI.field("Invert camera", UI.toggle(Prefs.get_it("invert"), func(on: bool) -> void: Prefs.set_it("invert", on))),
+		UI.field("Fog of war", UI.toggle(Prefs.get_it("fog"), func(on: bool) -> void: Prefs.set_it("fog", on))),
 		UI.field("First camp guide", UI.toggle(Prefs.get_it("guide"), func(on: bool) -> void: Prefs.set_it("guide", on))),
 		UI.field("Immersive view  ·  %s" % main.bindings.label(KEY_F2), UI.toggle(Prefs.get_it("immersive"), func(on: bool) -> void: Prefs.set_it("immersive", on))),
 		UI.row([_back(), UI.button("Controls", func() -> void: main.bindings.open(), "main")])])

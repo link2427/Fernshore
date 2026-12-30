@@ -11,7 +11,7 @@ const KIT := {
 	"bone_whistle": ["Bone whistle", 0.14, {"bone": 1, "#binding": 1}, "Signal a halt or imitate a juvenile."],
 	"reed_pipe": ["Reed pipe", 0.18, {"reed": 3, "#binding": 1}, "Start a drive or imitate a separated animal."],
 	"hunting_horn": ["Hunting horn", 0.65, {"bone": 2, "hide": 1, "#binding": 2}, "One blast to gather, two to flank, three to retreat."],
-	"bone_chime": ["Warning chimes", 1.1, {"stick": 2, "bone": 2, "#binding": 2}, "Wild predators and alarm calls set off the chimes. Posts up to 12 m apart relay warnings. Press E to take them down."],
+	"bone_chime": ["Warning chimes", 1.1, {"stick": 2, "bone": 2, "#binding": 2}, "Wild predators and alarm calls set off the chimes. Posts up to 12 m apart relay warnings. Click to take them down."],
 }
 # Instrument, pitch of each blast, interval between attacks, hearing distance.
 const SIGNALS := {

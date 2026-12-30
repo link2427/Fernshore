@@ -126,7 +126,7 @@ func ahead() -> void:
 	await wait(0.3)
 	var push := func(down: bool) -> void:
 		var e := InputEventMouseButton.new()
-		e.button_index = MOUSE_BUTTON_RIGHT
+		e.button_index = MOUSE_BUTTON_MIDDLE
 		e.pressed = down
 		e.position = get_viewport().get_visible_rect().size * Vector2(0.95, 0.5)
 		e.global_position = e.position
@@ -134,7 +134,7 @@ func ahead() -> void:
 		Input.flush_buffered_events()
 	check("the view stays on the player", main.ahead == Vector2.ZERO)
 	push.call(true)
-	check("right button looks ahead", main.looking_ahead())
+	check("middle button looks ahead", main.looking_ahead())
 	await wait(2.5)
 	check("the view reaches far", main.ahead.length() > 1100.0, main.ahead)
 	check("the land is there", main.scenery.shown.has(main.island.chunk_of(main.camera.position)) and main.scenery.shown.has(main.island.chunk_of(main.me.position)))

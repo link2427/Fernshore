@@ -2,7 +2,7 @@ extends Node2D
 ## Runs a game. One player hosts: their computer decides everything except where the friend walks.
 ## Messages: a player asks the host with ask(), the host answers with tell() or tell_all().
 
-const VERSION := "0.8"
+const VERSION := "0.9"
 const DAY := 900.0             # seconds in a full day and night
 const WALK := Actor.WALK
 const RUN := Actor.RUN
@@ -10,7 +10,7 @@ const SAVE_EVERY := 60.0
 const ZOOM := 2.3              # how close the camera starts; the wheel changes it
 const ZOOMS := [1.35, 4.2]
 const SEND := 2200.0          # how far away a friend is told about animals
-const SIGHT := 1500.0         # how far the view can slide with the right button held: nearly 60 m
+const SIGHT := 1500.0         # how far the view can slide while scouting: nearly 60 m
 const MOST_PLAYERS := 8
 
 var port := 24555
@@ -39,6 +39,7 @@ var tint := CanvasModulate.new()
 var camera := Camera2D.new()
 var ahead := Vector2.ZERO      # how far the view has slid towards the pointer
 var zoom := ZOOM
+var view: View
 var zooming := false
 var hud: Hud
 var animals: Animals
@@ -75,6 +76,8 @@ func _ready() -> void:
 	add_child(entities)
 	add_child(tint)
 	add_child(camera)
+	view = View.new(self)
+	add_child(view)
 	add_child(preload("res://scripts/reflections.gd").new(self))
 	hud = Hud.new()
 	hud.main = self
@@ -272,6 +275,7 @@ func begin() -> void:
 	playing = true
 	joining = false
 	camera.position = me.position
+	view.start()
 	scenery.fill(me.position)
 	camera.make_current()
 	camera.reset_smoothing()
@@ -637,6 +641,13 @@ func in_reach(a: Actor) -> Dictionary:
 			best = r
 	return best
 
+## Everything there is to do from here, so that a click can choose
+func all_reach(a: Actor) -> Array:
+	var list := [_usual_reach(a)]
+	if a.traits.get("storey", 0) == 0 and a.body.water < 99.5 and island.can_drink(a.position): list.append({"do": "drink", "say": "Drink · untreated water"})
+	for m: Module in mod.values(): list.append(m.reach(a))
+	return list.filter(func(r: Dictionary) -> bool: return r.has("do"))
+
 func _usual_reach(a: Actor) -> Dictionary:
 	if a.traits.get("storey", 0) != 0: return {}
 	var best := {}
@@ -902,8 +913,15 @@ func screen_point(p: Vector2, up := 0.0) -> Vector2:
 	return get_canvas_transform() * (p - Vector2(0.0, up * Art.M * 0.64))
 
 func pointer(height := 0.0) -> Vector2:
-	if wild and wild.visible: return wild.pick(get_viewport().get_mouse_position(), height)
+	if wild and wild.visible: return wild.pick(view.cursor(), height)
 	return get_global_mouse_position()
+
+## From the player to what the pointer is on. Seen from low down the ground behind an animal is far away, so the animal itself counts
+func aim_at(height := 0.0) -> Vector2:
+	if wild and wild.visible and view.depth() > 0.15:
+		var under: Actor = mod.nature.creature(pointer())
+		if under: return under.position - me.position
+	return pointer(height) - me.position
 
 func portrait() -> Texture2D:
 	if not me or DisplayServer.get_name() == "headless": return null
@@ -920,23 +938,24 @@ func move_axis() -> Vector2:
 	if hud.typing(): return Vector2.ZERO
 	var stick := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	var keys := Vector2(float(down(KEY_D)) - float(down(KEY_A)), float(down(KEY_S)) - float(down(KEY_W)))
-	return (stick + keys).limit_length(1.0)
+	return view.to_land((stick + keys).limit_length(1.0))      # forward is away from the camera
 
 ## The place in the middle of the view
 func viewed() -> Vector2: return me.position + ahead
 
-## The right button is held over the world, and nothing else needs it
+## Scouting from above, or the middle button is held over the world, and nothing else needs it
 func looking_ahead() -> bool:
-	return Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not me.dead and hud.open == "" and not hud.typing() and mod.build.placing == "" and mod.rivers.mode == ""
+	return (Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE) or view.scouting and view.depth() <= 0.5) and not view.first and not me.dead and hud.open == "" and not hud.typing() and mod.build.placing == "" and mod.rivers.mode == ""
 
 func _my_step(dt: float) -> void:
+	view.step(dt)
 	var way := move_axis() if not me.dead and can_move(me) else Vector2.ZERO
 	if not mod.labour.step_in(way, dt): walk(way, down(KEY_SHIFT), dt)
 	if not wild or not wild.visible: see_through(dt)
 
 	var threat: Dictionary = mod.hunt.threat() if not me.dead and dark() > 0.1 else {}
 	chase = lerpf(chase, dark() * threat.get("intensity", 0.0), 1.0 - exp(-dt * (3.5 if not threat.is_empty() else 1.4)))
-	var goal := maxf(ZOOMS[0], zoom * (1.0 - 0.12 * chase))
+	var goal := maxf(ZOOMS[0], minf(zoom, view.closest()) * (1.0 - 0.12 * chase))
 	if zooming or absf(camera.zoom.x - goal) > .001:
 		camera.zoom = camera.zoom.lerp(Vector2(goal, goal), 1.0 - exp(-9.0 * dt))
 		zooming = absf(camera.zoom.x - goal) > 0.002
@@ -945,7 +964,7 @@ func _my_step(dt: float) -> void:
 	var goal_ahead := Vector2.ZERO
 	if looking_ahead():      # the view slides towards the pointer, to see further that way
 		var half := get_viewport_rect().size * 0.5
-		var to := (get_viewport().get_mouse_position() - half) / half.y
+		var to: Vector2 = view.to_land((view.cursor() - half) / half.y)
 		var far := minf(1.0, to.length())      # halfway to the edge of the screen is a short look, the edge itself a long one
 		goal_ahead = to.normalized() * SIGHT * far * far
 	# no faster than the land there can be drawn
@@ -984,9 +1003,7 @@ func swing_at(aim: Vector2) -> void:
 	me.face(aim)
 	mod.hunt.attack(aim)
 
-func zoom_by(k: float) -> void:
-	zoom = clampf(zoom * k, ZOOMS[0], ZOOMS[1])
-	zooming = true
+func zoom_by(k: float) -> void: view.wheel(k)
 
 func next_tool() -> void:
 	var have := [""]
@@ -1002,7 +1019,11 @@ func _unhandled_input(e: InputEvent) -> void:
 	if not playing: return
 	if e is InputEventMouseButton:
 		if hud.typing(): return
-		var aim := pointer(0.55) - me.position
+		if e.button_index == MOUSE_BUTTON_RIGHT:      # held it turns the view, clicked it cancels
+			if not view.button(e): return
+			e = e.duplicate()
+			e.pressed = true
+		var aim := aim_at(0.55)
 		for m: Module in mod.values():
 			if m.mouse(e, aim): return
 		if not e.pressed: return
@@ -1024,6 +1045,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		match code:
 			KEY_SPACE: if not me.dead: swing_at(me.ahead() * 30.0)
 			KEY_Q: next_tool()
+			KEY_P: view.next()
 			KEY_EQUAL, KEY_KP_ADD: zoom_by(1.2)
 			KEY_MINUS, KEY_KP_SUBTRACT: zoom_by(1.0 / 1.2)
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9: hud.quick(code - KEY_1)

@@ -1,7 +1,7 @@
 class_name Prefs extends RefCounted
 ## What a player has set for this computer. Kept beside the islands. Read a value with Prefs.get_it("shake").
 
-const USUAL := {"name": "", "address": "", "Sound": 0.5, "Music": 0.25, "Ambience": 0.35, "full": false, "vsync": true, "scale": 1.0, "shake": 1.0, "immersive": false, "guide": true}
+const USUAL := {"name": "", "address": "", "Sound": 0.5, "Music": 0.25, "Ambience": 0.35, "full": false, "vsync": true, "scale": 1.0, "shake": 1.0, "immersive": false, "guide": true, "view": 0, "turn": 1.0, "invert": false, "fog": true}
 const BUSES := ["Sound", "Music", "Ambience"]
 static var file := ConfigFile.new()
 static var rescale := Callable()      # the hud listens for another size

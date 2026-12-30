@@ -262,7 +262,7 @@ func _watch(a: Actor) -> void:
 			fresh = true
 			if land_regions > 0 and seen_land() >= ENOUGH: complete("map", a)
 	for b: Actor in main.actors.values():
-		if b.kind == "player" or b.dead or b.position.distance_squared_to(p) > 260.0 * 260.0: continue
+		if b.kind == "player" or b.dead or b.position.distance_squared_to(p) > 260.0 * 260.0 or a == main.me and not main.mod.fog.sees(b): continue
 		discover(a, "beast:" + b.kind, Species.of(b.kind).name)
 		_observe(a, b)
 

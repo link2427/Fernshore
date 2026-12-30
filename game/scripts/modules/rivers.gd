@@ -7,8 +7,8 @@ const JOBS := {
 	"ditch": {"name": "Drainage ditch", "dig": true, "need": {}, "icon": "river_ditch", "tip": "Draw off standing water. Run the ditch to a lower bank to drain it."},
 	"reservoir": {"name": "Reservoir", "dig": true, "need": {}, "icon": "river_reservoir", "tip": "Dig adjoining basins to store rain and river water. Feed them through a channel."},
 	"dam": {"name": "Dam", "dig": false, "need": {"stone": 4, "wood": 2}, "icon": "river_dam", "tip": "Span the stream with dam sections. Water can still escape around the ends or over the crest."},
-	"sluice": {"name": "Sluice gate", "dig": false, "need": {"wood": 3, "rope": 1}, "icon": "river_sluice", "tip": "Set in a dam or watercourse. Press E nearby to release water or close the gate."},
-	"weir": {"name": "Fish weir", "dig": false, "need": {"stick": 5, "fibre": 3}, "icon": "river_weir", "tip": "Intercept fish swimming upstream in spring and autumn. Press E to take the catch."},
+	"sluice": {"name": "Sluice gate", "dig": false, "need": {"wood": 3, "rope": 1}, "icon": "river_sluice", "tip": "Set in a dam or watercourse. Click it to release water or close the gate."},
+	"weir": {"name": "Fish weir", "dig": false, "need": {"stick": 5, "fibre": 3}, "icon": "river_weir", "tip": "Intercept fish swimming upstream in spring and autumn. Click to take the catch."},
 	"waterwheel": {"name": "Waterwheel", "dig": false, "need": {"wood": 5, "rope": 2, "stone": 2}, "icon": "river_waterwheel", "tip": "Power a workbench, mill, loom, forge or smithy within 6 m. More current makes work faster."},
 	"remove": {"name": "Take down", "dig": true, "need": {}, "icon": "axe", "tip": "Fill a cut or dismantle a structure. Salvage some building materials."},
 }

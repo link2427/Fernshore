@@ -196,7 +196,7 @@ func readout() -> Dictionary:
 		"guard": brace, "steady": steady}
 
 func _modifier() -> bool:
-	return main.down(KEY_F) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	return main.down(KEY_F)
 
 func _can_fight(a: Actor, interrupt := false) -> bool:
 	return not a.dead and (interrupt or a.hand_action.is_empty()) and a.doing not in ["climb", "dodge"] and not main.mod.boats.swims(a) and main.can_act(a)
@@ -739,10 +739,15 @@ func blade(a: Actor) -> bool:
 	return tags.has("blade") or tags.has("knife") or "knife" in a.hold
 
 func reach(a: Actor) -> Dictionary:
+	var best := {}
+	var least := 46.0
 	for b: Actor in main.actors.values():
 		if b.kind == "player" or not b.dead or b.mind.has("loot") and b.mind.loot.is_empty() and b.meat <= 0: continue
 		var d: float = b.position.distance_to(a.position) - Species.of(b.kind).wide * b.traits.get("size", 1.0) * 0.8
-		if d < 46.0: return {"do": "butcher", "id": b.id, "say": "Butcher" if not b.traits.get("bare", false) or blade(a) else "Needs a blade", "near": minf(b.position.distance_to(a.position), maxf(d, 0.0))}
+		if d < least:
+			least = d
+			best = {"do": "butcher", "id": b.id, "say": "Butcher" if not b.traits.get("bare", false) or blade(a) else "Needs a blade", "near": minf(b.position.distance_to(a.position), maxf(d, 0.0))}
+	if not best.is_empty(): return best
 	if crouch_of(a) and not a.traits.get("mud", false) and (main.island.can_drink(a.position) or Species.biome(main.island, a.position) == "swamp"): return {"do": "mud", "say": "Smear mud", "near": 49.0}
 	return {}
 
