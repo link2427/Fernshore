@@ -2188,7 +2188,7 @@ func load_from(d: Dictionary) -> void:
 				if record[1].size() > 7: migrate_memory(record[1][7])
 		for a: Actor in main.actors.values():
 			if not a.person(): migrate_memory(a.mind, false)
-	wilds.looked = d.get("looked", {})
+	if d.has("looked"): wilds.looked = d.looked
 	for q: Vector2i in d.get("visited", []): visited[q] = true
 	next_herd = maxi(next_herd, d.get("herd", 1))
 

@@ -67,9 +67,9 @@ The empty circle is under their feet this time."},
 	{"title": "Brandt, last page", "look": "sitter", "where": ["cave", 2, 1], "text":
 "I followed them in. You can, if you stay behind the calves and carry no light.
 
-Four shafts go on from this level, and the air that comes up is warm and smells of cut grass. I have rope for one.
+Four shafts go on from this level, and the air that comes up is warm and smells of cut fern. I have rope for one.
 
-I had meant to write down how to leave this island. I had it all worked out: the boat, the season, the current. It is in my other book, at the camp. Somebody should use it.
+I had meant to write down how to leave this country. I had it all worked out: the boat, the season, the current. It is in my other book, at the camp. Somebody should use it.
 
 I want to see where they go."},
 	{"title": "Painted rock, the count", "look": "painting0", "where": ["cave", 2, 4], "text":
@@ -79,15 +79,15 @@ Each group begins with a small white circle and ends with a filled one.
 
 They were counting winters."},
 	{"title": "Marrow, the Deep", "look": "camp", "where": ["cave", 3, 1], "text":
-"There is grass here. I sat down in it and laughed until I was ill.
+"There is moss here. I sat down in it and laughed until I was ill.
 
-It is a whole country with a roof on. The caps give the light, the rock gives the warmth, and every winter the island comes downstairs and waits.
+It is a whole country with a roof on. The caps give the light, the rock gives the warmth, and every winter the land above comes downstairs and waits.
 
 The painters lived here with them. I have found their hearths. They are not laid out to keep the animals off. They are laid out to leave room."},
 	{"title": "The empty circle", "look": "painting1", "where": ["cave", 3, 5], "text":
 "The last wall. The circle is painted in, finely, by many hands: a coast, two lakes, a river, snow at the top.
 
-It is the island, seen from above. No one who stood here can ever have seen it.
+It is the country overhead, seen from above. No one who stood here can ever have seen it.
 
 Red beasts climb out of it at one side and people at the other, and the oldest paint of all, almost gone, shows it closed. Ice to every edge. Everything that would live again is drawn below the line."},
 	{"title": "Marrow, to whoever comes", "look": "sitter", "where": ["cave", 3, 9], "text":
@@ -103,10 +103,10 @@ E. M., 1949"},
 ]
 
 const GOALS := {
-	"year": {"title": "Survive a year", "end": "A year", "text": "The same trees, the same light on them. You know which tracks belong to whom. Some mornings nothing on this island is afraid of you, and you are not sure when that began."},
-	"map": {"title": "See the whole island", "end": "The whole island", "text": "There is no edge left that you have not stood on. It fits in the head now, all of it, the way a house does. It is on no other map."},
+	"year": {"title": "Survive a year", "end": "A year", "text": "The same trees, the same light on them. You know which tracks belong to whom. Some mornings nothing in this country is afraid of you, and you are not sure when that began."},
+	"map": {"title": "See the whole country", "end": "The whole country", "text": "There is no corner of it left that you have not stood in. It fits in the head now, all of it, the way a house does. It is on no other map."},
 	"king": {"title": "End the Old King", "end": "The Old King", "text": "He was older than every name you found here. The valley is quiet tonight, and then, much later, it is not: something young tries its voice."},
-	"deep": {"title": "Reach the Deep", "end": "The Deep", "text": "Warm air, and grass. So this is where the island goes in winter. You are not the first to stand here. You may be the first to do it with the way back still open."},
-	"ship": {"title": "Build a ship and leave", "end": "Open water", "text": "The island is a dark line, then a doubt, then weather. When they ask, you say you were at sea the whole time. You leave quietly."},
+	"deep": {"title": "Reach the Deep", "end": "The Deep", "text": "Warm air, and ferns. So this is where the country above goes in winter. You are not the first to stand here. You may be the first to do it with the way back still open."},
+	"ship": {"title": "Build a ship and leave", "end": "Open water", "text": "The land is a dark line, then a doubt, then weather. When they ask, you say you were at sea the whole time. You leave quietly."},
 }
 const LOST := "The tide goes out. It comes in again, and somebody is lying on the sand."

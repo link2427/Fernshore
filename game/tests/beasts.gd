@@ -14,6 +14,7 @@ func open(n := 4242) -> void:
 	empty()
 	main.animals.refill = 99999.0
 	main.mod.hunt.king = {"at": Vector2(9e6, 9e6), "to": Vector2(9e6, 9e6), "hp": 900.0, "name": "Nobody", "roar": 99999.0, "mind": {}, "dead": 0.0}
+	main.mod.sky.force({"rain": 0.0, "snow": 0.0, "storm": 0.0})      # it would muffle steps and wash away tracks
 	spot = clearing()
 	await stand(spot)
 
@@ -26,20 +27,28 @@ func clearing() -> Vector2:
 	var best := Vector2.ZERO
 	var most := INF
 	for i in 700:
-		var p: Vector2 = main.island.land_near(main.animals.rng, main.island.start * 0.97, 100.0, 5000.0)
+		var p: Vector2 = main.island.land_near(main.animals.rng, main.island.start.lerp(main.island.heart(), 0.2), 100.0, 5000.0)
 		if p == Vector2.INF or main.island.ground(p) != Island.GRASS or main.island.can_drink(p): continue
 		var n := 0.0
 		for k in 8:
 			for far: float in [200.0, 420.0]:
 				var g: int = main.island.ground(p + Vector2.from_angle(k * TAU / 8.0) * far)
 				if g not in [Island.GRASS, Island.FOREST]: n += 60.0
+			for near: float in [30.0, 60.0, 100.0, 150.0]:      # no ledge to stumble over
+				if not main.island.walkable(p + Vector2.from_angle(k * TAU / 8.0) * near): n += 60.0
 		n += main.island.near(p, 300.0).size()
 		for id: int in main.island.near(p, 230.0):
-			if main.island.things[id].kind == "rock": n += 40.0      # these stop a stone
+			if main.island.things[id].kind in ["rock", "tree"]: n += 40.0      # these stop a stone, and a trunk stops a lunge
 		if n < most:
 			most = n
 			best = p
 	return best
+
+## Not even a stump is left in the way
+func bare(far: float) -> void:
+	for id: int in main.island.near(spot, far):
+		main.island.things[id].left = 0
+		main.island.things[id].solid = 0.0
 
 func put(kind: String, at: Vector2, age := 5.0) -> Actor:
 	var a: Actor = main.animals.make(kind, spot + at, age)
@@ -121,7 +130,7 @@ func _approach(low: bool, wind: Vector2) -> float:
 
 func creep() -> void:
 	await open()
-	for id: int in main.island.near(spot, 400.0): main.island.things[id].left = 0
+	bare(400.0)
 	var good := await _approach(true, Vector2(-0.7, 0))
 	var upright := await _approach(false, Vector2(-0.7, 0))
 	var upwind := await _approach(true, Vector2(0.9, 0))
@@ -392,8 +401,10 @@ func pack() -> void:
 
 func warn() -> void:
 	await open()
+	bare(420.0)
 	var a := put("mirehorn", Vector2(-108, 0))
 	a.turn = 0
+	a.mind.rest = 100.0      # wide awake
 	check("it warns first", await watch(func() -> bool: return a.mind.do == "threat" or a.traits.get("pose", 0) == 2, 4.0))
 	check("then charges", await watch(func() -> bool: return a.mind.do == "charge", 9.0), [a.mind.do, a.mind.mad, a.mind.tired, a.position.distance_to(main.me.position)])
 	main.me.bag["spear"] = 1
@@ -407,7 +418,7 @@ func warn() -> void:
 	main.me.hp = 100.0
 	main.ask("hunt_brace", [true, PI])
 	var hp := a.hp
-	check("a braced spear stops it", await watch(func() -> bool: return a.hp < hp - 40.0, 8.0), a.hp)
+	check("a braced spear stops it", await watch(func() -> bool: return a.hp < hp - 40.0, 8.0), [a.hp, a.mind.do, a.mind.mad, a.position - main.me.position, main.me.traits.get("brace"), main.me.hp])
 	check("and I am whole", main.me.hp > 90.0, main.me.hp)
 	main.ask("hunt_brace", [false, 0.0])
 	# rolling aside
@@ -498,6 +509,7 @@ func bodies() -> void:
 	check("dead", a.dead)
 	main.me.bag = {}
 	main.me.hold = ""
+	Engine.time_scale = 5.0
 	for i in 12:
 		await use_hands()
 	check("bare hands get the meat", have("raw_meat") == 6 and have("bone") == 0, main.me.bag)
@@ -508,6 +520,7 @@ func bodies() -> void:
 	for i in 18:
 		if a.mind.loot.is_empty(): break
 		await use_hands()
+	Engine.time_scale = 1.0
 	check("a blade gets everything", have("bone") > 0 and have("sinew") > 0 and have("animal_fat") > 0 and a.mind.loot.is_empty(), main.me.bag)
 	check("bare bones stay", main.actors.has(id) and main.in_reach(main.me).get("id", 0) != id)
 	# others eat too

@@ -6,12 +6,12 @@ const WIDE := 446.0
 const COLORS := [UI.WARN, UI.GOOD, UI.COLD]
 const GUIDES := {
 	"food_poisoning": "Drains water. Rest, drink and try gut tea or charcoal.",
-	"parasites": "Drains energy until treated. Use gut tea or wormwood.",
+	"parasites": "Drains energy until treated. Use gut tea or Drewria.",
 	"fever": "Raises body heat and thirst. Check wounds for infection and use fever tea.",
 	"pneumonia": "Cuts breath sharply. Stay warm, dry and rested. Chest tea helps.",
 	"cave_lung": "Reduces breath. Leave the cave to recover or use chest tea.",
 	"marsh_fever": "Heat comes in waves. Rest, drink and use fever tea.",
-	"scurvy": "Slows healing. Restore vitamin C with fruit or sorrel.",
+	"scurvy": "Slows healing. Restore vitamin C with fruit or Vitiphyllum.",
 	"poison": "Costs health every second. Take charcoal as soon as possible.",
 }
 const REGIONS := {

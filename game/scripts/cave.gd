@@ -3,12 +3,12 @@ class_name Cave extends RefCounted
 ## Level 1 and 2 have the shape of the island, smaller: a walk below is a fifth of the walk above. Level 3 is the Deep.
 ## Everything follows from the seed, and every spot can be worked out by itself, also beside the game (island.gd's work()).
 
-const FROM := 200000.0
-const TO := 400000.0
+static var FROM := 200000.0
+static var TO := 400000.0
 const SCALE := 0.22            # one step below is this many steps above
 const GRID := 1600.0           # one chamber in every square of this size
-const MID := [Vector2.ZERO, Vector2(240000, 0), Vector2(304000, 0), Vector2(352000, 0)]
-const HALF := [0, 18, 18, 5]   # squares from the middle to the rim
+static var MID := [Vector2.ZERO, Vector2(240000, 0), Vector2(304000, 0), Vector2(352000, 0)]
+static var HALF := [0, 18, 18, 5]   # squares from the middle to the rim
 const FACE := 74.0             # how high rock walls stand
 const STEP := 10.0             # facts for drawing are this far apart
 const PAD := 12                # and reach this many steps past the chunk
@@ -34,6 +34,15 @@ var ways := {}                 # what is known so far; only for the game itself,
 var near_shapes := {}
 var lock := Mutex.new()
 
+## The caves of a boundless world reach as far as its land, and lie beyond its last sea
+static func lay(boundless: bool) -> void:
+	Island.wide = boundless
+	Island.deep = 1015000.0 if boundless else 199000.0
+	FROM = 1020000.0 if boundless else 200000.0
+	TO = 1500000.0 if boundless else 400000.0
+	MID = [Vector2.ZERO, Vector2(1260000, -290000), Vector2(1260000, 290000), Vector2(1260000, 0)] if boundless else [Vector2.ZERO, Vector2(240000, 0), Vector2(304000, 0), Vector2(352000, 0)]
+	HALF = [0, 139, 139, 5] if boundless else [0, 18, 18, 5]
+
 func _init(island: Island, world_seed: int) -> void:
 	number = world_seed
 	above = island.height
@@ -58,6 +67,7 @@ func _init(island: Island, world_seed: int) -> void:
 func zone(p: Vector2) -> bool: return p.x > FROM and p.x < TO
 func level(p: Vector2) -> int:
 	if not zone(p): return 0
+	if Island.wide: return 1 if p.y < -30000.0 else 2 if p.y > 30000.0 else 3
 	return 1 if p.x < 272000.0 else 2 if p.x < 340000.0 else 3
 func square(p: Vector2) -> Vector2i: return Vector2i(((p - MID[level(p)]) / GRID).floor())
 func inside(l: int, c: Vector2i) -> bool: return Vector2(c).length() <= HALF[l] + 0.5

@@ -66,7 +66,7 @@ func grow(c: Vector2i, r: Dictionary, island: World3) -> Array:
 			var patch := island.woods.get_noise_2dv((corner + p) * 4.8)
 			var scale := points[i]
 			# Keep the worn ramp visible even where a colony spans the path.
-			if relief.g < World3.WAY_UP and absf(relief.r - roundf(relief.r)) < 0.12: scale *= 0.46
+			if not island is World4 and relief.g < World3.WAY_UP and absf(relief.r - roundf(relief.r)) < 0.12: scale *= 0.46
 			Understory.plant(stands, p, kind, roundi(relief.b), ground.a, scale, points[i + 9], patch)
 	# Scattered larger fronds and seedlings break up open ground. These come
 	# last so the extra draws from the random stream never move old colonies.

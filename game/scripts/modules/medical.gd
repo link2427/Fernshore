@@ -67,19 +67,19 @@ const ITEMS := {
 const ALSO_HEALS := {"honey": {"clean": 0.6, "germs": 0.3, "salve": 0.4}, "herb": {"germs": 0.3, "clean": 0.2, "salve": 0.3}, "dried_herb": {"germs": 0.2, "cure": {"fever": 0.2}}}
 # [name, what it looks like before anybody tried it, medicine, where it grows and how thickly]. Two pairs look the same and one of each is poisonous
 const HERBS := {
-	"herb_yarrow": ["Yarrow", "White-topped herb", {"clot": 0.6, "clean": 0.3}, {"plains": 0.006, "alpine": 0.008}],
-	"herb_hemlock": ["Hemlock", "White-topped herb", {"poison": 0.55}, {"plains": 0.004, "swamp": 0.012, "river": 0.010}],
-	"herb_plantain": ["Plantain", "Broad-leaved herb", {"salve": 0.5, "germs": 0.15}, {"plains": 0.009, "beach": 0.003, "forest": 0.003}],
-	"herb_marigold": ["Marigold", "Orange-flowered herb", {"germs": 0.45, "clean": 0.3}, {"plains": 0.005, "alpine": 0.006, "badlands": 0.003}],
-	"herb_sorrel": ["Sorrel", "Red-stemmed herb", {"cure": {"scurvy": 0.4}, "c": 45.0}, {"plains": 0.004, "forest": 0.006, "snow": 0.007}],
-	"herb_valerian": ["Valerian", "Pink-topped herb", {"calm": 20.0, "drowsy": 20.0, "still": 40.0}, {"forest": 0.005, "swamp": 0.008, "hot_springs": 0.010}],
-	"herb_comfrey": ["Comfrey", "Purple-belled herb", {"bone": 0.6, "salve": 0.4}, {"forest": 0.006, "river": 0.012, "bamboo": 0.004}],
-	"herb_foxglove": ["Foxglove", "Purple-belled herb", {"poison": 0.7}, {"forest": 0.005, "redwood": 0.006, "alpine": 0.004}],
-	"herb_mint": ["Mint", "Tooth-leaved herb", {"cure": {"food_poisoning": 0.35}, "calm": 6.0}, {"river": 0.020, "swamp": 0.012, "forest": 0.003}],
-	"herb_wormwood": ["Wormwood", "Silver herb", {"cure": {"parasites": 0.45, "marsh_fever": 0.3}}, {"badlands": 0.010, "salt": 0.003, "plains": 0.003}],
-	"herb_lungwort": ["Lungwort", "Spotted herb", {"cure": {"pneumonia": 0.25, "cave_lung": 0.3}}, {"forest": 0.005, "redwood": 0.010, "bamboo": 0.006}],
+	"herb_yarrow": ["Caloda", "White-topped herb", {"clot": 0.6, "clean": 0.3}, {"plains": 0.006, "alpine": 0.008}],
+	"herb_hemlock": ["Silvianthemum", "White-topped herb", {"poison": 0.55}, {"plains": 0.004, "swamp": 0.012, "river": 0.010}],
+	"herb_plantain": ["Leefructus", "Broad-leaved herb", {"salve": 0.5, "germs": 0.15}, {"plains": 0.009, "beach": 0.003, "forest": 0.003}],
+	"herb_marigold": ["Dakotanthus", "Orange-flowered herb", {"germs": 0.45, "clean": 0.3}, {"plains": 0.005, "alpine": 0.006, "badlands": 0.003}],
+	"herb_sorrel": ["Vitiphyllum", "Red-stemmed herb", {"cure": {"scurvy": 0.4}, "c": 45.0}, {"plains": 0.004, "forest": 0.006, "snow": 0.007}],
+	"herb_valerian": ["Chloranthistemon", "Pink-topped herb", {"calm": 20.0, "drowsy": 20.0, "still": 40.0}, {"forest": 0.005, "swamp": 0.008, "hot_springs": 0.010}],
+	"herb_comfrey": ["Bertilanthus", "Purple-belled herb", {"bone": 0.6, "salve": 0.4}, {"forest": 0.006, "river": 0.012, "bamboo": 0.004}],
+	"herb_foxglove": ["Scandianthus", "Purple-belled herb", {"poison": 0.7}, {"forest": 0.005, "redwood": 0.006, "alpine": 0.004}],
+	"herb_mint": ["Celastrophyllum", "Tooth-leaved herb", {"cure": {"food_poisoning": 0.35}, "calm": 6.0}, {"river": 0.020, "swamp": 0.012, "forest": 0.003}],
+	"herb_wormwood": ["Drewria", "Silver herb", {"cure": {"parasites": 0.45, "marsh_fever": 0.3}}, {"badlands": 0.010, "salt": 0.003, "plains": 0.003}],
+	"herb_lungwort": ["Hausmannia", "Spotted herb", {"cure": {"pneumonia": 0.25, "cave_lung": 0.3}}, {"forest": 0.005, "redwood": 0.010, "bamboo": 0.006}],
 	"herb_moss": ["Bog moss", "Pale moss", {"dress": 0.45, "clean": 0.2}, {"swamp": 0.030, "redwood": 0.010, "snow": 0.004, "mangrove": 0.008}],
-	"herb_willow": ["Willow", "Grey-barked shrub", {"cure": {"fever": 0.35}, "still": 120.0}, {"river": 0.018, "swamp": 0.012, "snow": 0.003}],
+	"herb_willow": ["Sapindopsis", "Grey-barked shrub", {"cure": {"fever": 0.35}, "still": 120.0}, {"river": 0.018, "swamp": 0.012, "snow": 0.003}],
 }
 const TWO_HANDS := ["axe", "spear", "pick", "pickaxe", "bow", "maul", "saw"]
 const RUSH := 8.0              # how much faster time goes while everybody sleeps
@@ -744,7 +744,7 @@ func _ills(a: Actor, p: Dictionary, dt: float) -> void:
 		var n: float = p.ill[i]
 		var gone: float = k.heal * (well if k.heal > 0.0 else 1.0)
 		if k.get("rest", false) and (p.core < 36.0 or p.sleep == 0 and p.wet > 0.3): gone = -0.0008
-		if i == "cave_lung" and a.position.x > 200000.0: gone = 0.0
+		if i == "cave_lung" and a.position.x > Island.deep: gone = 0.0
 		if i == "scurvy": gone = 0.004 if main.mod.nutrition.of(a).c > 15.0 else -0.0004
 		p.ill[i] = clampf(n - gone * dt, 0.0, 1.0)
 		if p.ill[i] <= 0.0: p.ill.erase(i)
@@ -759,7 +759,7 @@ func _mind(a: Actor, p: Dictionary, dt: float) -> void:
 		p.faint = maxf(0.0, p.faint - dt)
 		p.tired = maxf(0.0, p.tired - dt * 0.2)
 		return
-	var night: float = main.dark() if a.position.x < 200000.0 else 1.0
+	var night: float = main.dark() if a.position.x < Island.deep else 1.0
 	var lit: bool = near_fire(a.position) or a.hold == "torch" or a.hold == "lamp"
 	var company: bool = main.players().any(func(b: Actor) -> bool: return b != a and not b.dead and b.position.distance_to(a.position) < 260.0)
 	var goal: float = 80.0 - (60.0 - 25.0 * p.adapt.nerve) * night * float(not lit) + (12.0 if lit and night > 0.3 else 0.0) + (12.0 if company else 0.0)
@@ -795,7 +795,7 @@ func _luck(a: Actor, p: Dictionary) -> void:
 	if p.feel < -4.0 and p.core < 35.8 and rng.randf() < 0.012 * clampf(-p.feel / 15.0, 0.3, 1.5): wound(a, "frostbite", ["left_arm", "right_arm", "left_leg", "right_leg"][rng.randi() % 4], 0.18, 0.0)
 	p.damp = clampf(p.damp + (1.0 if p.core < 35.2 or p.wet > 0.6 and p.feel < 8.0 else -0.5), 0.0, 400.0)
 	if p.damp > 70.0 and not p.ill.has("pneumonia") and rng.randf() < 0.004: sicken(a, "pneumonia", 0.35)
-	if a.position.x > 200000.0:
+	if a.position.x > Island.deep:
 		if not p.ill.has("cave_lung") and rng.randf() < 0.0007 * rule: sicken(a, "cave_lung", 0.3)
 	elif main.island.has_method("biome") and str(main.island.call("biome", a.position)) in ["swamp", "marsh", "mangrove"]:
 		if not p.ill.has("marsh_fever") and rng.randf() < 0.002 * rule * (0.3 if near_fire(a.position) else 1.0): sicken(a, "marsh_fever", 0.4)

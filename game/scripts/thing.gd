@@ -5,8 +5,9 @@ static var night := 0.0        # lights only show when it is dark
 static var chill := 0.0        # what the season adds to the climate
 static var bare := false       # winter: broad-leaved trees have no leaves
 static var burnt := Callable() # (place) -> 0 to 1, how badly it burned here
+const LUSH := [World3.MANGROVE, World3.SWAMP, World3.BAMBOO, World3.REDWOOD]      # wet enough to stay green in any heat
 static var STONE := {               # what rock looks like in each kind of land
-	World3.BADLANDS: Color(1.18, 0.82, 0.64), World3.VOLCANO: Color(0.42, 0.40, 0.43), World3.GLACIER: Color(0.98, 1.22, 1.45), World3.SALT: Color(1.5, 1.42, 1.32),
+	World3.BADLANDS: Color(1.06, 0.92, 0.79), World3.VOLCANO: Color(0.42, 0.40, 0.43), World3.GLACIER: Color(0.98, 1.22, 1.45), World3.SALT: Color(1.5, 1.42, 1.32),
 	World3.TAR: Color(0.62, 0.56, 0.50), World3.BEACH: Color(1.15, 1.08, 0.95), World3.SPRINGS: Color(1.25, 1.05, 0.80), World3.SWAMP: Color(0.75, 0.85, 0.62),
 	World3.REDWOOD: Color(0.80, 0.88, 0.66), World3.ALPINE: Color(1.10, 1.10, 1.12), World3.CORAL: Color(1.2, 1.0, 0.9),
 }
@@ -159,7 +160,7 @@ func change(n: int) -> void:
 	# large animal would draw it over the animal's shoulders and neck.
 	if kind == "tuft": art.z_index = -6
 	if kind != "campfire":
-		art.modulate = Color.WHITE.lerp(Color(1.30, 1.06, 0.72), smoothstep(-0.12, -0.42, climate)) if kind in ["tree", "bush", "tuft"] else Color.WHITE
+		art.modulate = Color.WHITE.lerp(Color(1.16, 1.04, 0.80), smoothstep(-0.12, -0.42, climate)) if kind in ["tree", "bush", "tuft"] and not biome in LUSH else Color.WHITE
 		if kind == "rock": art.modulate = STONE.get(biome, Color.WHITE)
 		if biome in [World3.VOLCANO, World3.TAR] and kind == "tree": art.modulate = Color(0.42, 0.38, 0.38)
 		elif biome == World3.SWAMP and kind != "rock": art.modulate = Color(0.86, 0.95, 0.74)

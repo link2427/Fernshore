@@ -52,7 +52,7 @@ func _terrain(a: Actor, dt: float) -> void:
 	if a.main and a.main.island and sampled.distance_squared_to(a.position) > 25.0:
 		sampled = a.position
 		ground = Vector2.ZERO
-		if sampled.x < 199000.0:
+		if sampled.x < Island.deep:
 			var land: Island = a.main.island
 			var x := Vector2(12, 0)
 			var y := Vector2(0, 12 * SLANT)

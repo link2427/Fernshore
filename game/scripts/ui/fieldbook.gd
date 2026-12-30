@@ -7,7 +7,7 @@ const SEASONS := ["Spring", "Summer", "Autumn", "Winter"]
 const PATHS := ["", "tracks", "water", "shelter"]
 const POINTERS := {
 	"year": "Prepare a shelter and stock food for the changing seasons.",
-	"map": "Chart new regions across the island. Follow the coast or sail beyond it.",
+	"map": "Chart new regions of the world. Follow the coast or sail beyond it.",
 	"king": "Look for enormous tracks. Bring allies, weapons and dressings.",
 	"deep": "Find a cave and descend through all three levels.",
 	"ship": "Lay a ship keel on a beach. Carry wood, rope, fibre and cooked meat to it."
@@ -248,7 +248,7 @@ func _animal(kind: String) -> void:
 	for r: Dictionary in reports:
 		var who := "%s   ·   %s   ·   %s" % [_date(r), SEASONS[r.season], r.place]
 		var line := UI.row_button("paw", who, "%s    /    %s" % [r.who, ", ".join(r.acts)], func() -> void: main.mod.map.show_place(r.p, title, kind), UI.picture("map", 20))
-		line.disabled = r.p.x > 199000
+		line.disabled = r.p.x > Island.deep
 		line.tooltip_text = "Trace sightings on your map" if not line.disabled else "Below the surface"
 		chosen.add_child(line)
 	if reports.is_empty(): chosen.add_child(UI.text("Find this species again to record its movements.", "small", UI.QUIET))
@@ -348,7 +348,7 @@ func _entries(state: int) -> void:
 		if rows.is_empty(): notes_list.add_child(UI.text("No entries yet", "small", UI.QUIET))
 		for n: Dictionary in rows:
 			var head := UI.row([UI.text("%s   ·   %s" % [_date(n), n.who], "small", UI.QUIET), UI.spacer()])
-			if n.p.x < 199000:
+			if n.p.x < Island.deep:
 				head.add_child(UI.icon_button("pin", func() -> void: main.mod.map.show_place(n.p, "Note on day %d" % n.day), "Show on map"))
 			if n.get("owner", "") == story.owner_of(main.me):
 				head.add_child(UI.icon_button("trash", func() -> void:
@@ -363,9 +363,9 @@ func _history() -> void:
 	var records := []
 	for e: Dictionary in story.events:
 		var row := UI.row_button(e.icon, e.title, "%s   ·   %s" % [_date(e), e.who], func() -> void: main.mod.map.show_place(e.p, e.title), UI.picture("pin", 16))
-		row.disabled = e.p.x >= 199000
+		row.disabled = e.p.x >= Island.deep
 		records.append(row)
-	if records.is_empty(): records.append(UI.prose("Explore the island to begin your record.", UI.QUIET, 280))
+	if records.is_empty(): records.append(UI.prose("Explore to begin your record.", UI.QUIET, 280))
 	var stats := []
 	for who: String in story.tally:
 		var numbers := [UI.text(story.name_for(who), "heading")]

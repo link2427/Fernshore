@@ -742,7 +742,7 @@ func _compass() -> void:
 		signs.draw_string_outline(f, p - Vector2(17, 4), label, HORIZONTAL_ALIGNMENT_CENTER, 34, 14, 5, Color(UILook.PAPER, c.a * 0.80))
 		signs.draw_string(f, p - Vector2(17, 4), label, HORIZONTAL_ALIGNMENT_CENTER, 34, 14, c)
 	signs.draw_colored_polygon(PackedVector2Array([centre + Vector2(-4, -25), centre + Vector2(4, -25), centre + Vector2(0, -19)]), UI.FIRE)
-	if main.me.position.x > 199000: return
+	if main.me.position.x > Island.deep: return
 	var atlas: Atlas = main.mod.map
 	var focus: Array = []
 	var nearest := INF
@@ -753,7 +753,7 @@ func _compass() -> void:
 			focus = [mark[0], title]
 			nearest = distance
 	if main.island is World3:
-		for m: Dictionary in main.island.marks:
+		for m: Dictionary in main.island.marks_by(main.me.position, 60000.0):
 			if not atlas.seen(m.pos): continue
 			var distance: float = main.me.position.distance_to(m.pos)
 			if distance < nearest:

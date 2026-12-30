@@ -453,7 +453,7 @@ func _vault(a: Actor, forward: Vector2) -> void:
 
 func elevation(p: Vector2) -> float:
 	if "wild" in main and main.wild and main.wild.visible and main.wild.terrain: return main.wild.terrain.y_at(p)
-	if not main.island is World3 or p.x > 199000.0: return 0.0
+	if not main.island is World3 or p.x > Island.deep: return 0.0
 	return main.island.relief(p, main.island.height(p)) * 4.0
 
 func _grade(a: Actor, way: Vector2) -> float:

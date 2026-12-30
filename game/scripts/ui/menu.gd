@@ -139,7 +139,7 @@ func _big(words: String, act: Callable, style := "quiet") -> Button:
 	var b := UI.button(words, act, style)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(288 if page in ["home", "pause"] else 244, 45)
-	var mark: String = {"Continue": "play", "Resume": "play", "Islands": "map", "New island": "plus", "Join": "friends", "Invite": "friend", "Settings": "settings", "Back": "left", "Quit": "exit", "Leave": "exit", "Create": "flag"}.get(words, "")
+	var mark: String = {"Continue": "play", "Resume": "play", "Worlds": "map", "New world": "plus", "Join": "friends", "Invite": "friend", "Settings": "settings", "Back": "left", "Quit": "exit", "Leave": "exit", "Create": "flag"}.get(words, "")
 	if mark != "": b.icon = UI.small_icon(mark, 18)
 	b.add_theme_constant_override("h_separation", 14)
 	b.add_theme_font_size_override("font_size", 17)
@@ -172,8 +172,8 @@ func _home() -> Array:
 		var i: Dictionary = all[0]
 		kids.append(_big("Continue", func() -> void: play(i.n), "main"))
 		kids.append(UI.text("%s    ·    Day %d" % [i.name, i.days], "small", UI.INK))
-	kids.append(_big("New island", _go("new"), "quiet" if not all.is_empty() else "main"))
-	if not all.is_empty(): kids.append(_big("Islands", _go("islands")))
+	kids.append(_big("New world", _go("new"), "quiet" if not all.is_empty() else "main"))
+	if not all.is_empty(): kids.append(_big("Worlds", _go("islands")))
 	var books := UI.row([_big("Appearance", _go("appearance")), _big("Field guide", _go("guide"))])
 	for b: Button in books.get_children(): b.custom_minimum_size.x = 126
 	kids.append_array([_big("Join", _go("join")), books, _big("Settings", _go("settings")), _big("Quit", main.request_quit)])
@@ -189,7 +189,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _new() -> Array:
-	var name := UI.entry(making.name, "Island %d" % Saves.free_number())
+	var name := UI.entry(making.name, "World %d" % Saves.free_number())
 	name.max_length = 24
 	name.text_changed.connect(func(t: String) -> void: making.name = t)
 	var seed_box := UI.entry(making.seed, "Random")
@@ -197,7 +197,7 @@ func _new() -> Array:
 	seed_box.text_changed.connect(func(t: String) -> void: making.seed = t)
 	for e: LineEdit in [name, seed_box]: e.custom_minimum_size.x = 210.0
 	var modes: Array = Rules.MODES.keys()
-	var kids := [UI.text("New island", "title"), UI.field("Name", name), UI.field("Seed", seed_box),
+	var kids := [UI.text("New world", "title"), UI.field("Name", name), UI.field("Seed", seed_box),
 		UI.field("Mode", UI.choice(modes.map(func(k: String) -> String: return k.capitalize()), modes.find(making.mode), func(i: int) -> void:
 			making.mode = modes[i]
 			making.set = Rules.MODES[modes[i]].duplicate()
@@ -219,10 +219,10 @@ func _new() -> Array:
 func _create() -> void:
 	var s: String = making.seed.strip_edges()
 	var n := 0 if s == "" else s.to_int() if s.is_valid_int() and s.to_int() > 0 else absi(hash(s)) % 999999999 + 1
-	_start("Making the island", n, 0, {"name": making.name.strip_edges(), "mode": making.mode, "set": making.set})
+	_start("Making the world", n, 0, {"name": making.name.strip_edges(), "mode": making.mode, "set": making.set})
 	making = {"name": "", "mode": "standard", "seed": "", "set": {}}
 
-func play(n: int) -> void: _start("Opening the island", 0, n, {})
+func play(n: int) -> void: _start("Opening the world", 0, n, {})
 
 func _start(words: String, seed_of: int, saved: int, how: Dictionary) -> void:
 	status.text = words
@@ -263,7 +263,7 @@ func _islands() -> Array:
 		rows.append(UI.card(line))
 	var list := UI.scroll(UI.column(rows), minf(420.0, rows.size() * 74.0 + 4.0))
 	list.custom_minimum_size.x = 540.0
-	return [UI.text("Islands", "title"), list, _back()]
+	return [UI.text("Worlds", "title"), list, _back()]
 
 func _invites() -> Control:
 	var rows := []
@@ -343,12 +343,12 @@ func _legacy() -> Array:
 	var kids := [UI.text("Choose a survivor","title")]
 	if confirm_id != "":
 		var fresh: bool = confirm_id == main.characters.NEW
-		var prompt := "Start as %s with no old gear or skills? The older survivors will stay available for other players. You can only choose once on this island." % who()
-		if not fresh: prompt = "Keep %s’s gear, skills, animals and journal as %s? This choice is permanent on this island." % [unclaimed[confirm_id],who()]
+		var prompt := "Start as %s with no old gear or skills? The older survivors will stay available for other players. You can only choose once in this world." % who()
+		if not fresh: prompt = "Keep %s’s gear, skills, animals and journal as %s? This choice is permanent in this world." % [unclaimed[confirm_id],who()]
 		kids.append(UI.prose(prompt,UI.INK,WIDE-16))
 		kids.append(UI.row([UI.button("Start fresh" if fresh else "Claim survivor",_confirm_legacy.bind(confirm_id),"main"),UI.button("Back",_review_legacy.bind(""),"quiet")]))
 		return kids
-	kids.append(UI.prose("This island has survivors from an older save. Claim your original name once or start fresh as %s." % who(), UI.INK,WIDE-16))
+	kids.append(UI.prose("This world has survivors from an older save. Claim your original name once or start fresh as %s." % who(), UI.INK,WIDE-16))
 	var rows := []
 	for id: String in unclaimed:
 		rows.append(UI.card(UI.field(unclaimed[id], UI.button("Choose",_review_legacy.bind(id),"quiet"))))

@@ -339,7 +339,7 @@ func _person(dt: float) -> void:
 func _footing(p: Dictionary, dt: float) -> void:
 	var goal_rise := Vector2.ZERO
 	var grade := 0.0
-	if spatial() and main.wild.terrain and traits.get("storey", 0) == 0 and not (traits.has("boat") or traits.has("swim") or traits.has("ride")) and position.x < 199000.0:
+	if spatial() and main.wild.terrain and traits.get("storey", 0) == 0 and not (traits.has("boat") or traits.has("swim") or traits.has("ride")) and position.x < Island.deep:
 		var floor_y: float = main.wild.terrain.y_at(position)
 		for i in 2:
 			var foot: Vector3 = p.j[8 + i * 2]

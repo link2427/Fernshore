@@ -111,7 +111,7 @@ func _failed(reason: String) -> void:
 func _in_lobby(which: int, _may: int, _locked: bool, answer: int) -> void:
 	if which != going: return      # one's own lobby reports here too
 	if answer != 1:
-		_failed({2: "That game has ended", 4: "The island is full"}.get(answer, "Could not join"))
+		_failed({2: "That game has ended", 4: "The world is full"}.get(answer, "Could not join"))
 		return
 	lobby = which
 	if steam.getLobbyData(which, "game") != GAME: _failed("That is another game")

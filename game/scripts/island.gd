@@ -9,7 +9,9 @@ const CHUNK := 800.0
 const SAMPLES := 101          # ground facts along each side of a chunk
 const CELL := 128.0
 
-static var cave: Object           # answers for the cave zone, x from 200000 to 400000: see world3.gd. null while there is none
+static var cave: Object           # answers for the cave zone, east of `deep`: see world3.gd. null while there is none
+static var deep := 199000.0       # the surface ends here. What lies further east is under the ground
+static var wide := false          # ids of things have room for far more chunks
 
 var sort := 1                 # which kind of island: 1 small, 2 World, 3 World3. Saved, and told to friends
 var land := FastNoiseLite.new()

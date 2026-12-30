@@ -5,7 +5,7 @@ uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear_mi
 uniform sampler2D grain : repeat_enable, filter_linear;
 uniform vec3 lift = vec3(0.0);
 uniform vec3 gain = vec3(1.0);
-uniform float saturation = 1.05;
+uniform float saturation = 0.93;
 uniform float vignette = 0.16;
 uniform float low = 0.0;              // near death
 uniform float pain = 0.0;             // just hit
@@ -44,8 +44,8 @@ vec3 sunlight(vec3 c, vec2 uv) {
 	// Cool, shaded greens and warm leaf tips.
 	float leaf = smoothstep(0.005, 0.060, min(c.g - c.r * 0.96, c.g - c.b));
 	float fresh = leaf * day * (1.0 - 0.76 * palette.y);
-	c += vec3(-0.043, 0.024, 0.050) * fresh * (0.55 + soft);
-	c += vec3(0.035, 0.038, 0.002) * palette.x * fresh * (1.0 - soft);
+	c += vec3(-0.008, 0.002, 0.004) * fresh * (0.55 + soft);
+	c += vec3(0.018, 0.020, 0.002) * palette.x * fresh * (1.0 - soft);
 	c += vec3(0.05, 0.007, -0.017) * palette.y * day * max(0.0, c.r - c.b);
 	c = mix(c, c * vec3(0.95, 1.00, 1.05) + vec3(0.004, 0.007, 0.012), soft * day);
 	c += vec3(0.010, 0.011, 0.012) * soft * day * (1.0 - 0.65 * fs_gold.z);

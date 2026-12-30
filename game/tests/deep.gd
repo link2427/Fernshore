@@ -136,7 +136,7 @@ func dive() -> void:
 	check("reaching the Deep is a goal", await until(func() -> bool: return main.mod.story.done.has("deep") and main.mod.story.ending.visible, 3.0))
 	main.mod.story.ending.close()
 	main.animals.refill = 0.0
-	check("animals live here", await until(func() -> bool: return main.actors.values().any(func(a: Actor) -> bool: return a.kind != "player" and c.level(a.position) == 3), 8.0))
+	check("animals live here", await until(func() -> bool: return main.actors.values().any(func(a: Actor) -> bool: return a.kind != "player" and c.level(a.position) == 3) or main.animals.stored.keys().any(func(r: Vector2i) -> bool: return Wilds.centre(r).x > Island.deep and c.level(Wilds.centre(r)) == 3), 8.0))
 	var at: Vector2 = main.me.position
 	main.mod.caves.flood = 0.4
 	main.stop()
@@ -333,7 +333,7 @@ func writings() -> void:
 	for x in range(-5, 5): for y in range(-5, 5): if s._is_land(Vector2i(x, y)) and s.seen_land() < Story.ENOUGH: s.regions[Vector2i(x, y)] = true
 	s.regions.erase(Vector2i((main.island.start / Story.REGION).floor()))
 	await stand(main.island.start)
-	check("and the whole island", await until(func() -> bool: return s.done.has("map"), 6.0), s.seen_land())
+	check("and the whole country", await until(func() -> bool: return s.done.has("map"), 6.0), s.seen_land())
 	main.stop()
 	main.host_game("Hosty", 0, 1)
 	check("the journal is saved", s.found.size() == 2 and s.done.size() == 3 and s.tally.has(main.me.character_id), [s.found, s.done])
@@ -379,8 +379,8 @@ func menus() -> void:
 	wipe()
 	main.hud.show_menu()
 	await wait(0.4)
-	check("nothing to continue at first", button("Continue", main.hud) == null and button("Islands", main.hud) == null)
-	await tap("New island")
+	check("nothing to continue at first", button("Continue", main.hud) == null and button("Worlds", main.hud) == null)
+	await tap("New world")
 	var o: OptionButton = main.hud.menu.find_children("*", "OptionButton", true, false)[0]
 	o.selected = 4
 	o.item_selected.emit(4)
@@ -409,7 +409,7 @@ func menus() -> void:
 	main.hud.toggle_pause()
 	await wait(0.2)
 	await tap("Leave")
-	await tap("Islands")
+	await tap("Worlds")
 	await tap("Delete")
 	await tap("Keep")
 	check("kept", Saves.all().size() == 1)

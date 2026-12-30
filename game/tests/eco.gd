@@ -55,6 +55,7 @@ func plants() -> void:
 ## Leaves make energy, energy makes leaves and fruit
 func energy() -> void:
 	main.host_game("Hosty", 4242)
+	main.mod.sky.force({"rain": 0.0, "snow": 0.0, "storm": 0.0})
 	alone()
 	var n: Nature = main.mod.nature
 	var isl: Island = main.island
@@ -62,7 +63,7 @@ func energy() -> void:
 	var bush := -1
 	for id: int in isl.things:
 		var q := isl.cell_of(isl.things[id].pos)
-		if isl.things[id].kind == "bush" and Nature.shade(isl, q) == 0.0 and n.active.has(q): bush = id
+		if isl.things[id].kind == "bush" and Nature.shade(isl, q) == 0.0 and n.active.has(q) and n._facts(q)[0] < 0.25: bush = id      # not on a bank
 	check("found a bush", bush >= 0)
 	var c := isl.cell_of(isl.things[bush].pos)
 	var live := func(days: float, water: float, hour: float) -> void:
@@ -91,12 +92,14 @@ func energy() -> void:
 	live.call(2.5, 0.6, 0.5)
 	check("a few good days do", n.leaf_of(bush) > 0.95, n.life[bush])
 	var fruit: int = isl.things[bush].left
+	main.mod.sky.reserve = 0.0      # a drought: the ground water has sunk too
 	live.call(0.6, 0.0, 0.5)
 	check("it lives on its store when the rain stops", n.leaf_of(bush) > 0.95 and n.life[bush][0] < 1.3, n.life[bush])
 	live.call(2.2, 0.0, 0.5)
 	check("with little left it drops leaves first", n.leaf_of(bush) < 0.85 and n.leaf_of(bush) > 0.1 and isl.things[bush].left == fruit, [n.life[bush], isl.things[bush].left])
-	live.call(3.0, 0.0, 0.5)
+	live.call(1.8, 0.0, 0.5)
 	check("then the fruit", isl.things[bush].left < fruit and n.leaf_of(bush) < 0.15, [n.life.get(bush), isl.things[bush].left])
+	main.mod.sky.reserve = 0.85
 	live.call(0.5, 0.6, 0.5)
 	check("rain does not bring it back at once", n.leaf_of(bush) < 0.4, n.life.get(bush))
 	live.call(4.0, 0.6, 0.5)
@@ -291,7 +294,7 @@ func sowing() -> void:
 		n.soil[c][0] = 0.6
 		n.soil[c][1] = 0.8
 	var before := isl.sown.size()
-	for i in 4000:
+	for i in 12000:
 		var ids: Array = isl.things.keys()
 		var t: Dictionary = isl.things[ids[n.rng.randi() % ids.size()]]
 		if t.kind in ["tree", "bush", "tuft"]: n._spread(t)

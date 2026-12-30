@@ -4,6 +4,10 @@ The part under a version's number is shown in the launcher and on its release pa
 
 ## 0.8
 
+- New worlds are 28 times larger: continents, mountain chains, river valleys, island arcs and a deep ocean over three quarters of it. There is no edge. Sail far enough and you come back from the other side.
+- Land, water and plants look natural: moss, ferns and bare earth instead of lawns, a darker sea, weathered rock and muted leaves.
+- The land belongs to its time. Giant horsetail, nypa palms, lotus and early flowering herbs take the place of bamboo, coconuts, grain and garden herbs.
+- The map zooms out to a whole continent.
 - Hold the right button and the view slides up to 58 metres that way. Halfway to the edge of the screen is a short look, the edge a long one.
 - You can creep up on animals. They grow sure of you bit by bit: a ring over each one fills, it looks up, and only then does it act. Keep low, keep the wind in your face (the streaks at your feet show where it blows), use bushes and trunks, and freeze when it lifts its head.
 - Animals have hearts, lungs, arteries, guts and bones. What a hit does depends on where it goes in and how deep. An open artery pumps, a pierced lung leaves no breath to run, a torn gut kills slowly, and bone stops the point.
@@ -11,12 +15,12 @@ The part under a version's number is shown in the launcher and on its release pa
 - Giants are hard to bring down. Alone it takes a hundred thrusts, or cunning: creep up, brace a spear against a charge, let it bleed and follow the trail, or lure it over a pit, where a heavy animal falls hardest. With friends, whoever stands behind it while it minds somebody else hits deeper.
 - Animals attack with their bodies. Hunters lunge and snap, rake, kick and leap; horns hook upwards, giants rear and stomp, tails sweep whoever stands behind. The big jaws can seize you, shake you and throw you. A blow lands only where the teeth, horns or tail really are, and one may follow another. The red markers are gone: watch the animal.
 - Harvesting looks like work: fewer, slower strokes.
-- A plant that grew from seed keeps its size when an island is opened again.
+- A plant that grew from seed keeps its size when a world is opened again.
 - Nests lie on dry ground, out of reach of tides and floods.
 - Dinosaurs move with weight. They push off, lean into wide turns and need room to stop. Giants take longest.
 - Every dinosaur has a lifelike hide with scales, folds and muscle, or layered feathers, in natural colours. Tyrannosaurus has a new body.
 - The picture is crisper. The painted brush look is gone.
-- The whole world is alive from the start: some 50,000 animals, each one an individual that is kept for good. It is born, grows, eats, breeds, ages and dies, also where nobody is. Herds walk between lands. A kind that is wiped out stays gone.
+- The whole world is alive from the start: some 180,000 animals in a new one, each an individual that is kept for good. It is born, grows, eats, breeds, ages and dies, also where nobody is. Herds walk between lands. A kind that is wiped out stays gone.
 - Animals you meet again are the same ones, with their age, colour, scars, herd and mother. Carcasses lie where they fell until they have rotted. An older island fills up in its first minutes.
 - The old king has a family. A grown heir follows him. Without one there is no king any more.
 - Plants live on energy made from sunlight, water and soil. In a dry spell they use up what they stored, then drop leaves, then fruit, then die. Coming back takes days, because every leaf has to be earned. Point at one to see what it lacks.

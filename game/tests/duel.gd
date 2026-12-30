@@ -47,7 +47,7 @@ func _move(kind: String, move: String, at: Vector2, away := Vector2.ZERO) -> Arr
 func moves() -> void:
 	await open()
 	main.mod.medical.people.clear()
-	for id: int in main.island.near(spot, 420.0): main.island.things[id].left = 0
+	bare(420.0)
 	main.set_process(false)
 	for e: Array in [["duskrunner", "snap", 14], ["palecrest", "rake", 12], ["ashstrider", "kick", 14], ["mirehorn", "hook", 18], ["fernback", "ram", 12],
 			["longshade", "stomp", 24], ["old_king", "snap", 26], ["duskrunner", "pounce", 90]]:

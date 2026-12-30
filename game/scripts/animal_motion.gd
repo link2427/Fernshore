@@ -122,7 +122,7 @@ func _terrain(a: Actor, span: float, s: Dictionary) -> void:
 	sampled = a.position
 	var land: Island = a.main.island
 	if aquatic: swimming = land.ground(sampled) in [Island.RIVER, Island.POND, Island.SHALLOW, Island.DEEP]
-	if sampled.x > 199000.0 or swimming:
+	if sampled.x > Island.deep or swimming:
 		ground = Vector2.ZERO
 		return
 	var x := Vector2(span, 0)
